@@ -101,6 +101,7 @@ The command-line reports and the VS Code extension now invite a rating with link
 - The publish script no longer reports a CI watch timeout as a failure: it watches in 60-minute windows, and its retry, abort and local-publish prompts are safer.
 - The publish script runs independent build and test steps in parallel and retries only the failed steps; set `SAROPA_SERIAL_STEPS=1` to run them one at a time.
 - Publishing now keeps advertised rule counts, including the GitHub About text, in step with the code and warns when an expected one cannot be found; stale counts in docs and comments are corrected.
+- The parallel translation prefetch tests now write only to a temporary directory; they previously overwrote the real translation provenance cache.
 
 ---
 

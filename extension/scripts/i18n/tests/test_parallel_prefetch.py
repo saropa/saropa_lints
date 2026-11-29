@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -17,8 +19,36 @@ def _fake_qwen(locale: str, text: str) -> str:
     return f"T[{text}]"
 
 
-class TestParallelPrefetch(unittest.TestCase):
+class _IsolatedCacheTest(unittest.TestCase):
+    """Points every cache path and the provenance dict at throwaway state.
+
+    Mocking save_mt_cache / save_provenance is not enough: the parallel
+    checkpoint calls _stream_dict_to_json(_PROVENANCE_PATH, ...) directly, so
+    this file overwrote the developer's real provenance file with dummy keys.
+    Redirecting the paths covers every writer, including ones added later.
+    """
+
     def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        # Registered first so it runs last, after the patches are undone.
+        self.addCleanup(tmp.cleanup)
+        cache_dir = Path(tmp.name)
+        for name, value in (
+            ("_CACHE_DIR", cache_dir),
+            ("_CACHE_PATH", cache_dir / "mt_strings.json"),
+            ("_PROVENANCE_PATH", cache_dir / "mt_provenance.json"),
+            # A fresh dict so dummy keys never reach the shared module state,
+            # where a later save in the same process would persist them.
+            ("_provenance", {}),
+        ):
+            patcher = mock.patch.object(m, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+
+class TestParallelPrefetch(_IsolatedCacheTest):
+    def setUp(self) -> None:
+        super().setUp()
         m.reset_engine_stats()
 
     def _run(self, texts, workers):
@@ -59,7 +89,7 @@ class TestParallelPrefetch(unittest.TestCase):
         self.assertEqual(calls, [1, 2])
 
 
-class TestCheckpointDuringWrites(unittest.TestCase):
+class TestCheckpointDuringWrites(_IsolatedCacheTest):
     def test_checkpoint_uses_snapshot_not_live_dict(self) -> None:
         # Regression: save_mt_cache iterated the live cache while workers added
         # keys, raising RuntimeError. The saver must receive a copy.
@@ -73,7 +103,7 @@ class TestCheckpointDuringWrites(unittest.TestCase):
         self.assertTrue(all(c is not cache for c in seen))
 
 
-class TestParallelRequests(unittest.TestCase):
+class TestParallelRequests(_IsolatedCacheTest):
     def test_default_and_clamp(self) -> None:
         for raw, want in [("", 2), ("1", 1), ("9", 4), ("0", 1), ("x", 2)]:
             with mock.patch.dict(os.environ, {"SAROPA_QWEN_PARALLEL": raw}):
