@@ -66,6 +66,20 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.11.1] — Unreleased
+
+This release improves the reliability of the release tooling. Lint rules and the VS Code extension behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
+
+### Internal
+
+- The publish script sets test concurrency from the CPU count, capped at 8 and lowered when free memory is short, so tests start without a tuning step. Set `SAROPA_TEST_MAX_J` to override it.
+- A publish test run may take up to two hours before it is stopped, so a slow but progressing run can finish.
+- A test retry after a compiler crash uses half the concurrency, which relieves the pressure behind the crash.
+- The publish script now runs the full test suite when git fails or times out while listing changes, instead of treating that as nothing to test.
+- New files that git does not track yet now select their tests, and a test run stopped at its time limit is always reported as a failure.
+
+---
+
 ## [17.11.0]
 
 The command-line reports and the VS Code extension now invite a rating with links to the store page and issue tracker, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)

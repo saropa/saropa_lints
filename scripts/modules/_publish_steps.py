@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 from scripts.modules._utils import (
-    LONG_TIMEOUT_S,
     hardened_env,
     safe_input,
     safe_run,
@@ -1156,6 +1155,48 @@ def _log_transient_failure_reason(log_path: Path) -> str | None:
     return " + ".join(reasons)
 
 
+# Wall-clock ceiling for one whole ``dart test`` run. Hung tests are already
+# stopped by dart test's per-test timeout (dart_test.yaml / @Timeout), so this
+# only catches a wedged runner. It must exceed the slowest healthy full suite
+# (30-80 min), or a run that is still progressing gets killed.
+TEST_RUN_TIMEOUT_S = 2 * 60 * 60
+
+
+def _test_concurrency() -> int:
+    """Return the ``-j`` value for dart test: CPU count capped at 8 and by RAM.
+
+    A fixed derivation, not a probe: ``-j`` runs test *files* side by side, so
+    timing one file at several levels measured nothing and cost minutes. The
+    cap exists because the Dart kernel compiler crashes with a native access
+    violation or front_end exception when too many frontend_server workers run
+    in parallel on Windows. Low free RAM lowers it further, because each worker
+    can then OOM the compiler; unknown RAM adds no cap. SAROPA_TEST_MAX_J
+    overrides all of this for a machine that needs fewer (or can take more).
+    """
+    override = os.environ.get("SAROPA_TEST_MAX_J", "").strip()
+    if override:
+        try:
+            return max(1, int(override))
+        except ValueError:
+            # A typo must not abort a publish; say so and use the default.
+            print_warning(
+                f"SAROPA_TEST_MAX_J={override!r} is not a valid integer; ignored"
+            )
+    jobs = min(os.cpu_count() or 8, 8)
+    ram_gb = _available_ram_gb()
+    if ram_gb is None:
+        return jobs
+    if sys.platform == "darwin":
+        # macOS: about 1 GB per worker, never below 2 (8 GB Macs thrash).
+        return min(jobs, max(2, int(ram_gb)))
+    # Conservative thresholds (about 1.5 GB per worker), not measured.
+    if ram_gb < 4:
+        return min(jobs, 2)
+    if ram_gb < 8:
+        return min(jobs, 4)
+    return jobs
+
+
 def _run_chain_stack_traces_and_check(
     project_dir: Path,
     env: dict[str, str] | None,
@@ -1177,7 +1218,7 @@ def _run_chain_stack_traces_and_check(
     last_date_str = None
     last_log_name = None
     # Track concurrency across attempts so crash retries can halve it.
-    diag_j = min(os.cpu_count() or 8, 8)
+    diag_j = _test_concurrency()
 
     for attempt in range(max_attempts):
         now = datetime.now()
@@ -1219,6 +1260,9 @@ def _run_chain_stack_traces_and_check(
                     stderr=subprocess.STDOUT,
                     env=env,
                     shell=use_shell,
+                    # safe_run's per-command default is not sized for a test
+                    # run, so use the shared test ceiling.
+                    timeout=TEST_RUN_TIMEOUT_S,
                 )
         finally:
             running.clear()
@@ -1325,15 +1369,13 @@ def _run_dart_test_to_file(
 
     extra_args appends tag selectors (e.g. ['-x', 'slow'] or ['-t', 'slow']) so the
     caller can split the suite into a fast pass and a slow pass.
-    concurrency overrides -j (default: min(cpu_count, 8)).
+    concurrency overrides -j (default: _test_concurrency()).
 
     On non-zero exit, appends a line to the log so the file explicitly records that tests failed.
     """
     use_shell = get_shell_mode()
-    # Cap at 8 workers by default: the Dart kernel compiler crashes with a
-    # native access violation or front_end exception when too many
-    # frontend_server compile workers run in parallel on Windows.
-    cores = concurrency or min(os.cpu_count() or 8, 8)
+    # Callers pass the level they announced; None derives it here.
+    cores = concurrency or _test_concurrency()
     cmd = ["dart", "test", "-j", str(cores)]
     if extra_args:
         cmd.extend(extra_args)
@@ -1349,7 +1391,7 @@ def _run_dart_test_to_file(
         shell=use_shell,
         start_new_session=not is_windows(),
     )
-    watchdog = start_watchdog(proc, LONG_TIMEOUT_S, "dart test")
+    watchdog = start_watchdog(proc, TEST_RUN_TIMEOUT_S, "dart test")
 
     # Track whether we have an active CR-overwritten progress line on screen.
     wrote_progress = False
@@ -1405,6 +1447,13 @@ def _run_dart_test_to_file(
     if wrote_progress:
         sys.stdout.write("\r\033[K")
 
+    returncode = proc.wait()
+    watchdog.set()
+    # A run that hit the ceiling did not finish its work, even if it managed
+    # to exit 0 while being killed. 124 matches safe_run's timeout code.
+    if watchdog.timed_out and returncode == 0:
+        returncode = 124
+
     # Print a permanent one-line summary with final counts.
     parts = [f"{last_elapsed} +{last_passed}"]
     if last_skipped:
@@ -1412,19 +1461,19 @@ def _run_dart_test_to_file(
     if last_failed and last_failed != "0":
         parts.append(f"-{last_failed}")
     final = " ".join(parts)
-    if last_failed and last_failed != "0":
+    # Color by exit code: a killed or crashed run can have zero counted
+    # failures and must not print a green result.
+    if returncode != 0:
         print_colored(f"  Result: {final}", Color.RED)
     else:
         print_colored(f"  Result: {final}", Color.GREEN)
     sys.stdout.flush()
 
-    returncode = proc.wait()
-    watchdog.set()
     if returncode != 0:
         with open(log_path, "a", encoding="utf-8") as ap:
             ap.write(f"\n[Tests failed — exit code {returncode}.]\n")
             if watchdog.timed_out:
-                ap.write(f"[Killed by watchdog after {LONG_TIMEOUT_S}s.]\n")
+                ap.write(f"[Killed by watchdog after {TEST_RUN_TIMEOUT_S}s.]\n")
     return returncode
 
 
@@ -1610,7 +1659,6 @@ def _run_test_pass(
     time_str: str,
     label: str,
     extra_args: list[str] | None = None,
-    concurrency: int | None = None,
 ) -> bool:
     """Run one dart test pass (e.g. fast = exclude `slow`, slow = only `slow`).
 
@@ -1618,8 +1666,7 @@ def _run_test_pass(
     like the original single-pass flow. The label is woven into the log filename so
     the fast and slow passes write distinct logs under the same timestamp.
 
-    concurrency overrides -j for the initial run (from auto-tune). Crash retries
-    still halve it further.
+    The initial run uses _test_concurrency(); crash retries halve it.
 
     Returns True to continue the publish (the pass passed, or the user chose
     Continue), False to abort.
@@ -1628,13 +1675,13 @@ def _run_test_pass(
     log_path = reports_dir / log_name
 
     # Show the concurrency so crashes are diagnosable from the terminal.
-    effective_j = concurrency or min(os.cpu_count() or 8, 8)
+    jobs = _test_concurrency()
     print_info(
-        f"Running {label} tests (-j {effective_j}, "
+        f"Running {label} tests (-j {jobs}, "
         f"output → reports/{date_str}/{log_name})"
     )
     returncode = _run_dart_test_to_file(
-        project_dir, env, log_path, extra_args, concurrency=concurrency,
+        project_dir, env, log_path, extra_args, concurrency=jobs,
     )
     if returncode == 0:
         print_success(f"{label.capitalize()} tests passed.")
@@ -1649,12 +1696,12 @@ def _run_test_pass(
     # files) still auto-retry since the cost of doing so is negligible.
     transient_reason = _log_transient_failure_reason(log_path)
     last_log = log_path
-    last_j = concurrency or min(os.cpu_count() or 8, 8)
+    last_j = jobs
     if transient_reason and label != "fast":
         # On compiler crashes, halve concurrency for the retry — the crash is
         # caused by too many frontend_server workers running in parallel.
-        initial_j = concurrency or min(os.cpu_count() or 8, 8)
-        retry_j = max(initial_j // 2, 2) if _log_shows_vm_crash(log_path) else None
+        # Floor 1: a higher floor would raise -j on a run already at 1.
+        retry_j = max(jobs // 2, 1) if _log_shows_vm_crash(log_path) else None
         print_warning(f"Transient failure detected: {transient_reason}")
         if retry_j:
             print_warning(f"Retrying with reduced concurrency (-j {retry_j})...")
@@ -1663,7 +1710,10 @@ def _run_test_pass(
         retry_name = f"{date_str}_{time_str}_dart_test_{label}_retry.log"
         retry_path = reports_dir / retry_name
         retry_code = _run_dart_test_to_file(
-            project_dir, env, retry_path, extra_args, concurrency=retry_j,
+            project_dir, env, retry_path, extra_args,
+            # Pin the level: re-deriving it could change with free RAM and
+            # disagree with the -j reported below.
+            concurrency=retry_j or jobs,
         )
         if retry_code == 0:
             print_success(f"{label.capitalize()} tests passed on retry (confirmed transient).")
@@ -1767,11 +1817,8 @@ def _parse_vm_stat(text: str) -> float | None:
 def _available_ram_gb() -> float | None:
     """Return currently available (not total) RAM in GB, or None if undetectable.
 
-    Windows-only via ctypes (stdlib, no new dependency). Used to keep the
-    auto-tune cache from trusting a concurrency level that was only safe
-    because the machine happened to be idle when it was probed — a value
-    cached under light load can OOM-crash the compiler on a later run where
-    other processes (IDE, browser, another publish) are competing for RAM.
+    Windows (ctypes, stdlib only) and macOS (vm_stat). Used to run the publish
+    pipeline's parallel lanes one at a time when memory is short.
     """
     if sys.platform == "darwin":
         try:
@@ -1808,167 +1855,63 @@ def _available_ram_gb() -> float | None:
         return None
 
 
-def _auto_tune_concurrency(
-    project_dir: Path,
-    env: dict[str, str] | None,
-) -> int:
-    """Probe for the highest stable dart-test concurrency on this machine.
+def _git_changed_paths(project_dir: Path) -> set[str] | None:
+    """Return uncommitted paths (modified, staged, untracked), or None.
 
-    Runs a single lightweight test file at increasing -j levels (4, 6, 8, 10,
-    12) and returns the highest level that completed without a native crash.
-    Results are cached in build/.dart_test_max_j so the probe only runs once
-    per machine/SDK combination.
-
-    The cache key includes a coarse available-RAM bucket (rounded down to the
-    nearest 4 GB) alongside SDK version and CPU count: a level probed safe
-    while the machine had 20 GB free is not necessarily safe once other
-    processes have claimed most of it, so a large drop in available RAM
-    invalidates the cache and forces a fresh probe under current conditions.
-    This does not fully solve "safe when idle, crashes under load" (RAM at
-    cache-write time still isn't RAM at test-run time), but it prevents a
-    stale cache from surviving across sessions with materially different
-    memory pressure.
-
-    Set SAROPA_TEST_MAX_J to skip the probe and use a fixed value (e.g.
-    ``SAROPA_TEST_MAX_J=4`` for CI where the machine profile is known).
-
-    Falls back to 4 if no probe succeeds (extremely conservative).
+    None means git could not answer (launch failure, non-zero exit or
+    timeout), which callers must not read as "nothing changed".
     """
-    # Allow explicit override via env var — skips the probe entirely.
-    override = os.environ.get("SAROPA_TEST_MAX_J", "").strip()
-    if override:
-        try:
-            forced_j = max(1, int(override))
-            print_info(f"Test concurrency: -j {forced_j} (SAROPA_TEST_MAX_J)")
-            return forced_j
-        except ValueError:
-            print_warning(
-                f"SAROPA_TEST_MAX_J={override!r} is not a valid integer — "
-                "falling through to auto-tune"
-            )
-    # Cache key: SDK version + cpu count — a new SDK or different machine
-    # invalidates the cached result.
-    cache_dir = project_dir / "build"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / ".dart_test_max_j"
-    sdk_version = ""
-    try:
-        sdk_result = safe_run(
-            ["dart", "--version"],
-            capture_output=True, text=True, timeout=10,
-            shell=get_shell_mode(),
-        )
-        sdk_version = sdk_result.stdout.strip() or sdk_result.stderr.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    ram_gb = _available_ram_gb()
-    ram_bucket = int(ram_gb // 4) if ram_gb is not None else "unknown"
-    cache_key = f"{sdk_version}|{os.cpu_count()}|ram{ram_bucket}"
-
-    # Read cached result if it exists and matches (never for unknown RAM).
-    if ram_gb is not None and cache_file.exists():
-        try:
-            lines = cache_file.read_text(encoding="utf-8").splitlines()
-            if len(lines) >= 2 and lines[0] == cache_key:
-                cached_j = int(lines[1])
-                print_info(f"Test concurrency: -j {cached_j} (cached)")
-                return cached_j
-        except (ValueError, OSError):
-            pass
-
-    # Find a small test file for probing (avoid slow-tagged ones).
-    probe_file = None
-    test_dir = project_dir / "test"
-    for candidate in sorted(test_dir.rglob("*_test.dart")):
-        # Pick a small, fast test — skip integration/slow/scan/project_health.
-        rel = str(candidate.relative_to(project_dir))
-        if any(skip in rel for skip in ("scan", "project_health", "cross_file", "fixture")):
-            continue
-        # Use the first one found (sorted alphabetically = predictable).
-        probe_file = rel
-        break
-
-    if not probe_file:
-        print_warning("No probe test file found — defaulting to -j 4")
-        return 4
-
-    # Probe at increasing concurrency levels.
-    levels = [4, 6, 8, 10, 12]
-    cpu = os.cpu_count() or 8
-    # Don't probe above the CPU count — no point.
-    levels = [j for j in levels if j <= cpu]
-    if not levels:
-        levels = [4]
-    # Under memory pressure, each frontend_server worker is more likely to
-    # OOM the compiler regardless of CPU headroom — cap the ceiling rather
-    # than probing all the way up and risking the crash the probe exists to
-    # avoid. Thresholds are conservative estimates (~1.5 GB/worker), not
-    # measured; the probe itself is still the authority on what's stable.
-    if ram_gb is not None and sys.platform == "darwin":
-        # macOS: ~1 GB per worker, clamped 2..8 (8 GB Macs thrash otherwise).
-        cap = max(2, min(8, int(ram_gb)))
-        levels = [j for j in levels if j <= cap] or [cap]
-    elif ram_gb is not None:
-        if ram_gb < 4:
-            levels = [j for j in levels if j <= 2] or [2]
-        elif ram_gb < 8:
-            levels = [j for j in levels if j <= 4] or [4]
-
-    print_info(f"Tuning test concurrency (probing {probe_file})...")
-    best_j = levels[0]
-    use_shell = get_shell_mode()
-
-    for j in levels:
+    # quotepath off: git otherwise escapes and quotes non-ASCII names, which
+    # then match no file and silently select no test.
+    git = ["git", "-c", "core.quotepath=off"]
+    queries = (
+        # HEAD covers the working tree; --cached also picks up staged changes.
+        ["diff", "--name-only", "HEAD"],
+        ["diff", "--name-only", "--cached"],
+        # diff never lists a new file until it is added.
+        ["ls-files", "--others", "--exclude-standard"],
+    )
+    changed: set[str] = set()
+    for query in queries:
         try:
             result = safe_run(
-                ["dart", "test", "-j", str(j), probe_file],
+                [*git, *query],
                 cwd=project_dir,
                 capture_output=True,
-                env=env,
-                timeout=120,
-                shell=use_shell,
+                text=True,
+                timeout=10,
+                shell=get_shell_mode(),
             )
-            # Exit code 9 = native crash (SIGKILL / STATUS_ACCESS_VIOLATION).
-            # Also check for null bytes in output (sign of native crash).
-            stdout_bytes = result.stdout or b""
-            if result.returncode == 9 or b"\x00" in stdout_bytes[:4096]:
-                print_info(f"  -j {j}: crash — stopping")
-                break
-            # Any non-zero exit that looks like a VM crash.
-            output_text = stdout_bytes.decode("utf-8", errors="replace")
-            if result.returncode != 0 and (
-                "Corrupt heap" in output_text
-                or "CRASH" in output_text
-                or "ExceptionCode=" in output_text
-            ):
-                print_info(f"  -j {j}: VM crash detected — stopping")
-                break
-            # Test passed or failed normally (not a crash) — this level is safe.
-            best_j = j
-            print_info(f"  -j {j}: stable")
-        except subprocess.TimeoutExpired:
-            print_info(f"  -j {j}: timeout — stopping")
-            break
-
-    # Cache the result — but never when RAM is unknown: the value would be
-    # pinned to a guess and reused regardless of later memory pressure.
-    if ram_gb is not None:
-        try:
-            cache_file.write_text(f"{cache_key}\n{best_j}\n", encoding="utf-8")
-        except OSError:
-            pass
-
-    print_success(f"Test concurrency: -j {best_j}")
-    return best_j
+        except OSError as exc:
+            print_warning(f"Cannot determine test delta: {exc}")
+            return None
+        # safe_run never raises on timeout; it returns exit 124. Checking the
+        # exit code is the only way to catch that (and any git error), since
+        # the empty or partial stdout would otherwise look like a clean tree.
+        if result.returncode != 0:
+            print_warning(
+                f"Cannot determine test delta: git {' '.join(query)} "
+                f"exited {result.returncode}"
+            )
+            return None
+        for line in result.stdout.splitlines():
+            line = line.strip().replace("\\", "/")
+            if line:
+                changed.add(line)
+    return changed
 
 
-def _find_delta_test_files(project_dir: Path) -> list[str]:
-    """Identify test files affected by uncommitted changes (staged + unstaged).
+def _find_delta_test_files(project_dir: Path) -> list[str] | None:
+    """Identify test files affected by uncommitted changes.
 
-    Only the working-tree delta counts; earlier commits were tested when they
-    were merged. Returns [] when SAROPA_FULL_TESTS=1 (the caller then runs the
+    Only the uncommitted delta (modified, staged, untracked) counts; earlier
+    commits were tested when they were merged. Returns [] when SAROPA_FULL_TESTS=1 (the caller then runs the
     full suite), when the tree is clean, or when nothing maps to a test file
     (the caller then skips testing).
+
+    Returns None when git could not report the delta (launch failure, non-zero
+    exit, or timeout). None is deliberately distinct from []: the caller must
+    run the full suite, because "unknown" must never be read as "unchanged".
 
     Maps changed lib/ source files to their corresponding test/ files by
     mirroring the directory structure:
@@ -1984,34 +1927,9 @@ def _find_delta_test_files(project_dir: Path) -> list[str]:
     """
     if os.environ.get("SAROPA_FULL_TESTS", "").strip() == "1":
         return []
-    use_shell = get_shell_mode()
-    try:
-        result = safe_run(
-            ["git", "diff", "--name-only", "HEAD"],
-            cwd=project_dir,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            shell=use_shell,
-        )
-        # Also pick up staged-but-not-yet-in-HEAD changes.
-        staged = safe_run(
-            ["git", "diff", "--name-only", "--cached"],
-            cwd=project_dir,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            shell=use_shell,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-
-    changed = set()
-    for line in (result.stdout + "\n" + staged.stdout).splitlines():
-        line = line.strip().replace("\\", "/")
-        if line:
-            changed.add(line)
-
+    changed = _git_changed_paths(project_dir)
+    if changed is None:
+        return None
     if not changed:
         return []
 
@@ -2092,14 +2010,15 @@ def _find_delta_test_files(project_dir: Path) -> list[str]:
     return sorted(delta_files)
 
 
-def run_tests(project_dir: Path) -> bool:
-    """Step 7: Run tests — uncommitted delta only; full suite only on request.
+def run_tests(project_dir: Path, *, full: bool = False) -> bool:
+    """Step 7: Run tests — uncommitted delta, or the full suite when needed.
 
     Detects uncommitted (staged + unstaged) changes via git diff and runs only
     their corresponding tests. A clean tree or an unmappable delta skips
-    testing (changes were tested when merged). The full fast suite runs only
-    with --full-tests (SAROPA_FULL_TESTS=1). Slow-tagged tests are always
-    deferred to CI.
+    testing (changes were tested when merged). The full fast suite runs with
+    --full-tests (SAROPA_FULL_TESTS=1), when the caller passes ``full``, or
+    when git cannot report the delta. Slow-tagged tests are always deferred
+    to CI.
 
     Test output streams to both the terminal (live progress bar with pass/skip/fail
     counts) and a log file (full output). Failures print immediately on the terminal.
@@ -2127,10 +2046,6 @@ def run_tests(project_dir: Path) -> bool:
 
     env = _dart_test_env(project_dir)
 
-    # Auto-tune: probe for the highest safe concurrency on this machine,
-    # then pass it through to all test runs in this step.
-    tuned_j = _auto_tune_concurrency(project_dir, env)
-
     now = datetime.now()
     date_str = now.strftime("%Y%m%d")
     time_str = now.strftime("%H%M%S")
@@ -2139,8 +2054,15 @@ def run_tests(project_dir: Path) -> bool:
 
     # Delta pass: run only tests affected by uncommitted changes.
     # Compiles a handful of files instead of 340+, giving feedback in seconds.
-    full_requested = os.environ.get("SAROPA_FULL_TESTS", "").strip() == "1"
+    # ``full`` lets a caller that already failed to read the delta force the
+    # full suite, so a second git call cannot silently change that decision.
+    full_requested = (
+        full or os.environ.get("SAROPA_FULL_TESTS", "").strip() == "1"
+    )
     delta_files = [] if full_requested else _find_delta_test_files(project_dir)
+    # None means git could not say what changed: fail safe to the full suite.
+    if delta_files is None:
+        full_requested, delta_files = True, []
     if not full_requested and not delta_files:
         print_info(
             "No uncommitted changes to test; tests ran when each change "
@@ -2159,7 +2081,6 @@ def run_tests(project_dir: Path) -> bool:
             project_dir, env, reports_dir, date_str, time_str,
             label="delta",
             extra_args=["-x", "slow"] + delta_files,
-            concurrency=tuned_j,
         )
         if not delta_ok:
             return False
@@ -2167,13 +2088,12 @@ def run_tests(project_dir: Path) -> bool:
         print_success("Delta tests passed. Full suite deferred to CI.")
         return True
 
-    # --full-tests requested — run the full fast suite.
-    print_info("--full-tests: running full suite")
+    # Requested, or forced because the delta is unknown — full fast suite.
+    print_info("Running full suite")
     agg_targets = _generate_aggregate_targets(project_dir)
     return _run_test_pass(
         project_dir, env, reports_dir, date_str, time_str,
         label="fast", extra_args=["-x", "slow"] + (agg_targets or []),
-        concurrency=tuned_j,
     )
 
 

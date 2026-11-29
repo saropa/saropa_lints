@@ -67,12 +67,14 @@ class Lane:
     """Ordered commands. next_index survives a retry, so passed ones are kept.
 
     on_failure(output) may repair the cause and return True to re-run the
-    failed command once without asking.
+    failed command once without asking. before_retry(output) runs ahead of
+    every re-run, automatic or prompted, and may adjust the command.
     """
 
     name: str
     cmds: list[Cmd]
     on_failure: Callable[[str], bool] | None = None
+    before_retry: Callable[[str], None] | None = None
     next_index: int = 0
     auto_retried: bool = False
     seconds: float = 0.0
@@ -112,7 +114,7 @@ def _start(lane: Lane, log_dir: Path) -> _Running:
     return _Running(lane, proc, log_path, handle, time.monotonic())
 
 
-def _finish(run: _Running, returncode: int) -> bool:
+def _finish(run: _Running, returncode: int, timed_out: bool) -> bool:
     """Record a finished command. Returns True if the lane may continue."""
     run.handle.close()
     lane = run.lane
@@ -120,7 +122,12 @@ def _finish(run: _Running, returncode: int) -> bool:
     lane.seconds += time.monotonic() - run.started
     lane.log_path = run.log_path
     lane.output = run.log_path.read_text(encoding="utf-8", errors="replace")
-    ok = cmd.accept(returncode, lane.output) if cmd.accept else returncode == 0
+    # A timed-out command never succeeded: its output is partial, so no accept
+    # rule may judge it, and an exit 0 racing the kill does not count.
+    if timed_out:
+        ok = False
+    else:
+        ok = cmd.accept(returncode, lane.output) if cmd.accept else returncode == 0
     if not ok and cmd.allow_failure:
         print_warning(f"[{lane.name}] non-fatal failure, see {run.log_path}")
         ok = True
@@ -163,13 +170,16 @@ def run_lanes(
             time.sleep(_POLL_S)
             for run in list(running):
                 code = run.proc.poll()
+                # Remembered so a killed command cannot be judged a success.
+                timed_out = False
                 if code is None:
-                    if not _timed_out(run):
+                    timed_out = _timed_out(run)
+                    if not timed_out:
                         continue
                     code = run.proc.wait()
                 running.remove(run)
                 lane = run.lane
-                if not _finish(run, code):
+                if not _finish(run, code, timed_out):
                     failed.append(lane)
                 elif lane.next_index < len(lane.cmds):
                     running.append(_start(lane, log_dir))
@@ -231,4 +241,8 @@ def run_group(
             )
             if choice != "retry":
                 return False
+        # One place for both retry kinds, reached only if a re-run will happen.
+        for lane in failed:
+            if lane.before_retry:
+                lane.before_retry(lane.output)
         pending = failed

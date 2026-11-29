@@ -22,6 +22,7 @@ Copyright: (c) 2026 Saropa
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -34,14 +35,16 @@ from scripts.modules._extension_publish import (
 )
 from scripts.modules._parallel import Cmd, Lane, run_group
 from scripts.modules._publish_steps import (
-    _auto_tune_concurrency,
+    TEST_RUN_TIMEOUT_S,
     _available_ram_gb,
     _dart_test_env,
     _extract_dart_doc_summary,
     _find_delta_test_files,
     _is_mid_publish_stale_plugin,
+    _log_shows_vm_crash,
     _log_transient_failure_reason,
     _print_dart_doc_summary,
+    _test_concurrency,
     _try_fix_stale_plugin_cache,
     run_analysis,
     run_pub_get,
@@ -53,7 +56,6 @@ from scripts.modules._pubdev_lint import (
     fix_doc_references,
 )
 from scripts.modules._utils import (
-    LONG_TIMEOUT_S,
     clear_flutter_lock,
     is_windows,
     print_header,
@@ -95,17 +97,48 @@ def _analyze_lane(project_dir: Path) -> Lane:
     )
 
 
+# Joined spellings of dart test's concurrency option: -j8, -j=8,
+# --concurrency=8. Group 1 is the flag, group 2 the level.
+_JOINED_JOBS = re.compile(r"^(-j=?|--concurrency=)(\d+)$")
+
+
+def _halve_jobs(cmd: Cmd) -> int | None:
+    """Halve the concurrency in the command's argv (floor 1); return it.
+
+    Handles the split form the publish code builds (-j 8, --concurrency 8) and
+    the joined forms. Returns None, leaving argv alone, when no level is found,
+    so an unexpected command shape never aborts a retry.
+    """
+    for at, arg in enumerate(cmd.argv):
+        joined = _JOINED_JOBS.match(arg)
+        if joined:
+            prefix, level = joined.groups()
+        elif arg in ("-j", "--concurrency") and at + 1 < len(cmd.argv):
+            # Split form: the level is the next element, rewritten in place.
+            at += 1
+            prefix, level = "", cmd.argv[at]
+        else:
+            continue
+        # A non-numeric level is not something this can halve.
+        if not level.isdigit():
+            return None
+        jobs = max(int(level) // 2, 1)
+        cmd.argv[at] = f"{prefix}{jobs}"
+        return jobs
+    return None
+
+
 def _delta_test_lane(project_dir: Path, files: list[str]) -> Lane:
     """The same delta test command run_tests uses, prepared up front."""
     clear_flutter_lock()
     # Stale kernels would hide tag changes (see run_tests).
     shutil.rmtree(project_dir / ".dart_tool" / "test", ignore_errors=True)
     env = _dart_test_env(project_dir)
-    # The probe runs dart test itself, so it must finish before the group.
-    jobs = _auto_tune_concurrency(project_dir, env) or min(os.cpu_count() or 8, 8)
+    # Same -j and ceiling as the sequential path, so a slow but progressing
+    # run is treated the same whichever path runs it.
     cmd = Cmd(
-        ["dart", "test", "-j", str(jobs), "-x", "slow", *files],
-        project_dir, env=env, timeout=LONG_TIMEOUT_S,
+        ["dart", "test", "-j", str(_test_concurrency()), "-x", "slow", *files],
+        project_dir, env=env, timeout=TEST_RUN_TIMEOUT_S,
     )
     lane = Lane("tests", [cmd])
 
@@ -116,7 +149,18 @@ def _delta_test_lane(project_dir: Path, files: list[str]) -> Lane:
             print_warning(f"Transient test failure, retrying: {reason}")
         return bool(reason)
 
+    def fewer_workers(_output: str) -> None:
+        # A compiler crash comes from too many workers; the same -j would
+        # invite the same crash. Other failures keep their level.
+        if not _log_shows_vm_crash(lane.log_path):
+            return
+        jobs = _halve_jobs(cmd)
+        # Announce only a level that was actually changed.
+        if jobs is not None:
+            print_warning(f"Retrying tests with -j {jobs}")
+
     lane.on_failure = transient
+    lane.before_retry = fewer_workers
     return lane
 
 
@@ -137,6 +181,10 @@ def run_analysis_and_tests(project_dir: Path) -> bool:
 
     lanes = [_analyze_lane(project_dir)]
     files = _find_delta_test_files(project_dir)
+    # None = git could not report the delta. The full suite must run, and it
+    # cannot share a lane with the analyzer (see docstring), so go sequential.
+    if files is None:
+        return run_analysis(project_dir) and run_tests(project_dir, full=True)
     if files:
         print_info(f"Delta: {len(files)} test file(s) affected by changes")
         lanes.append(_delta_test_lane(project_dir, files))
