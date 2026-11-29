@@ -54,8 +54,8 @@ If you do want saropa_lints' architecture rules as a lighter-weight supplement (
 
 | Need | saropa_lints Tier | Description |
 |------|-------------------|--------------|
-| Core anti-patterns only | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| Balanced coverage + architecture rules | **Recommended** (~900 rules) | Includes `avoid_ui_in_domain_layer`, `avoid_direct_data_access_in_ui`, `avoid_cross_feature_dependencies` |
+| Core anti-patterns only | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| Balanced coverage + architecture rules | **Recommended** (~1100 rules) | Includes `avoid_ui_in_domain_layer`, `avoid_direct_data_access_in_ui`, `avoid_cross_feature_dependencies` |
 
 ## Rule Mapping
 

@@ -66,14 +66,29 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.10.3] — Unreleased
+## [17.11.0] — Unreleased
 
-This release changes only the project's release tooling. Nothing changes for package or extension users. [log](https://github.com/saropa/saropa_lints/blob/v17.10.3/CHANGELOG.md)
+The command-line reports and the VS Code extension now invite a rating with a link to the store page, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)
+
+### Added
+
+- The scan, audit, severity, baseline, cross-file, project health and project vibrancy commands now end a run in a terminal with a short request to rate Saropa Lints, printed to stderr; pass `--no-rate-prompt` or set `rate_prompt: false` in `analysis_options_custom.yaml` to turn it off.
+
+### Fixed
+
+- `avoid_public_members_in_states` no longer reports an `@override` field that implements a getter or setter declared by a mixin or SDK type. Fields overriding members of an app-defined `State` base class are still reported.
+- `avoid_expanded_outside_flex` no longer reports `Expanded`, `Flexible` or `Spacer` listed in the `children` of a custom widget that can forward them to a `Row`, `Column` or `Flex`, so any `// ignore:` added for this case can be removed.
+- `prefer_static_method` no longer reports `State` and mixin methods that use inherited members (`widget`, `context`, `mounted`, `setState`) or members declared on the mixin, enum or a same-file supertype, including in unresolved scans.
+
+### Changed (Extension)
+
+- The rating request has more encouraging wording and a link to the store page. No action required.
 
 ### Internal
 
 - The publish script no longer reports a CI watch timeout as a failure: it watches in 60-minute windows, and its retry, abort and local-publish prompts are safer.
 - The publish script runs independent build and test steps in parallel and retries only the failed steps; set `SAROPA_SERIAL_STEPS=1` to run them one at a time.
+- Publishing now keeps advertised rule counts, including the GitHub About text, in step with the code and warns when an expected one cannot be found; stale counts in docs and comments are corrected.
 
 ---
 

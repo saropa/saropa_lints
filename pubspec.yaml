@@ -3,7 +3,7 @@ name: saropa_lints
 
 # Shown on pub.dev and in IDE package browsers
 description: >-
-  2332 custom lint rules with 254 quick fixes for Flutter and Dart.
+  2373 custom lint rules with 254 quick fixes for Flutter and Dart.
   Static analysis for security, accessibility, and performance.
 
 # SemVer version used by pub.dev and dependency resolution

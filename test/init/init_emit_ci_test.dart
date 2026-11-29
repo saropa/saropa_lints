@@ -62,7 +62,7 @@ void main() {
       expect(contents, isNot(contains('since:')));
       // gate, not annotate: gate runs `scan`, which honors the project's own
       // analysis_options.yaml. annotate runs `audit`, which bypasses the
-      // configured tier and reports all 2332 rules.
+      // configured tier and reports every rule.
       expect(contents, contains('mode: gate'));
       // Reports without blocking. A project decides to enforce by removing
       // this line, once it is clean enough to.

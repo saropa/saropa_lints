@@ -90,11 +90,11 @@ many_lints' presets are cumulative rule counts; saropa_lints uses progressive ti
 
 | many_lints Preset | Rules | saropa_lints Tier | Description |
 |--------------------|------:|--------------------|--------------|
-| `core` | 35 | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| `recommended` | 97 | **Recommended** (~900 rules) | Balanced coverage |
-| `opinionated` | 185 | **Professional** (~1600 rules) | Enterprise-grade |
+| `core` | 35 | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| `recommended` | 97 | **Recommended** (~1100 rules) | Balanced coverage |
+| `opinionated` | 185 | **Professional** (~1900 rules) | Enterprise-grade |
 | `pedantic` | 242 | **Comprehensive** (~2100 rules) | Quality obsessed |
-| — | — | **Pedantic** (1450+ rules) | Every single rule |
+| — | — | **Pedantic** (~2200 rules) | Every single rule |
 
 **Start with `recommended`** — it provides broad coverage without overwhelming noise.
 

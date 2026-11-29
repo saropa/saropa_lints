@@ -184,7 +184,7 @@ jobs:
       - name: Python script tests (tier integrity)
         run: python -m unittest discover -s scripts/modules/tests -t . -v
 
-  # This repo's own 2332 rules have never run against its own pull requests.
+  # This repo's own rules have never run against its own pull requests.
   # The committed analysis_options.yaml carries no `include:` of a tier and no
   # `plugins:` section at all (the analyze job's "Strip self-plugin reference"
   # step is a no-op against the current file — it deletes lines that are not

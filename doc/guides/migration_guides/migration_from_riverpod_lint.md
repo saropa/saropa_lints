@@ -72,9 +72,9 @@ riverpod_lint's rules are always-on. saropa_lints groups Riverpod coverage into 
 
 | riverpod_lint Usage | saropa_lints Tier | Description |
 |----------------------|-------------------|--------------|
-| Default rules | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| Full coverage | **Recommended** (~900 rules) | Balanced coverage, includes Riverpod lifecycle rules |
-| Strict naming/structure | **Professional** (~1600 rules) | Enterprise-grade, includes Riverpod naming conventions |
+| Default rules | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| Full coverage | **Recommended** (~1100 rules) | Balanced coverage, includes Riverpod lifecycle rules |
+| Strict naming/structure | **Professional** (~1900 rules) | Enterprise-grade, includes Riverpod naming conventions |
 
 **Start with `recommended`** — it includes saropa_lints' Riverpod lifecycle rules (`avoid_ref_read_inside_build`, `avoid_ref_watch_outside_build`, `dispose_provided_instances`, etc.).
 
@@ -117,7 +117,7 @@ riverpod_lint only checks Riverpod. saropa_lints adds Riverpod naming and file-s
 - Full Bloc, Provider, and GetX rule sets — riverpod_lint has no equivalent since it's Riverpod-only
 
 **Security, accessibility, performance**
-- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2000+ more rules outside riverpod_lint's scope
+- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2350+ more rules outside riverpod_lint's scope
 
 ## What You Lose
 

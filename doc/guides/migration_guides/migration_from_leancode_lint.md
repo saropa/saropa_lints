@@ -71,9 +71,9 @@ leancode_lint ships one fixed rule set (with optional programmatic customization
 
 | leancode_lint Usage | saropa_lints Tier | Description |
 |------------------------|-------------------|--------------|
-| Default rules | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| Full config | **Recommended** (~900 rules) | Balanced coverage, includes Bloc/hooks rules |
-| Strict naming | **Professional** (~1600 rules) | Enterprise-grade |
+| Default rules | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| Full config | **Recommended** (~1100 rules) | Balanced coverage, includes Bloc/hooks rules |
+| Strict naming | **Professional** (~1900 rules) | Enterprise-grade |
 
 **Start with `recommended`** — it covers leancode_lint's Bloc, hooks, and Equatable checks plus everything outside leancode_lint's scope.
 
@@ -116,7 +116,7 @@ leancode_lint covers Bloc, hooks, and Equatable conventions plus design-system e
 - `avoid_bloc_public_fields`, `avoid_bloc_public_methods`, `avoid_duplicate_bloc_event_handlers`, and 15+ more Bloc-specific rules
 
 **Security & Accessibility**
-- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2000+ more rules outside leancode_lint's scope
+- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2350+ more rules outside leancode_lint's scope
 
 ## What You Lose
 

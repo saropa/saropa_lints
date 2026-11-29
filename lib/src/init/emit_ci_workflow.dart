@@ -167,8 +167,8 @@ jobs:
           # gate runs the `scan` command, which honors THIS project's
           # analysis_options.yaml — the tier and per-rule choices already made
           # here. The alternative, annotate, runs every rule regardless of
-          # configured tier, which on a 2332-rule set means findings from rules
-          # the project never enabled.
+          # configured tier, so it reports findings from rules the project
+          # never enabled.
           mode: gate$tierLine$workingDirectoryLine
 ''';
 }

@@ -5,7 +5,7 @@ This guide helps you add `saropa_lints` to a project that already uses `very_goo
 **This is not a replacement guide.** VGA is a preset-only package — it ships zero custom rule
 implementations. It enables ~206 stock Dart SDK `linter: rules:` entries (style, formatting,
 documentation, basic correctness) via its `include:` file. saropa_lints is a separate custom
-`analyzer_plugin`/`custom_lint` package delivering ~2,383 rules through its own plugin diagnostics
+`analyzer_plugin`/`custom_lint` package delivering 2,350+ rules through its own plugin diagnostics
 channel. **The two operate in completely different rule namespaces and are meant to run together** —
 keep VGA (or `flutter_lints`) for stock rule coverage, and add saropa_lints for Flutter-specific,
 security, accessibility, and performance analysis VGA doesn't attempt.
@@ -14,7 +14,7 @@ security, accessibility, and performance analysis VGA doesn't attempt.
 
 | Feature | very_good_analysis | saropa_lints |
 |---------|---------------------|--------------|
-| **Rule count** | ~206 stock analyzer rules | 2,383+ custom rules |
+| **Rule count** | ~206 stock analyzer rules | 2,350+ custom rules |
 | **Delivery mechanism** | `linter: rules:` (stock Dart SDK linter) | `analyzer_plugin`/`custom_lint` (custom analysis) |
 | **Focus** | Style, formatting, docs, basic correctness | Flutter-specific patterns, security, accessibility, performance |
 | **Configuration** | One `include:` line, fixed rule set | 5 progressive tiers + rule packs |
@@ -28,7 +28,7 @@ VGA and saropa_lints sit at different layers of the Dart analysis toolchain:
 | Aspect | very_good_analysis | saropa_lints |
 |--------|---------------------|--------------|
 | **Architecture** | `include:` file enabling stock `linter: rules:` | custom_lint / analyzer_plugin |
-| **Rule implementations** | None — reuses the Dart SDK's built-in linter rules | ~2,383 custom implementations |
+| **Rule implementations** | None — reuses the Dart SDK's built-in linter rules | 2,350+ custom implementations |
 | **IDE integration** | Native — same engine as `dart analyze` | Real-time IDE feedback via custom_lint |
 | **Installation** | `include: package:very_good_analysis/analysis_options.yaml` | Package dependency + `analyzer: plugins:` entry |
 
@@ -39,7 +39,7 @@ lints to turn on, at a strict, opinionated default. Because it rides the same an
 **saropa_lints' approach**: Uses the custom_lint plugin architecture to implement rules the stock
 analyzer has no concept of — widget lifecycle, disposal tracking, secure storage, semantics labels,
 Bloc/Riverpod/GetX patterns. The tier system lets you control memory usage — start with `essential`
-(~300 rules) for lighter resource usage, scale up as needed.
+(~350 rules) for lighter resource usage, scale up as needed.
 
 **Recommendation**: Keep VGA's `include:` exactly as-is. Add saropa_lints as an additional plugin —
 there is no conflict because the two never register the same rule name.
@@ -98,11 +98,11 @@ additional signal you want on top of VGA:
 
 | Goal | saropa_lints Tier | Description |
 |------|-------------------|--------------|
-| Just the critical Flutter/security gaps | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| Balanced addition to VGA | **Recommended** (~900 rules) | Broad coverage without overwhelming noise |
-| Enterprise-grade | **Professional** (~1,600 rules) | Stricter thresholds, more categories |
+| Just the critical Flutter/security gaps | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| Balanced addition to VGA | **Recommended** (~1100 rules) | Broad coverage without overwhelming noise |
+| Enterprise-grade | **Professional** (~1,900 rules) | Stricter thresholds, more categories |
 | Quality obsessed | **Comprehensive** (~2,100 rules) | Nearly everything |
-| Maximum everything | **Pedantic** (2,383 rules) | Every single rule |
+| Maximum everything | **Pedantic** (~2,200 rules) | Every single rule |
 
 **Start with `recommended`** — it adds strong Flutter-specific coverage without duplicating what
 VGA already checks.

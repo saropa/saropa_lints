@@ -2023,9 +2023,9 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
 
         // `gate` runs the scan command, which honors THIS project's own
         // analysis_options.yaml. That is the whole point: annotate runs
-        // audit, which bypasses the configured tier and reports every one of
-        // 2332 rules, so a project on `essential` would get its pull requests
-        // papered with findings from rules it never enabled.
+        // audit, which bypasses the configured tier and reports every rule, so a
+        // project on `essential` would get its pull requests papered with
+        // findings from rules it never enabled.
         //
         // The generated step carries continue-on-error, so it reports without
         // failing the pull request. Enforcing is a decision a project makes

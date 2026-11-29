@@ -52,9 +52,9 @@ dart run custom_lint
 
 | awesome_lints Usage | saropa_lints Tier | Description |
 |-----------|-------------------|-------------|
-| Minimal rules | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| Default config | **Recommended** (~900 rules) | Balanced coverage |
-| Strict metrics | **Professional** (~1600 rules) | Enterprise-grade |
+| Minimal rules | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| Default config | **Recommended** (~1100 rules) | Balanced coverage |
+| Strict metrics | **Professional** (~1900 rules) | Enterprise-grade |
 | All rules enabled | **Comprehensive** (~2100 rules) | Quality obsessed |
 
 **Start with `recommended`** - it provides broad coverage without overwhelming noise.

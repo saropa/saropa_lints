@@ -78,8 +78,8 @@ from scripts.modules._rule_metrics import (
     count_rules,
     display_roadmap_summary,
     display_test_coverage,
-    sync_readme_badges,
 )
+from scripts.modules._rule_count_sync import sync_github_about, sync_rule_counts
 from scripts.modules._extension_publish import (
     MARKETPLACE_MANAGE_URL,
     extension_exists,
@@ -1112,7 +1112,7 @@ def run_badge_and_changelog(
     rule_count: int,
     timer: StepTimer,
 ) -> str:
-    """Badge sync and CHANGELOG validation (both before the parallel checks).
+    """Rule count sync and CHANGELOG validation (both before the parallel checks).
 
     CHANGELOG validation prompts Retry / Ignore / Abort on failure.
 
@@ -1121,7 +1121,10 @@ def run_badge_and_changelog(
     """
     release_notes = ""
     with timer.step("Badge sync"):
-        sync_readme_badges(project_dir, version, rule_count)
+        # Non-fatal: a missed target is warned about inside, and stale
+        # marketing text is not a reason to abort a release. The edits are
+        # picked up by the release commit.
+        sync_rule_counts(project_dir, rule_count)
     with timer.step("CHANGELOG validation"):
         # validate_changelog returns (ok, notes); retry loop needs
         # to capture the notes on success.
@@ -1230,6 +1233,11 @@ def run_commit_tag_publish_release(
             ExitCode.GITHUB_RELEASE_FAILED,
             allow_ignore=False,
         )
+    with timer.step("GitHub About"):
+        # Last, so the public description only changes for a release that
+        # shipped. Dry-run mode never reaches this function. Recounted here
+        # because the version sync steps do not carry the count this far.
+        sync_github_about(project_dir, count_rules(project_dir))
 
 
 def run_version_bump(

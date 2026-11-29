@@ -63,9 +63,9 @@ klin_dart ships one flat rule set. saropa_lints offers progressive tiers:
 
 | klin_dart Usage | saropa_lints Tier | Description |
 |-----------------|-------------------|--------------|
-| Default rules | **Essential** (~300 rules) | Critical bugs, memory leaks, security |
-| + length/complexity thresholds | **Recommended** (~900 rules) | Balanced coverage |
-| Strict thresholds | **Professional** (~1600 rules) | Enterprise-grade |
+| Default rules | **Essential** (~350 rules) | Critical bugs, memory leaks, security |
+| + length/complexity thresholds | **Recommended** (~1100 rules) | Balanced coverage |
+| Strict thresholds | **Professional** (~1900 rules) | Enterprise-grade |
 
 **Start with `recommended`** — it covers klin_dart's complexity/length checks plus Flutter-specific rules klin_dart doesn't have.
 

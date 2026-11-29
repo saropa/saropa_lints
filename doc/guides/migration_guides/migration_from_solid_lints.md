@@ -63,8 +63,8 @@ progressive tiers so you can start narrow and grow coverage over time:
 
 | solid_lints Usage | saropa_lints Tier | Description |
 |--------------------|--------------------|--------------|
-| Default rule set | **Recommended** (~900 rules) | Balanced coverage, closest match to solid_lints' scope |
-| Strict SOLID enforcement | **Professional** (~1600 rules) | Enterprise-grade, adds architecture rules |
+| Default rule set | **Recommended** (~1100 rules) | Balanced coverage, closest match to solid_lints' scope |
+| Strict SOLID enforcement | **Professional** (~1900 rules) | Enterprise-grade, adds architecture rules |
 | Everything enabled | **Comprehensive** (~2100 rules) | Quality obsessed |
 
 **Start with `recommended`** — it covers solid_lints' code-quality and naming concerns
