@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.11.0] — Unreleased
+## [17.11.0]
 
 The command-line reports and the VS Code extension now invite a rating with links to the store page and issue tracker, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)
 

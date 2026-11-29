@@ -5505,7 +5505,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Move Expanded/Flexible/Spacer so it is a direct child of Row, Column, or Flex. If a reusable widget needs to expand, remove Expanded from its build() method and let the caller wrap it at the call site where the Flex parent is visible.",
-      "problemMessage": "[avoid_expanded_outside_flex] Expanded, Flexible, and Spacer set FlexParentData on their child, which only RenderFlex (Row, Column, Flex) can read during layout. Placing them inside any other parent — Stack, Center, Padding, LimitedBox, SizedBox, etc. — throws an unrecoverable \"Incorrect use of ParentDataWidget\" FlutterError at runtime. This also happens indirectly when a widget's build() returns Expanded and the widget is later wrapped by a non-Flex container, breaking the Flex→Expanded parent chain. {v7}",
+      "problemMessage": "[avoid_expanded_outside_flex] Expanded, Flexible, and Spacer set FlexParentData on their child, which only RenderFlex (Row, Column, Flex) can read during layout. Placing them inside any other parent — Stack, Center, Padding, LimitedBox, SizedBox, etc. — throws an unrecoverable \"Incorrect use of ParentDataWidget\" FlutterError at runtime. This also happens indirectly when a widget's build() returns Expanded and the widget is later wrapped by a non-Flex container, breaking the Flex→Expanded parent chain. {v8}",
       "impact": "error",
       "owasp": {
         "mobile": [],
@@ -10653,7 +10653,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.",
-      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v2}",
+      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -12879,7 +12879,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Prefix the member with an underscore to make it private to the State class, or move the value/behavior into the StatefulWidget constructor so external code goes through the public widget API instead of the internal State object.",
-      "problemMessage": "[avoid_public_members_in_states] Public (non-underscore) member declared directly on a State<T> subclass. State objects are Flutter-internal implementation detail owned by the framework via createState() — the only supported way for external code to interact with a widget is through its constructor API. A public field or method on State invites external code to reach directly into mutable state through a GlobalKey<State>(), bypassing the widget contract and coupling callers to internals that can change without notice. {v1}",
+      "problemMessage": "[avoid_public_members_in_states] Public (non-underscore) member declared directly on a State<T> subclass. State objects are Flutter-internal implementation detail owned by the framework via createState() — the only supported way for external code to interact with a widget is through its constructor API. A public field or method on State invites external code to reach directly into mutable state through a GlobalKey<State>(), bypassing the widget contract and coupling callers to internals that can change without notice. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -36808,7 +36808,7 @@
       "tags": [],
       "accuracyTarget": null,
       "correction": "Mark the method as static to communicate that it operates independently of instance state and can be called without constructing the class.",
-      "problemMessage": "[prefer_static_method] Method does not reference any instance members and could be static. Non-static methods that ignore instance state mislead readers into thinking the method depends on object state, and they prevent calling the method without an instance. {v4}",
+      "problemMessage": "[prefer_static_method] Method does not reference any instance members and could be static. Non-static methods that ignore instance state mislead readers into thinking the method depends on object state, and they prevent calling the method without an instance. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -51038,7 +51038,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check subscription status before showing premium content. Use RevenueCat or InAppPurchase.instance.purchaseStream to verify entitlements.",
-      "problemMessage": "[require_subscription_status_check] Premium/subscription content displayed without status verification. Subscription may have expired. {v3}",
+      "problemMessage": "[require_subscription_status_check] Premium/subscription content displayed without status verification. Subscription may have expired. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
