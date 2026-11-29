@@ -87,6 +87,44 @@ function result(
   };
 }
 
+/**
+ * The Dart a pubspec-route release must support: the lower of the installed
+ * SDK and the pubspec `environment: sdk:` floor. A dependency is resolved for
+ * every SDK the package admits, so a release needing Dart 3.11 does not "work
+ * with" a project whose pubspec allows 3.8, whatever SDK is installed here.
+ */
+function dependencyDart(facts: ProjectFacts): string | undefined {
+  const a = facts.dartVersion;
+  const b = facts.minDartVersion;
+  const ca = a ? semver.coerce(a)?.version : undefined;
+  const cb = b ? semver.coerce(b)?.version : undefined;
+  if (!ca || !cb) return ca ? a : cb ? b : undefined;
+  return semver.lte(cb, ca) ? b : a;
+}
+
+/**
+ * The FVM pin makes the detected SDK facts unreliable: either the pinned SDK
+ * is not installed (its Dart is unknown) or the last `pub get` was run by a
+ * different SDK (the lock describes a resolution the pin did not make). Both
+ * give no upgrade advice and route `none`, which keeps Apply disabled.
+ */
+function pinProblem(facts: ProjectFacts, stale: boolean): Recommendation | undefined {
+  const pin = facts.fvm;
+  if (!pin) return undefined;
+  const pinned = pin.pinned ?? '';
+  if (!pin.installed) {
+    return result({ route: 'none', messageKey: 'pinNotInstalled', messageParams: { pinned }, fixes: [msg('fixInstallPin', { pinned })] }, stale);
+  }
+  const m = pin.mismatch;
+  if (!m) return undefined;
+  const params = { pinned, dart: facts.dartVersion ?? '', resolvedDart: m.dart ?? '', resolvedFlutter: m.flutter ?? '', resolvedRoot: m.flutterRoot ?? '' };
+  const blockers: Msg[] = [];
+  if (m.dart) blockers.push(msg('blockerResolvedDart', params));
+  if (m.flutter) blockers.push(msg('blockerResolvedFlutter', params));
+  if (m.flutterRoot) blockers.push(msg('blockerResolvedRoot', params));
+  return result({ route: 'none', messageKey: 'pinMismatch', messageParams: params, blockers, fixes: [msg('fixResolveWithPin', { pinned })] }, stale);
+}
+
 /** True when two recommendations would make the same edits. */
 export function sameRecommendation(a: Recommendation, b: Recommendation): boolean {
   return a.route === b.route && a.constraint === b.constraint && a.pluginVersion === b.pluginVersion;
@@ -100,6 +138,10 @@ export async function recommend(
 ): Promise<Recommendation> {
   const stale = options.stale === true;
   const locked = facts.locked.saropaLints;
+
+  // Pinned-Flutter bug: no advice at all while the SDK facts cannot be trusted.
+  const pinned = pinProblem(facts, stale);
+  if (pinned) return pinned;
 
   // Local path/git source: the user chose it; report facts only.
   if (locked && locked.source !== 'hosted') {
@@ -130,8 +172,14 @@ export async function recommend(
     return result({ ...base, messageKey: 'pluginOnly' }, stale);
   }
 
-  // Dependency route (alone or with the plugin).
-  const survivors = sdkOk.filter((v) => !excludes(v.meta, facts.flutterMetaPin));
+  // Dependency route (alone or with the plugin). Filtered on the lower of the
+  // installed Dart and the pubspec floor, so "works with this project" is never
+  // said of a release the pubspec's lowest admitted Dart cannot run.
+  const depDart = dependencyDart(facts);
+  const depDartText = depDart ?? '';
+  const survivors = all
+    .filter((v) => !excludes(v.sdk, facts.dartVersion) && !excludes(v.sdk, depDart))
+    .filter((v) => !excludes(v.meta, facts.flutterMetaPin));
   const lastProbe: { holder?: string } = {};
   const failedProbes = new Set<string>();
   let chosen: PubVersion | undefined;
@@ -236,11 +284,13 @@ export async function recommend(
   }
 
   // The newest published version was not chosen: say why.
-  const params = { newest: newest.version, chosen: chosen.version, dart, pin: facts.flutterMetaPin ?? '', package: lastProbe.holder ?? '' };
+  // `dart` here is the binding one (pubspec floor or installed), so the message
+  // names the version that actually rules the newest release out.
+  const params = { newest: newest.version, chosen: chosen.version, dart: depDartText, pin: facts.flutterMetaPin ?? '', package: lastProbe.holder ?? '' };
   const keep = msg('fixKeepVersion', { version: chosen.version });
   let out: Pick<Recommendation, 'messageKey' | 'blockers' | 'fixes'>;
-  if (excludes(newest.sdk, facts.dartVersion)) {
-    out = { messageKey: 'needsNewerDart', blockers: [msg('blockerSdk', { version: newest.version, dart })], fixes: [upgradeDart, keep] };
+  if (excludes(newest.sdk, facts.dartVersion) || excludes(newest.sdk, depDart)) {
+    out = { messageKey: 'needsNewerDart', blockers: [msg('blockerSdk', { version: newest.version, dart: depDartText })], fixes: [upgradeDart, keep] };
   } else if (excludes(newest.meta, facts.flutterMetaPin)) {
     out = { messageKey: 'metaExcludesPin', blockers: [msg('blockerMeta', { version: newest.version, pin: params.pin })], fixes: [msg('fixUpgradeFlutterMeta'), keep] };
   } else {

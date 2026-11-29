@@ -3095,6 +3095,13 @@
       "alignPlugin": "The plugin version in analysis_options.yaml ({plugin}) differs from the locked saropa_lints version ({locked}). Set the plugin version to {locked}.",
       "localSource": "saropa_lints comes from a local {source} source, so the extension shows facts only and changes nothing.",
       "noCompatible": "No published saropa_lints version works with this project's Dart SDK.",
+      "pinNotInstalled": "This project is pinned to Flutter {pinned} with FVM, but that SDK is not installed on this machine, so its Dart version is unknown. No version advice until it is installed.",
+      "pinMismatch": "Warning: packages were resolved with a different Flutter than the FVM pin ({pinned}, Dart {dart}). pubspec.lock and .dart_tool describe that other SDK, so no upgrade advice is given.",
+      "blockerResolvedDart": "The last pub get ran with Dart {resolvedDart}, not the pinned Dart {dart}.",
+      "blockerResolvedFlutter": "The last pub get ran with Flutter {resolvedFlutter}, not the pinned Flutter {pinned}.",
+      "blockerResolvedRoot": "The last pub get used the Flutter SDK at {resolvedRoot}, not the pinned SDK.",
+      "fixResolveWithPin": "Run fvm flutter pub get so packages are resolved with the pinned Flutter {pinned}, then click Re-check.",
+      "fixInstallPin": "Run fvm install {pinned}, then click Re-check.",
       "noVersions": "No saropa_lints versions are available to recommend.",
       "probeFailed": "Could not check which saropa_lints version this project can use because the Dart tooling did not run ({detail}). Make sure dart or flutter is on your PATH and you are online, then re-check.",
       "staleVersions": "The version list could not be refreshed (offline), so this advice may be out of date.",
@@ -3135,7 +3142,8 @@
         "constraint": "Allowed range (constraint, not the installed version): {location}",
         "pluginNoVersion": "Plugin entry without a version: {location}",
         "pluginNoEntry": "Plugins block without a saropa_lints entry: {location}",
-        "pluginNoBlock": "No active plugins block: {location}"
+        "pluginNoBlock": "No active plugins block: {location}",
+        "fvmPin": "Read from the SDK pinned by FVM: {location}"
       },
       "routeLabel": "Install route",
       "routes": {
@@ -3153,6 +3161,9 @@
       "failedNotRestored": "The version change failed: {detail} The files could not be restored automatically; check pubspec.yaml and analysis_options.yaml.",
       "cancelledRestored": "The version change was cancelled. pubspec.yaml and analysis_options.yaml were restored to their previous content.",
       "cancelledNotRestored": "The version change was cancelled, but the files could not be restored automatically; check pubspec.yaml and analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Not run: this project is pinned to Flutter {pinned} with FVM, and that SDK is not installed. The {tool} on PATH would re-resolve packages with a different SDK. Run fvm install {pinned} first."
     }
   },
   "lintsSwitch": {

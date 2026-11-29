@@ -18,6 +18,9 @@
  */
 import { spawn } from 'node:child_process';
 import { resolveCliCwd } from './devCliRoot';
+import type { ResolvedDart } from '../debug/lspResolution';
+import { resolveProjectTool } from '../compat/projectTool';
+import { guardPubCommand, shellSafeCommand, workspaceFolderOf } from '../vibrancy/services/sdk-toolchain';
 
 export interface RuleCountSummary {
   readonly essential: number;
@@ -33,15 +36,44 @@ export interface RuleCountSummary {
 // for dart.bat resolution (PATHEXT) and Node's CVE-2024-27980 mitigation.
 const SPAWN_USE_SHELL = process.platform === 'win32';
 
+/**
+ * The `dart` to run the rule count with, or undefined when running it could
+ * rewrite the project's lock. Bug fix: this ran bare PATH `dart run` 3 s after
+ * every activation (Welcome panel), with no SDK check. `dart run` does an
+ * implicit `pub get` when the SDK differs from the one that resolved the
+ * project, so in an FVM-pinned project a newer PATH SDK rewrote pubspec.lock
+ * even with `saropaLints.enabled: false`. The rule count is decoration, so any
+ * doubt skips it.
+ */
+async function safeDartFor(cliCwd: string): Promise<ResolvedDart | undefined> {
+  const sdk = resolveProjectTool(cliCwd, 'dart');
+  if (!sdk.ok) return undefined;
+  // Same freshness + SDK-match check Vibrancy applies to read-only pub commands;
+  // not recorded, so it never replaces Vibrancy's own last-skip explanation.
+  const guard = await guardPubCommand(cliCwd, sdk.exe, { stopAt: workspaceFolderOf(cliCwd), record: false });
+  return guard.safe ? sdk.exe : undefined;
+}
+
 /** Resolves to the live rule-count summary, or `null` on any failure. */
-export function fetchRuleCounts(projectRoot: string): Promise<RuleCountSummary | null> {
+export async function fetchRuleCounts(projectRoot: string): Promise<RuleCountSummary | null> {
+  const cliCwd = resolveCliCwd(projectRoot);
+  let dart: ResolvedDart | undefined;
+  try {
+    dart = await safeDartFor(cliCwd);
+  } catch {
+    // Guard failure is treated like any other CLI failure: no live figure.
+    dart = undefined;
+  }
+  if (!dart) return null;
+  const exe = dart;
   return new Promise((resolve) => {
-    const cliCwd = resolveCliCwd(projectRoot);
     let child;
     try {
-      child = spawn('dart', ['run', 'saropa_lints:rule_count', '--format', 'json'], {
+      // PATH `dart` keeps the old shell rule; an absolute SDK exe needs no shell.
+      const useShell = exe.source === 'path' ? SPAWN_USE_SHELL : exe.useShell;
+      child = spawn(shellSafeCommand(exe.command, useShell), ['run', 'saropa_lints:rule_count', '--format', 'json'], {
         cwd: cliCwd,
-        shell: SPAWN_USE_SHELL,
+        shell: useShell,
       });
     } catch {
       resolve(null);

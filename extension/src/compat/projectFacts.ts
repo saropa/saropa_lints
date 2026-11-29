@@ -13,6 +13,10 @@ import { getPluginsIntegrationState } from '../setup';
 import { readConfiguredPluginVersion } from '../analysisOptionsVersion';
 import { readInstalledVersion } from '../upgrade-checker';
 import { deriveSdkPinsOrNull } from '../vibrancy/services/sdk-pins';
+import { parseEnvironmentConstraints } from '../vibrancy/services/pubspec-parser';
+import * as semver from 'semver';
+import { findFvmPin } from './fvmPin';
+import { comparePinWithResolution, type PinMismatch } from './pinResolution';
 
 export interface ProjectFacts {
   dartVersion?: string;
@@ -31,6 +35,20 @@ export interface ProjectFacts {
   pluginBlockDisabled: boolean;
   /** Set when this package is a pub workspace member; the workspace root dir. */
   workspaceRoot?: string;
+  /**
+   * Set when an FVM pin (`.fvmrc` / `.fvm/`) governs the project. The SDK
+   * versions above then come from the pinned SDK, never from `.dart_tool/`.
+   */
+  fvm?: {
+    /** Release as written in the pin. */
+    pinned?: string;
+    /** False when the pinned SDK is not on this machine, so its Dart is unknown. */
+    installed: boolean;
+    /** The last `pub get` was run by a different SDK than the pin. */
+    mismatch?: PinMismatch;
+  };
+  /** Lowest Dart version pubspec.yaml's `environment: sdk:` admits. */
+  minDartVersion?: string;
 }
 
 function readText(file: string): string | undefined {
@@ -157,6 +175,60 @@ export function resolveDataRoot(root: string): string {
   return (member ? findWorkspaceRoot(root) : undefined) ?? root;
 }
 
+/**
+ * Pure: lowest Dart version pubspec.yaml's `environment: sdk:` admits
+ * (`^3.8.0` -> 3.8.0, `>=2.17.0 <4.0.0` -> 2.17.0). Undefined when absent or
+ * not a range semver can read.
+ */
+export function parseMinDartVersion(pubspec: string): string | undefined {
+  // The shared parser keeps single quotes and trailing comments; strip both.
+  const sdk = parseEnvironmentConstraints(pubspec.replace(/\r/g, '')).sdk?.replace(/#.*$/, '').replace(/['"]/g, '').trim();
+  if (!sdk) return undefined;
+  const range = semver.validRange(sdk, { includePrerelease: true });
+  // Unreadable range: report nothing rather than guess a floor.
+  if (range === null) return undefined;
+  const min = semver.minVersion(range);
+  // `>=2.17.0-0` floors at a prerelease; the release itself is the meaningful floor.
+  return min ? `${min.major}.${min.minor}.${min.patch}` : undefined;
+}
+
+/**
+ * SDK rows of the facts. With an FVM pin the pinned SDK is the source and
+ * `.dart_tool/` is only compared against it: `.dart_tool/` records whichever
+ * SDK last ran `pub get`, which was the cause of the pinned-Flutter bug.
+ * Without a pin, the previous `.dart_tool/` reading is kept.
+ */
+async function readSdkFacts(
+  facts: ProjectFacts,
+  root: string,
+  dataRoot: string,
+  findFlutterRoot?: () => Promise<string | null>,
+): Promise<void> {
+  const pkgConfig = readText(path.join(dataRoot, '.dart_tool', 'package_config.json'));
+  const flutterFile = readText(path.join(dataRoot, '.dart_tool', 'version'));
+  const pin = findFvmPin(root);
+  if (pin) {
+    if (pin.dartVersion) facts.dartVersion = pin.dartVersion;
+    if (pin.flutterVersion) facts.flutterVersion = pin.flutterVersion;
+    const mismatch = comparePinWithResolution(pin, pkgConfig, flutterFile);
+    facts.fvm = {
+      ...(pin.pinned ? { pinned: pin.pinned } : {}),
+      installed: pin.sdkDir !== undefined,
+      ...(mismatch ? { mismatch } : {}),
+    };
+  } else {
+    if (pkgConfig !== undefined) facts.dartVersion = parseDartVersion(pkgConfig);
+    if (flutterFile !== undefined) facts.flutterVersion = parseFlutterVersion(flutterFile);
+  }
+  if (!facts.flutterVersion) return;
+  // The meta pin comes from the pinned SDK too, when one is installed.
+  const flutterRoot = findFlutterRoot ?? (pin?.sdkDir ? async () => pin.sdkDir ?? null : undefined);
+  const pins = flutterRoot
+    ? await deriveSdkPinsOrNull(dataRoot, flutterRoot)
+    : await deriveSdkPinsOrNull(dataRoot);
+  facts.flutterMetaPin = pins?.get('meta');
+}
+
 export async function readProjectFacts(
   root: string,
   findFlutterRoot?: () => Promise<string | null>,
@@ -174,19 +246,11 @@ export async function readProjectFacts(
   };
   if (workspaceRoot) facts.workspaceRoot = workspaceRoot;
 
-  const pkgConfig = readText(path.join(dataRoot, '.dart_tool', 'package_config.json'));
-  if (pkgConfig !== undefined) facts.dartVersion = parseDartVersion(pkgConfig);
-
-  const flutterFile = readText(path.join(dataRoot, '.dart_tool', 'version'));
-  if (flutterFile !== undefined) {
-    facts.flutterVersion = parseFlutterVersion(flutterFile);
-    if (facts.flutterVersion) {
-      const pins = findFlutterRoot
-        ? await deriveSdkPinsOrNull(dataRoot, findFlutterRoot)
-        : await deriveSdkPinsOrNull(dataRoot);
-      facts.flutterMetaPin = pins?.get('meta');
-    }
-  }
+  await readSdkFacts(facts, root, dataRoot, findFlutterRoot);
+  // Item 3 of the pinned-Flutter bug: a release must also run on the lowest
+  // Dart the pubspec admits, not only on the SDK that happens to be installed.
+  const minDart = pubspec !== undefined ? parseMinDartVersion(pubspec) : undefined;
+  if (minDart) facts.minDartVersion = minDart;
 
   const lock = readText(path.join(dataRoot, 'pubspec.lock'));
   if (lock !== undefined) {

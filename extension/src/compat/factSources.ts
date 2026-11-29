@@ -14,6 +14,7 @@ import {
   findSaropaDependencyLine,
   resolveDataRoot,
 } from './projectFacts';
+import { findFvmPin } from './fvmPin';
 
 /** The card rows that can carry links. */
 export type FactRow = 'dart' | 'flutter' | 'lockedSaropa' | 'lockedAnalyzer' | 'plugin' | 'route';
@@ -31,7 +32,9 @@ export type SourceKind =
   | 'constraint'
   | 'pluginNoVersion'
   | 'pluginNoEntry'
-  | 'pluginNoBlock';
+  | 'pluginNoBlock'
+  /** The FVM pin file: the SDK versions were read from the SDK it pins. */
+  | 'fvmPin';
 
 export interface FactSource {
   /** Key the webview sends back; the host maps it to the path, never the reverse. */
@@ -107,17 +110,30 @@ export function findPluginLocation(analysisOptions: string): PluginLocation {
 
 type Add = (id: string, row: FactRow, kind: SourceKind, file: string, line: number | undefined) => void;
 
-/** SDK rows: the generated record the value is read from, plus the pubspec constraint. */
-function addSdkSources(add: Add, dataRoot: string, pubspecFile: string, pubspec: string | undefined): void {
-  const config = path.join(dataRoot, '.dart_tool', 'package_config.json');
-  const configText = readText(config);
-  if (configText !== undefined) {
-    add('dart.toolchain', 'dart', 'dartToolchain', config, findDartVersionLine(configText));
-  }
-  const versionFile = path.join(dataRoot, '.dart_tool', 'version');
-  const versionText = readText(versionFile);
-  if (versionText !== undefined) {
-    add('flutter.toolchain', 'flutter', 'flutterToolchain', versionFile, findFlutterVersionLine(versionText));
+/**
+ * SDK rows: the record the value is read from, plus the pubspec constraint.
+ * With an FVM pin the values come from the pinned SDK (see readProjectFacts),
+ * so the rows link to the pin file instead of `.dart_tool/`; linking the
+ * generated record there would cite the very file the value was not read from.
+ */
+function addSdkSources(add: Add, root: string, dataRoot: string, pubspecFile: string, pubspec: string | undefined): void {
+  const pin = findFvmPin(root);
+  if (pin) {
+    if (pin.pinFile) {
+      add('dart.fvm', 'dart', 'fvmPin', pin.pinFile, pin.pinLine);
+      add('flutter.fvm', 'flutter', 'fvmPin', pin.pinFile, pin.pinLine);
+    }
+  } else {
+    const config = path.join(dataRoot, '.dart_tool', 'package_config.json');
+    const configText = readText(config);
+    if (configText !== undefined) {
+      add('dart.toolchain', 'dart', 'dartToolchain', config, findDartVersionLine(configText));
+    }
+    const versionFile = path.join(dataRoot, '.dart_tool', 'version');
+    const versionText = readText(versionFile);
+    if (versionText !== undefined) {
+      add('flutter.toolchain', 'flutter', 'flutterToolchain', versionFile, findFlutterVersionLine(versionText));
+    }
   }
   if (pubspec === undefined) return;
   add('dart.constraint', 'dart', 'constraint', pubspecFile, findEnvironmentLine(pubspec, 'sdk'));
@@ -162,7 +178,7 @@ export function locateFactSources(root: string): FactSource[] {
     const rel = path.relative(root, file).replace(/\\/g, '/');
     sources.push({ id, row, kind, file, line, display: `${rel}:${line + 1}` });
   };
-  addSdkSources(add, dataRoot, pubspecFile, pubspec);
+  addSdkSources(add, root, dataRoot, pubspecFile, pubspec);
   addLockSources(add, dataRoot);
   addPluginAndRouteSources(add, root, pubspecFile, pubspec);
   return sources;

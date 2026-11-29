@@ -74,8 +74,13 @@ export function buildCompatSection(state: CompatCardState | undefined): string {
   }
 
   const rec = state.rec;
+  // An FVM pin that is missing or disagrees with the last pub get is a
+  // warning, not advice: styled like the card's other blocked notes, and
+  // Apply / Preview stay disabled because the SDK facts cannot be trusted.
+  const pinWarning = !!f?.fvm && (!f.fvm.installed || !!f.fvm.mismatch);
   if (rec) {
-    parts.push(`<p class="compat-message">${escapeHtml(fmt({ key: rec.messageKey, params: rec.messageParams }))}</p>`);
+    const messageClass = pinWarning ? 'compat-message publish-blocked' : 'compat-message';
+    parts.push(`<p class="${messageClass}">${escapeHtml(fmt({ key: rec.messageKey, params: rec.messageParams }))}</p>`);
     if (rec.blockers.length > 0) {
       parts.push(`<p class="publish-commands-label">${escapeHtml(l10n('compat.card.blockers'))}</p>${list(rec.blockers.map(fmt))}`);
     }
@@ -90,7 +95,7 @@ export function buildCompatSection(state: CompatCardState | undefined): string {
     parts.push(`<p class="publish-note publish-blocked compat-error">${escapeHtml(state.error)}</p>`);
   }
 
-  const canAct = !!rec && rec.route !== 'none' && state.hasEdits === true && !state.busy;
+  const canAct = !!rec && rec.route !== 'none' && state.hasEdits === true && !state.busy && !pinWarning;
   const dis = canAct ? '' : ' disabled';
   const applyRunning = escapeHtml(l10n('compat.card.applying'));
   parts.push(`<div class="publish-actions">

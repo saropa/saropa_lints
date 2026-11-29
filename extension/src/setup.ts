@@ -27,6 +27,9 @@ import { chooseNewProjectConstraint, FALLBACK_CONSTRAINT, versionsWithin } from 
 import { getPubVersions } from './compat/pubVersions';
 import { parseDartVersion, pubspecDeclaresSaropaLints } from './compat/projectFacts';
 import { detectDartVersion } from './vibrancy/services/sdk-detector';
+import { shellSafeCommand } from './vibrancy/services/sdk-toolchain';
+import { resolveProjectTool } from './compat/projectTool';
+import { findFvmPin } from './compat/fvmPin';
 // Shared path-segment constants/helpers — keeps 'reports'/'.saropa_lints' in one place.
 import { REPORTS_DIR } from './reportsPaths';
 
@@ -114,6 +117,16 @@ interface PubspecEnsureResult {
 async function resolveNewProjectConstraint(workspaceRoot: string): Promise<string> {
   try {
     let dart: string | undefined;
+    // An FVM pin decides the Dart: package_config.json records whichever SDK
+    // last ran pub get, which may be a newer global one (pinned-Flutter bug).
+    const pin = findFvmPin(workspaceRoot);
+    if (pin) {
+      // Pinned SDK not installed: unknown Dart, so the safe fallback applies
+      // rather than the PATH SDK's version.
+      return pin.dartVersion
+        ? await chooseNewProjectConstraint(pin.dartVersion, await versionsWithin(() => getPubVersions()))
+        : FALLBACK_CONSTRAINT;
+    }
     try {
       dart = parseDartVersion(
         fs.readFileSync(path.join(workspaceRoot, '.dart_tool', 'package_config.json'), 'utf-8'),
@@ -491,6 +504,31 @@ export function shouldRetryWithFlutter(workspaceRoot: string, stderr: string): b
   return /flutter[_ ]?sdk|sdk: *flutter|which sdk|unknown sdk|flutter sdk/i.test(stderr);
 }
 
+/**
+ * `runInWorkspaceAsync` with the project's own SDK instead of the bare PATH
+ * tool. Bug fix: `pub get` and `dart run` (which runs an implicit `pub get`)
+ * used PATH `dart`, so in an FVM-pinned project a newer global SDK rewrote
+ * pubspec.lock and package_config.json. A pin whose SDK is not installed
+ * refuses with a plain reason instead of falling back to PATH.
+ */
+export async function runProjectToolAsync(
+  workspaceRoot: string,
+  tool: 'dart' | 'flutter',
+  args: string[],
+  options: Parameters<typeof runInWorkspaceAsync>[3] = {},
+): Promise<{ ok: boolean; stderr: string; stdout: string; cancelled: boolean }> {
+  const sdk = resolveProjectTool(workspaceRoot, tool);
+  if (!sdk.ok) {
+    getOutputChannel().appendLine(sdk.reason);
+    logReport(`- ${tool} ${args.join(' ')} not run: ${sdk.reason}`);
+    return { ok: false, stderr: sdk.reason, stdout: '', cancelled: false };
+  }
+  // PATH tool: keep the caller's shell choice (and its ENOENT retry) unchanged.
+  if (sdk.exe.source === 'path') return runInWorkspaceAsync(workspaceRoot, tool, args, options);
+  const command = shellSafeCommand(sdk.exe.command, sdk.exe.useShell);
+  return runInWorkspaceAsync(workspaceRoot, command, args, { ...options, shell: sdk.exe.useShell });
+}
+
 export async function resolveDependencies(
   workspaceRoot: string,
   token: vscode.CancellationToken,
@@ -510,7 +548,8 @@ export async function resolveDependencies(
 
   const dartResult = await withTick(
     // shell: false — dart.exe is a native executable; no cmd.exe needed.
-    runInWorkspaceAsync(workspaceRoot, 'dart', ['pub', 'get'], { token, shell: false }),
+    // Project SDK (FVM pin / Dart-Code settings), never a different PATH SDK.
+    runProjectToolAsync(workspaceRoot, 'dart', ['pub', 'get'], { token, shell: false }),
   );
   if (dartResult.ok || dartResult.cancelled) return { ...dartResult, command: 'dart' };
 
@@ -528,7 +567,8 @@ export async function resolveDependencies(
   logReport('- dart pub get failed to resolve the Flutter SDK; retrying with flutter pub get');
   const flutterResult = await withTick(
     // shell: true — `flutter` is a .bat on Windows; needs cmd.exe to execute.
-    runInWorkspaceAsync(workspaceRoot, 'flutter', ['pub', 'get'], { token, shell: true }),
+    // Project SDK (FVM pin / Dart-Code settings), never a different PATH SDK.
+    runProjectToolAsync(workspaceRoot, 'flutter', ['pub', 'get'], { token, shell: true }),
   );
   return { ...flutterResult, command: 'flutter' };
 }
@@ -678,7 +718,8 @@ async function runEnableExclusive(context: vscode.ExtensionContext): Promise<boo
         progress,
         (elapsed) => l10n('notify.setup.progressConfigWrite', { elapsed: String(elapsed) }),
         // shell: false — dart.exe is a native executable; no cmd.exe needed.
-        runInWorkspaceAsync(workspaceRoot, 'dart', buildWriteConfigArgs(workspaceRoot, tier), { token, shell: false }),
+        // `dart run` re-resolves when the SDK differs: use the project's SDK.
+        runProjectToolAsync(workspaceRoot, 'dart', buildWriteConfigArgs(workspaceRoot, tier), { token, shell: false }),
       );
       if (initResult.cancelled) {
         logReport('- Enable cancelled by user (write_config)');
@@ -774,7 +815,8 @@ async function runCreateBaselineExclusive(): Promise<boolean> {
         progress,
         (elapsed) => l10n('notify.setup.progressBaseline', { elapsed: String(elapsed) }),
         // shell: false — dart.exe is a native executable; no cmd.exe needed.
-        runInWorkspaceAsync(
+        // `dart run` re-resolves when the SDK differs: use the project's SDK.
+        runProjectToolAsync(
           workspaceRoot,
           'dart',
           ['run', 'saropa_lints:baseline'],
@@ -1745,7 +1787,9 @@ export async function runInitializeConfig(context: vscode.ExtensionContext, titl
     async (_progress, token) => {
       logSection('Initialize Config');
       // shell: false — dart.exe is a native executable; no cmd.exe needed.
-      const result = await runInWorkspaceAsync(
+      // Runs after Apply's pub get: PATH `dart run` would re-resolve the lock
+      // the pinned SDK just wrote, so the project's SDK is used here too.
+      const result = await runProjectToolAsync(
         workspaceRoot,
         'dart',
         buildWriteConfigArgs(workspaceRoot, tier),
@@ -1966,7 +2010,8 @@ async function applyTierChange(
     ui.progress,
     (elapsed) => l10n('notify.setup.progressConfigWrite', { elapsed: String(elapsed) }),
     // shell: false — dart.exe is a native executable; no cmd.exe needed.
-    runInWorkspaceAsync(workspaceRoot, 'dart', buildWriteConfigArgs(workspaceRoot, tiers.next), { token: ui.token, shell: false }),
+    // `dart run` re-resolves when the SDK differs: use the project's SDK.
+    runProjectToolAsync(workspaceRoot, 'dart', buildWriteConfigArgs(workspaceRoot, tiers.next), { token: ui.token, shell: false }),
   );
   if (writeResult.cancelled) {
     // Cancelling mid-write leaves analysis_options.yaml in whatever state the

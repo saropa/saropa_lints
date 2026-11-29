@@ -110,6 +110,9 @@ The command-line reports and the VS Code extension now invite a rating with link
 
 - A scan that finishes while the rating request is still open no longer shows a second one. No action required.
 - The Version compatibility card no longer enables Apply or Preview diff when it says no action is needed, so a working version constraint is not rewritten. No action required.
+- In a project pinned with FVM, the Version compatibility card now reads the Dart and Flutter versions from the pinned SDK instead of `.dart_tool/`, which records whichever SDK last ran `pub get`. When the pinned SDK is not installed, or packages were resolved with a different Flutter, the card warns, gives no upgrade advice and keeps Apply disabled.
+- The card no longer says a release "works with this project" when the lowest Dart allowed by `pubspec.yaml` cannot run it; it names the newest release that fits instead.
+- Apply, Enable, Initialize config, Set tier, Create baseline, the version check and the Welcome panel's rule count now run `pub get` and `dart run` with the project's SDK (Dart-Code settings, `.fvm/flutter_sdk` or the FVM cache) instead of the Dart on PATH, so they no longer rewrite `pubspec.lock` for a different SDK. They refuse to run when the FVM-pinned SDK is not installed, and the rule count is skipped when running it could change the lock.
 
 ### Internal
 

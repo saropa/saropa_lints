@@ -90,8 +90,11 @@ function looksLikeSolverText(raw: string): boolean {
 
 /** Default runner: the extension's own workspace command runner, loaded lazily so tests do not need `vscode`. */
 const defaultRunner: CommandRunner = async (cwd, command, args, useShell) => {
-  const { runInWorkspaceAsync } = await import('../setup');
-  return runInWorkspaceAsync(cwd, command, args, {
+  const { runProjectToolAsync } = await import('../setup');
+  // The project's SDK (FVM pin / Dart-Code settings), not PATH: a different
+  // SDK's solver answers for the wrong Dart and so gives the wrong verdict.
+  const tool = command === 'flutter' ? 'flutter' : 'dart';
+  return runProjectToolAsync(cwd, tool, args, {
     logToOutput: false,
     shell: useShell,
   });

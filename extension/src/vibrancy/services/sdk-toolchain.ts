@@ -508,6 +508,11 @@ export interface GuardOptions {
     readonly now?: () => number;
     /** VS Code workspace folder; bounds the climb to a workspace-root lock. */
     readonly stopAt?: string;
+    /**
+     * False for callers outside Vibrancy (the rule-count `dart run`): their
+     * skips must not overwrite the Vibrancy skip shown in the status bar.
+     */
+    readonly record?: boolean;
 }
 
 /**
@@ -537,7 +542,8 @@ export async function guardPubCommand(
             ?? await io.probe(dart.command, dart.useShell);
         result = checkSdkCompatibility(projectVersion, lockConstraint, toolVersion, dart.source);
     }
-    recordGuardOutcome(result.safe, {
+    // Only Vibrancy's own runs feed "Explain Last Vibrancy Skip".
+    if (options.record !== false) recordGuardOutcome(result.safe, {
         at: now(), cwd, sdkCommand: dart.command, sdkSource: dart.source,
         projectVersion,
         projectVersionSource: projectVersion ? 'dartToolVersion' : lockConstraint ? 'lockConstraint' : 'none',
