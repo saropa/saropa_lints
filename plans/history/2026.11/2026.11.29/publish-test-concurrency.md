@@ -26,6 +26,13 @@ Crash retries:
 - The rewrite handles the split form the code builds and the joined `-jN` and `--concurrency=N` forms. A command with no numeric level is left unchanged.
 - A non-crash retry keeps its concurrency level.
 
+Retry scope:
+
+- A prompted retry on the sequential path is narrowed to the failed files only when the previous run completed: exit code 1, the reporter's `Some tests failed.` line, and no watchdog kill or VM crash in the log. Otherwise it reruns the full target list, including after an incomplete narrowed retry.
+- A suite that failed to load, or an aggregate failure that does not name its original file, also keeps the full list.
+- A narrowed retry replaces the original targets and keeps options such as `-x slow`. The prompt states which of the two scopes will run.
+- Automatic retries and the parallel lane's retries already reran their whole command.
+
 Delta detection:
 
 - `_git_changed_paths` collects modified, staged, and untracked files (`git ls-files --others --exclude-standard`), with `core.quotepath` off.
@@ -41,7 +48,7 @@ Tests and changelog:
 
 ### Verification
 
-80 Python `unittest` tests in 8 modules passed on Windows.
+84 Python `unittest` tests in 8 modules passed on Windows.
 
 ### Not verified
 
@@ -52,7 +59,6 @@ Tests and changelog:
 
 ### Known gaps
 
-- A retry that targets failed files narrows the run only when aggregate generation failed (full suite) and then replaces the target list with those files. A pass there does not cover files the first run never reached, for example after a timeout. In the other cases the failed files are appended to the original targets, so the retry is not narrowed despite the prompt's wording.
 - Test files are passed on one command line, which `cmd.exe` limits to 8191 characters; a very large delta fails the run.
 - A renamed source file selects tests by its new name only.
 - `_find_delta_test_files` and `run_tests` exceed the 50-line function limit.

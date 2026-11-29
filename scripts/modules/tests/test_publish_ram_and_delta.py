@@ -361,6 +361,107 @@ class TestSequentialRetryAndTimeout(unittest.TestCase):
         self.assertEqual(
             run.call_args.kwargs["timeout"], ps.TEST_RUN_TIMEOUT_S)
 
+
+# Closing lines of a run that reached every test, and of one that did not.
+_DONE_LOG = (
+    "00:05 +9 -1: test/a_test.dart: foo [E]\n"
+    "100:06 +20 ~1 -1: Some tests failed.\n"
+)
+_CUT_LOG = "00:05 +9 -1: test/a_test.dart: foo [E]\n"
+
+
+class TestRetryScope(unittest.TestCase):
+    """A prompted retry is narrowed only after a run that completed."""
+
+    _FULL = ["-x", "slow", "test/aggregate/x_aggregate.dart", "test/b_test.dart"]
+
+    def _retry(self, runs: list[tuple[int, str]]) -> tuple[list, list[int]]:
+        """Play runs (exit code, log), retrying each failure; no dart starts.
+
+        Returns the targets of every run and the narrowed count of every prompt.
+        """
+        from scripts.modules import _publish_steps as ps
+
+        targets: list = []
+        counts: list[int] = []
+
+        def fake_run(_dir, _env, log_path, extra_args=None, concurrency=None):
+            """Write the scripted log and return its exit code."""
+            code, text = runs[len(targets)]
+            targets.append(extra_args)
+            log_path.write_text(text, encoding="utf-8")
+            return code
+
+        def fake_prompt(is_crash=False, failed_files=0):
+            """Always retry, remembering what the prompt would claim."""
+            counts.append(failed_files)
+            return "retry"
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "test").mkdir()
+            (root / "test" / "a_test.dart").write_text("")
+            with mock.patch.object(ps, "_run_dart_test_to_file", fake_run), \
+                    mock.patch.object(ps, "_prompt_test_failure", fake_prompt), \
+                    mock.patch.object(ps, "_test_concurrency", return_value=4), \
+                    mock.patch.object(ps, "print_info"), \
+                    mock.patch.object(ps, "print_warning"), \
+                    mock.patch.object(ps, "print_error"), \
+                    mock.patch.object(ps, "print_colored"), \
+                    mock.patch.object(ps, "print_success"):
+                # "fast" never auto-retries, so every rerun here is prompted.
+                self.assertTrue(ps._run_test_pass(
+                    root, {}, root, "d", "t", label="fast",
+                    extra_args=list(self._FULL)))
+        return targets, counts
+
+    def test_completed_run_narrows_to_failed_files(self) -> None:
+        """Original targets are replaced; options survive."""
+        targets, counts = self._retry([(1, _DONE_LOG), (0, "")])
+        self.assertEqual(targets[1], ["-x", "slow", "test/a_test.dart"])
+        self.assertEqual(counts, [1])
+
+    def test_incomplete_run_reruns_full_list(self) -> None:
+        """Timeout, kill, crash and a missing closing line all rerun everything."""
+        cases = {
+            "timeout": (124, _DONE_LOG),
+            "killed": (-9, _CUT_LOG),
+            "watchdog": (1, _DONE_LOG + "[Killed by watchdog after 7200s.]\n"),
+            "crash": (1, _DONE_LOG + "Crash when compiling\n"),
+            "no closing line": (1, _CUT_LOG),
+            "load failure": (
+                1, "00:01 +0 -1: loading test/b_test.dart [E]\n" + _DONE_LOG),
+            "unmapped aggregate": (
+                1,
+                "00:01 +0 -1: test/aggregate/x_aggregate.dart: (setUpAll) [E]\n"
+                + _DONE_LOG),
+        }
+        for name, first in cases.items():
+            with self.subTest(name):
+                targets, counts = self._retry([first, (0, "")])
+                self.assertEqual(targets[1], self._FULL)
+                self.assertEqual(counts, [0])
+
+    def test_incomplete_narrowed_retry_goes_back_to_full_list(self) -> None:
+        """A narrowed run that times out does not stay narrowed."""
+        targets, counts = self._retry(
+            [(1, _DONE_LOG), (124, _CUT_LOG), (0, "")])
+        self.assertEqual(targets[2], self._FULL)
+        self.assertEqual(counts, [1, 0])
+
+    def test_prompt_wording_matches_scope(self) -> None:
+        """The [R]etry line names the scope that will actually run."""
+        from scripts.modules import _publish_steps as ps
+
+        for count, want in ((0, "full test list"), (2, "2 failed file(s) only")):
+            with self.subTest(count=count), \
+                    mock.patch.object(ps, "safe_input", return_value="a"), \
+                    mock.patch.object(ps, "print_warning"), \
+                    mock.patch.object(ps, "print_colored") as out:
+                ps._prompt_test_failure(failed_files=count)
+                self.assertIn(want, out.call_args_list[0].args[0])
+
+
 class TestHalveJobs(unittest.TestCase):
     """The argv rewrite behind the parallel crash retry."""
 

@@ -1564,6 +1564,78 @@ def _parse_failed_test_files(log_path: Path, project_dir: Path) -> list[str]:
     return found
 
 
+# The reporter's closing line: printed only once every suite has been handled.
+# Minutes can exceed two digits on a long run.
+_RUN_COMPLETED_RE = re.compile(
+    r"^\d+:\d{2} [+~\-\d ]+: Some tests failed\.", re.MULTILINE
+)
+# A suite that failed to load never ran any of its tests.
+_LOAD_FAILURE_RE = re.compile(r"(?:^|: )loading test[\\/]\S+\.dart")
+
+
+def _run_completed(returncode: int, log_path: Path) -> bool:
+    """True only when a failed dart test run still reached every test.
+
+    Needs positive evidence (exit 1 plus the closing line), so a timeout,
+    kill, crash or unknown ending all count as incomplete.
+    """
+    # Exit 1 is dart test's "tests failed"; 124 and signal codes are not.
+    if returncode != 1:
+        return False
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    # A kill can leave exit 1 behind, and a compiler crash can still be
+    # followed by a normal-looking summary; neither run can be trusted.
+    if "[Killed by watchdog" in text or _log_shows_vm_crash(log_path):
+        return False
+    return bool(_RUN_COMPLETED_RE.search(text))
+
+
+def _has_unrun_or_unmapped_failure(log_path: Path) -> bool:
+    """True when rerunning only the parsed files would skip something.
+
+    Covers a suite that never loaded, and an aggregate failure whose line does
+    not name the original test file.
+    """
+    try:
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return True
+    in_summary = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("Failing tests:"):
+            in_summary = True
+            continue
+        if in_summary and not stripped:
+            in_summary = False
+        # Only failure entries matter; progress lines name passing suites too.
+        if not (in_summary or stripped.endswith("[E]")):
+            continue
+        if _LOAD_FAILURE_RE.search(stripped):
+            return True
+        m = _FAILED_TEST_PATH_RE.search(stripped)
+        if m and m.group(1).startswith(_AGGREGATE_PREFIX):
+            if not _AGGREGATE_ORIG_RE.match(stripped[m.end():]):
+                return True
+    return False
+
+
+def _retry_targets(
+    returncode: int, log_path: Path, project_dir: Path
+) -> list[str]:
+    """Files a retry may be narrowed to; empty means rerun the full list."""
+    # An incomplete run never reached some tests, so passing only the files it
+    # did report would let the publish continue with those tests unrun.
+    if not _run_completed(returncode, log_path):
+        return []
+    if _has_unrun_or_unmapped_failure(log_path):
+        return []
+    return _parse_failed_test_files(log_path, project_dir)
+
+
 def _prompt_test_failure(is_crash: bool = False, failed_files: int = 0) -> str:
     """Ask user what to do after tests failed.
 
@@ -1576,7 +1648,13 @@ def _prompt_test_failure(is_crash: bool = False, failed_files: int = 0) -> str:
     # Loop until a valid choice is entered — typos no longer abort.
     while True:
         print_warning("Tests failed. Choose an action:")
-        scope = f"{failed_files} failed files" if failed_files else "full suite"
+        # "full test list" rather than "full suite": the delta pass's list is
+        # only the changed tests. 0 means the retry is not narrowed.
+        scope = (
+            f"{failed_files} failed file(s) only"
+            if failed_files
+            else "full test list"
+        )
         print_colored(f"  [R]etry ({scope}; re-run after fixing the issue)", Color.CYAN)
         if is_crash:
             print_colored(
@@ -1667,6 +1745,8 @@ def _run_test_pass(
     the fast and slow passes write distinct logs under the same timestamp.
 
     The initial run uses _test_concurrency(); crash retries halve it.
+    A prompted retry is narrowed to the failed files only when the previous
+    run completed; otherwise it reruns the full target list.
 
     Returns True to continue the publish (the pass passed, or the user chose
     Continue), False to abort.
@@ -1697,6 +1777,8 @@ def _run_test_pass(
     transient_reason = _log_transient_failure_reason(log_path)
     last_log = log_path
     last_j = jobs
+    # Kept with last_log: it tells whether that run finished.
+    last_code = returncode
     if transient_reason and label != "fast":
         # On compiler crashes, halve concurrency for the retry — the crash is
         # caused by too many frontend_server workers running in parallel.
@@ -1720,6 +1802,7 @@ def _run_test_pass(
             return True
         last_log = retry_path
         last_j = retry_j or last_j
+        last_code = retry_code
 
     # Real failure (or transient retry also failed) — enter the interactive
     # retry loop so the user decides whether to spend more time re-running.
@@ -1744,8 +1827,11 @@ def _run_test_pass(
         else:
             print_info("  (No failure markers found in log; open the log file to see output.)")
 
+        # Every parsed failure feeds the abort diagnostic; only a completed
+        # run's failures may narrow a retry. The prompt reports the latter.
         failed_files = _parse_failed_test_files(last_log, project_dir)
-        choice = _prompt_test_failure(is_crash=is_crash, failed_files=len(failed_files))
+        retry_files = _retry_targets(last_code, last_log, project_dir)
+        choice = _prompt_test_failure(is_crash=is_crash, failed_files=len(retry_files))
         if choice == "continue":
             print_info("Continuing despite test failure.")
             return True
@@ -1770,11 +1856,17 @@ def _run_test_pass(
             relog_time = datetime.now().strftime("%H%M%S")
             relog_name = f"{date_str}_{relog_time}_dart_test_{label}_retry.log"
             last_log = reports_dir / relog_name
-            # Re-run only the previously failed files when known; else full pass.
-            rc = _run_dart_test_to_file(
-                project_dir, env, last_log,
-                (extra_args or []) + failed_files if failed_files else extra_args,
-                concurrency=next_j,
+            # Narrowing replaces the original targets (appending would rerun
+            # them all) while keeping options such as "-x slow". extra_args
+            # itself is never changed, so a later full rerun is still full.
+            retry_args = extra_args
+            if retry_files:
+                options = [
+                    a for a in (extra_args or []) if not a.startswith("test/")
+                ]
+                retry_args = options + retry_files
+            last_code = rc = _run_dart_test_to_file(
+                project_dir, env, last_log, retry_args, concurrency=next_j,
             )
             last_j = next_j
             if rc == 0:

@@ -77,6 +77,7 @@ This release improves the reliability of the release tooling. Lint rules and the
 - A test retry after a compiler crash uses half the concurrency, which relieves the pressure behind the crash.
 - The publish script now runs the full test suite when git fails or times out while listing changes, instead of treating that as nothing to test.
 - New files that git does not track yet now select their tests, and a test run stopped at its time limit is always reported as a failure.
+- Retrying a publish test run that did not finish now reruns the full test list; only a completed run narrows the retry to its failed files.
 
 ---
 
