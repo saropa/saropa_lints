@@ -56,6 +56,9 @@ document.addEventListener('click', function(e) {
     vscode.postMessage({ type: 'compatPreview' });
   } else if (action === 'compatRefresh') {
     vscode.postMessage({ type: 'compatRefresh' });
+  } else if (action === 'compatOpen') {
+    // Sends a source id, never a path: the host decides which file that is.
+    vscode.postMessage({ type: 'compatOpen', source: btn.dataset.source || '' });
   } else if (action === 'ciPublishDismiss') {
     vscode.postMessage({ type: 'ciPublishDismiss' });
   }

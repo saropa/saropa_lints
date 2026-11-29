@@ -50,6 +50,44 @@ export interface EngineStatusDeps {
 }
 
 // ────────────────────────────────────────────────────────────────
+// Engine conflict (Live Analysis + LSP Server)
+// ────────────────────────────────────────────────────────────────
+
+/**
+ * True when `key` is one half of an active Live Analysis / LSP Server
+ * conflict. Both publish their own live diagnostics for the same files, with
+ * no cross-filtering, so running both shows findings twice and analyzes the
+ * project twice. Shared by the engine cards and the sidebar Engines row so
+ * the two surfaces cannot disagree.
+ *
+ * Reads `enabled`, which is effective state rather than configuration: the
+ * live `plugins:` block on disk for the analyzer, and a running language
+ * client for the LSP. A server that is configured on but failed to start
+ * publishes nothing, so it must not be flagged.
+ */
+export function isInEngineConflict(key: EngineStatus['key'], engines: readonly EngineStatus[]): boolean {
+  // Other engines (scan on save, CI, master) are never part of this conflict.
+  if (key !== 'analyzer' && key !== 'lspServer') return false;
+  const isOn = (wanted: EngineStatus['key']) => engines.some((e) => e.key === wanted && e.enabled);
+  return isOn('analyzer') && isOn('lspServer');
+}
+
+/**
+ * Warning triangle for a conflicting card. Inline SVG because the panel's CSP
+ * (`default-src 'none'`) blocks the codicon font; the color comes from the
+ * theme's warning token through `currentColor`. The reason is on both
+ * `title` (hover) and `aria-label` (screen readers).
+ */
+function buildConflictIcon(): string {
+  const reason = escapeHtml(l10n('debug.engine.conflictWarning'));
+  return `<span class="engine-conflict" role="img" aria-label="${reason}" title="${reason}">`
+    + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">'
+    + '<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M8 1.8 15 14H1z"/>'
+    + '<path fill="none" stroke="currentColor" stroke-width="1.4" d="M8 6v4M8 11.2v1.4"/>'
+    + '</svg></span>';
+}
+
+// ────────────────────────────────────────────────────────────────
 // Section builders
 // ────────────────────────────────────────────────────────────────
 
@@ -75,8 +113,10 @@ export function buildEnginesSection(
   const realEngines = engines.filter((e) => e.key !== 'master');
 
   const masterCard = masterEngine ? buildMasterSwitchCard(masterEngine) : '';
+  // The conflict flag needs the whole engine list, so it is decided here and
+  // handed to each card.
   const cards = realEngines
-    .map((e) => buildEngineCard(e, gateOpen === false && e.key === 'scanDaemon'))
+    .map((e) => buildEngineCard(e, gateOpen === false && e.key === 'scanDaemon', isInEngineConflict(e.key, engines)))
     .join('');
 
   return `<section class="engines-section">
@@ -135,8 +175,10 @@ function buildMasterSwitchCard(engine: EngineStatus): string {
  *
  * @param disabled When true, the engine is gated off by the master switch —
  *   toggles are dimmed and non-interactive so the user can't flip a moot switch.
+ * @param conflict When true, a warning icon follows the engine name (see
+ *   `isInEngineConflict`).
  */
-function buildEngineCard(engine: EngineStatus, disabled = false): string {
+function buildEngineCard(engine: EngineStatus, disabled = false, conflict = false): string {
   // Use the explicit key from EngineStatus — stable across locales,
   // unlike the display name which goes through l10n().
   const engineKey = engine.key;
@@ -172,10 +214,12 @@ function buildEngineCard(engine: EngineStatus, disabled = false): string {
   const statusText = escapeHtml(l10n(`debug.engine.statusValue.${engine.status}`));
 
   const metricsLine = buildMetricsLine(engine);
+  // Rendered next to the name so the warning is read as part of this engine.
+  const conflictIcon = conflict ? buildConflictIcon() : '';
 
   return `<div class="engine-card${disabled ? ' engine-disabled' : ''}" data-engine="${escapeHtml(engineKey)}">
   <div class="engine-header">
-    <span class="engine-name">${escapeHtml(engine.name)}</span>
+    <span class="engine-name">${escapeHtml(engine.name)}</span>${conflictIcon}
     <span class="engine-controls"${disabledTitle}>
       <button class="${onClass}"${disabledAttr} data-action="toggleOn">${onLabel}</button>
       <button class="${offClass}"${disabledAttr} data-action="toggleOff">${offLabel}</button>
@@ -351,6 +395,13 @@ export function getEngineCardsStyles(): string {
 .engine-name {
   font-weight: 600;
   flex-shrink: 0;
+}
+/* Live Analysis + LSP conflict icon: theme warning color, never shrunk away
+   at narrow widths. */
+.engine-conflict {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--vscode-editorWarning-foreground);
 }
 .engine-controls {
   display: inline-flex;

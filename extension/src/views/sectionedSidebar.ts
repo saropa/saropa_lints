@@ -88,6 +88,8 @@ import { projectNeedsExternalEngine, readProjectDartVersion } from '../externalE
 // hotspot counts from `violationsWideReportView.ts`.
 import { getLatestResults } from '../vibrancy/extension-activation';
 import { HealthPanel } from '../systemHealth/healthPanel';
+// Same conflict test the Health Panel cards use, so the two surfaces agree.
+import { isInEngineConflict } from '../systemHealth/engineCardsHtml';
 // Hotspot review-progress row (PLAN_ext_ui_sidebar_reset.md §3 STATUS row 3,
 // "Hotspots · N% reviewed"). Reuses the EXACT counting function and service
 // the Findings dashboard's status-line pill uses
@@ -897,9 +899,16 @@ function appendEnginesRow(items: LeafItem[]): void {
             // untranslated dotted key if a new status is ever added to one
             // without the other.
             const status = l10n(`debug.engine.statusValue.${e.status}`, undefined, { fallback: e.status });
-            return `${name} ${status}`;
+            // Tree descriptions are plain text (no codicons, no per-word
+            // icons), so a conflicting engine gets a warning glyph before
+            // its name.
+            const mark = isInEngineConflict(e.key, engines) ? '⚠ ' : '';
+            return `${mark}${name} ${status}`;
         })
         .join(' · ');
+    // Live Analysis and LSP Server both on: the row's own icon turns into a
+    // warning too, since a narrow sidebar can truncate the description.
+    const conflict = isInEngineConflict('analyzer', engines);
     // Zero engines running while this row exists (debug panel on) means no
     // diagnostics source is active at all — worth a warning color so it's
     // visible without opening the Health Panel. Individual engine health
@@ -907,14 +916,22 @@ function appendEnginesRow(items: LeafItem[]): void {
     // and `status` are derived together in extension.ts (e.g. analyzer's
     // status is always 'active' exactly when enabled is true), so there is
     // no "enabled but actually crashed" signal to color for yet.
-    const color = running === 0 ? new vscode.ThemeColor('list.warningForeground') : undefined;
-    items.push(new LeafItem(
-        l10n('debug.sidebar.enginesLabel', { count: String(running) }),
+    const color = running === 0 || conflict ? new vscode.ThemeColor('list.warningForeground') : undefined;
+    const label = l10n('debug.sidebar.enginesLabel', { count: String(running) });
+    const row = new LeafItem(
+        label,
         summary,
         'saropaLints.showProcessHealth',
-        'server-process',
+        conflict ? 'warning' : 'server-process',
         color,
-    ));
+    );
+    if (conflict) {
+        // Say why: on hover, and to screen readers (which get no tooltip).
+        const reason = l10n('debug.engine.conflictWarning');
+        row.tooltip = `${label}\n${summary}\n${reason}`;
+        row.accessibilityInformation = { label: `${label}, ${summary}. ${reason}` };
+    }
+    items.push(row);
 }
 
 /**

@@ -227,7 +227,21 @@ ${getEngineCardsStyles()}
   font-size: 12px;
 }
 .compat-facts dt { color: var(--vscode-descriptionForeground, #94a3b8); }
-.compat-facts dd { margin: 0; font-family: var(--vscode-editor-font-family, monospace); }
+.compat-facts dd { margin: 0; font-family: var(--vscode-editor-font-family, monospace); min-width: 0; overflow-wrap: anywhere; }
+/* Source-file links: buttons for keyboard access, styled as links, one per line
+   so long paths wrap inside the column on a narrow panel. */
+.compat-source {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--vscode-textLink-foreground, #0078d4);
+}
+.compat-source:hover { text-decoration: underline; }
 .compat-message { margin: 8px 0; font-size: 13px; line-height: 1.5; }
 .compat-list { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; line-height: 1.5; }
 .empty-state {

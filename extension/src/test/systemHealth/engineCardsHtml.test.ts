@@ -67,6 +67,34 @@ describe('engineCardsHtml', () => {
     assert.ok(cardFor(buildEnginesSection(engines), 'master').includes('folder-level'));
   });
 
+  // --- Live Analysis + LSP Server conflict --------------------------------
+  // All four on/off combinations: only both-on may warn.
+  for (const analyzerOn of [false, true]) {
+    for (const lspOn of [false, true]) {
+      const expected = analyzerOn && lspOn;
+      it(`Live Analysis ${analyzerOn ? 'on' : 'off'}, LSP ${lspOn ? 'on' : 'off'}: ${expected ? 'both cards warn' : 'no warning'}`, () => {
+        const engines = keys.map((key): EngineStatus => ({
+          key,
+          name: key,
+          // The other engines stay on to prove they never trigger or receive it.
+          enabled: key === 'analyzer' ? analyzerOn : key === 'lspServer' ? lspOn : true,
+          status: 'active',
+        }));
+        const html = buildEnginesSection(engines);
+        assert.strictEqual(html.match(/class="engine-conflict"/g)?.length ?? 0, expected ? 2 : 0);
+        for (const key of keys) {
+          const warns = expected && (key === 'analyzer' || key === 'lspServer');
+          assert.strictEqual(cardFor(html, key).includes('engine-conflict'), warns, key);
+        }
+        if (expected) {
+          // The reason reaches both hover and screen-reader users.
+          assert.match(cardFor(html, 'analyzer'), /aria-label="Live Analysis and LSP Server are both on/);
+          assert.match(cardFor(html, 'lspServer'), /title="Live Analysis and LSP Server are both on/);
+        }
+      });
+    }
+  }
+
   it('names the target engine in Kill and Restart labels', () => {
     const html = buildActionsBar();
     assert.ok(html.includes('>Kill All LSP Server</button>'));

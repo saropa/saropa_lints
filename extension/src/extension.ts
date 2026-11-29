@@ -1096,7 +1096,13 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
   // Watches every workspace root's analysis_options.yaml, reconciles a stale
   // disable-ownership claim, and re-registers when folders change. See
   // analyzerPluginWatch.ts for why each of those three parts is needed.
-  registerAnalyzerPluginWatchers(context, refreshAll, (message) =>
+  // The open Health Panel is redrawn too: its Live Analysis card (and the
+  // LSP conflict warning) read the same plugins: block this watcher tracks.
+  const refreshAfterOptionsChange = (): void => {
+    refreshAll();
+    HealthPanel.refreshIfOpen();
+  };
+  registerAnalyzerPluginWatchers(context, refreshAfterOptionsChange, (message) =>
     getSharedOutputChannel().appendLine(message),
   );
 
@@ -1704,6 +1710,10 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
     HealthPanel.addLogEntry(l10n('debug.log.lspStopped'));
     HealthPanel.refreshIfOpen();
   };
+
+  // The sidebar Engines row shows running state (and the Live Analysis / LSP
+  // conflict warning), which can change with no setting or file edit.
+  context.subscriptions.push(HealthPanel.onEngineStateChanged(() => refreshAllSections()));
 
   // React to setting changes (Settings UI / settings.json) without reload.
   context.subscriptions.push(

@@ -7,8 +7,11 @@ import { escapeHtml } from '../vibrancy/views/html-utils';
 import { l10n } from '../i18n/runtime';
 import type { ProjectFacts } from './projectFacts';
 import type { Msg, Recommendation } from './recommend';
+import type { FactRow, FactSource, SourceKind } from './factSources';
 
 export interface CompatCardState {
+  /** File/line links per row; a row with none simply shows its value. */
+  sources?: FactSource[];
   loading?: boolean;
   /** An Apply is running; buttons are disabled. */
   busy?: boolean;
@@ -22,9 +25,25 @@ export interface CompatCardState {
 
 const fmt = (m: Msg): string => l10n(m.key, m.params);
 
-function fact(labelKey: string, value: string | undefined): string {
+/** Link text: the bare location, or a sentence saying what that line is. */
+function sourceText(kind: SourceKind, location: string): string {
+  return kind === 'location' ? location : l10n(`compat.card.source.${kind}`, { location });
+}
+
+/**
+ * Link buttons for one row. Only the source id goes into the markup: the host
+ * resolves it to a path, so the webview cannot ask to open an arbitrary file.
+ */
+function links(row: FactRow, sources: FactSource[]): string {
+  return sources
+    .filter((s) => s.row === row)
+    .map((s) => `<button class="compat-source" data-action="compatOpen" data-source="${escapeHtml(s.id)}">${escapeHtml(sourceText(s.kind, s.display))}</button>`)
+    .join('');
+}
+
+function fact(labelKey: string, value: string | undefined, linkHtml: string): string {
   const shown = value ?? l10n('compat.card.notDetected');
-  return `<dt>${escapeHtml(l10n(labelKey))}</dt><dd>${escapeHtml(shown)}</dd>`;
+  return `<dt>${escapeHtml(l10n(labelKey))}</dt><dd>${escapeHtml(shown)}${linkHtml}</dd>`;
 }
 
 function list(items: string[]): string {
@@ -43,13 +62,14 @@ export function buildCompatSection(state: CompatCardState | undefined): string {
   const f = state.facts;
   if (f) {
     const locked = f.locked.saropaLints;
+    const src = state.sources ?? [];
     parts.push(`<dl class="compat-facts">
-  ${fact('compat.card.dart', f.dartVersion)}
-  ${fact('compat.card.flutter', f.flutterVersion)}
-  ${fact('compat.card.lockedSaropa', locked ? `${locked.version} (${locked.source})` : undefined)}
-  ${fact('compat.card.lockedAnalyzer', f.locked.analyzer)}
-  ${fact('compat.card.plugin', f.pluginVersion)}
-  ${fact('compat.card.routeLabel', state.rec ? l10n(`compat.card.routes.${state.rec.route}`) : undefined)}
+  ${fact('compat.card.dart', f.dartVersion, links('dart', src))}
+  ${fact('compat.card.flutter', f.flutterVersion, links('flutter', src))}
+  ${fact('compat.card.lockedSaropa', locked ? `${locked.version} (${locked.source})` : undefined, links('lockedSaropa', src))}
+  ${fact('compat.card.lockedAnalyzer', f.locked.analyzer, links('lockedAnalyzer', src))}
+  ${fact('compat.card.plugin', f.pluginVersion, links('plugin', src))}
+  ${fact('compat.card.routeLabel', state.rec ? l10n(`compat.card.routes.${state.rec.route}`) : undefined, links('route', src))}
 </dl>`);
   }
 

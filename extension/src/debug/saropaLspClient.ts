@@ -74,6 +74,20 @@ export class SaropaLspClient implements vscode.Disposable {
     return this._lastScanProgress;
   }
 
+  /** Last running state reported to the UI, so only real transitions redraw it. */
+  private _reportedRunning = false;
+
+  /**
+   * Tell the UI when `isRunning` flips. The client library emits several state
+   * events per start/stop; redrawing on each would re-query processes.
+   */
+  private _reportRunningState(): void {
+    const running = this.isRunning;
+    if (running === this._reportedRunning) return;
+    this._reportedRunning = running;
+    HealthPanel.notifyEngineStateChanged();
+  }
+
   /**
    * @param _context  Extension context — used to register disposables so
    *                  VS Code tears them down on deactivation.
@@ -226,11 +240,17 @@ export class SaropaLspClient implements vscode.Disposable {
     // _context.subscriptions on every start() grows unbounded across
     // restart cycles. The class's own dispose() is the teardown path.
     this._disposables.push(client);
+    // Catches transitions no caller sees: a server crash and the library's
+    // automatic restart.
+    this._disposables.push(client.onDidChangeState(() => this._reportRunningState()));
 
     try {
       await client.start();
       this._client = client;
       this._outputChannel.appendLine('[SaropaLspClient] LSP server started successfully.');
+      // The library's own "running" event fired before _client was assigned,
+      // while isRunning still read false, so report again here.
+      this._reportRunningState();
       // WP4: listen for the server's custom scan-progress notification. Not
       // part of the LSP spec (see bin/lsp_server.dart's `_sendScanProgress`
       // doc comment for why this is a plain notification rather than the
@@ -282,6 +302,8 @@ export class SaropaLspClient implements vscode.Disposable {
     // A stopped server cannot still be "scanning 812/1900" — stale progress
     // from before the stop would otherwise linger and mislead the card.
     this._lastScanProgress = undefined;
+    // Report after _client is cleared so the UI reads "stopped".
+    this._reportRunningState();
 
     this._outputChannel.appendLine('[SaropaLspClient] LSP server stopped.');
   }

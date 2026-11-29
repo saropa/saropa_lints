@@ -19,6 +19,7 @@ import { offerRenameMigration } from '../ruleMigration/migrateController';
 import { offerableVersion, VERSIONS_CACHE_KEY } from './upgradeGate';
 import type { CompatCardState } from './compatCardHtml';
 import type { ProjectFacts } from './projectFacts';
+import { locateFactSources } from './factSources';
 
 export interface CompatSnapshot {
   facts: ProjectFacts;
@@ -75,10 +76,41 @@ export async function loadCompatState(
 ): Promise<CompatCardState> {
   try {
     const { facts, rec } = await computeCompat(context, root, true);
-    const hasEdits = planEdits({ read: fsRead }, pathsFor(root), rec).length > 0;
-    return { facts, rec, hasEdits };
+    return { facts, rec, hasEdits: hasPendingEdits(root, rec), sources: locateFactSources(root) };
   } catch (err) {
     return { error: l10n('compat.card.loadFailed', { detail: err instanceof Error ? err.message : String(err) }) };
+  }
+}
+
+/**
+ * Whether the card should enable Apply / Preview. An "already correct"
+ * recommendation still carries `^locked`, so a pubspec written as e.g. `^17.0.0`
+ * produced a textual edit and enabled Apply beside "No action needed".
+ */
+export function hasPendingEdits(root: string, rec: Recommendation): boolean {
+  if (rec.messageKey === 'compat.recommend.alreadyCorrect') return false;
+  return planEdits({ read: fsRead }, pathsFor(root), rec).length > 0;
+}
+
+/**
+ * Open the file behind a card link at its line. The id is looked up in a fresh
+ * host-side scan, so the webview cannot name a path and an edited file still
+ * lands on the right line. Beside the panel, so the card stays visible.
+ */
+export async function openFactSource(root: string, id: string): Promise<void> {
+  const source = locateFactSources(root).find((s) => s.id === id);
+  if (!source) {
+    // The line was removed since the card rendered: say so rather than do nothing.
+    void vscode.window.showWarningMessage(l10n('compat.card.sourceGone'));
+    return;
+  }
+  try {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(source.file));
+    const selection = doc.lineAt(source.line).range;
+    await vscode.window.showTextDocument(doc, { selection, viewColumn: vscode.ViewColumn.Beside });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    void vscode.window.showErrorMessage(l10n('compat.card.sourceOpenFailed', { detail }));
   }
 }
 

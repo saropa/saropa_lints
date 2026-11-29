@@ -15,6 +15,7 @@ import {
   computeCompat,
   describeOutcome,
   loadCompatState,
+  openFactSource,
   previewCompat,
 } from '../compat/compatController';
 import { sameRecommendation } from '../compat/recommend';
@@ -40,7 +41,9 @@ type HealthPanelMessage =
   | { type: 'ciPublishDismiss' }
   | { type: 'compatPreview' }
   | { type: 'compatApply' }
-  | { type: 'compatRefresh' };
+  | { type: 'compatRefresh' }
+  // `source` is a FactSource id, not a path.
+  | { type: 'compatOpen'; source: string };
 
 // Singleton webview panel: only one System Health view makes sense at a
 // time, so re-invoking the command reveals + refreshes the existing panel
@@ -202,6 +205,21 @@ export class HealthPanel implements vscode.Disposable {
    */
   static refreshIfOpen(): void {
     if (HealthPanel.instance) void HealthPanel.instance.refresh();
+  }
+
+  private static readonly _onEngineStateChanged = new vscode.EventEmitter<void>();
+  /** Fires when an engine starts or stops, so surfaces outside the panel can redraw. */
+  static readonly onEngineStateChanged = HealthPanel._onEngineStateChanged.event;
+
+  /**
+   * Report that an engine's effective on/off state changed. Redraws the open
+   * panel and notifies subscribers (the sidebar Engines row). Needed because a
+   * server start, stop or crash writes no setting and no file, so nothing else
+   * would clear or show the Live Analysis / LSP conflict warning.
+   */
+  static notifyEngineStateChanged(): void {
+    HealthPanel.refreshIfOpen();
+    HealthPanel._onEngineStateChanged.fire();
   }
 
   /**
@@ -375,6 +393,11 @@ export class HealthPanel implements vscode.Disposable {
       case 'compatRefresh':
         if (HealthPanel.compatContext) void HealthPanel.loadCompat(HealthPanel.compatContext);
         break;
+      case 'compatOpen': {
+        const root = getProjectRoot();
+        if (root) void openFactSource(root, msg.source);
+        break;
+      }
       case 'reclaimOrphans':
         // Delegated to the command so the confirmation modal and the kill
         // path have exactly one implementation, shared with the palette

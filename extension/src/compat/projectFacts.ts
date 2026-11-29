@@ -51,16 +51,37 @@ export function parseDartVersion(packageConfigJson: string): string | undefined 
   }
 }
 
+/**
+ * Pure: zero-based line of `generatorVersion` in package_config.json, for the
+ * card's link. Undefined when the file yields no version to point at.
+ */
+export function findDartVersionLine(packageConfigJson: string): number | undefined {
+  if (parseDartVersion(packageConfigJson) === undefined) return undefined;
+  const i = packageConfigJson.split(/\r?\n/).findIndex((l) => /"generatorVersion"\s*:/.test(l));
+  return i < 0 ? undefined : i;
+}
+
 /** Pure: Flutter version from `.dart_tool/version` (first non-empty line). */
 export function parseFlutterVersion(versionFile: string): string | undefined {
   const first = versionFile.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0);
   return first && /^\d+\.\d+\.\d+/.test(first) ? first : undefined;
 }
 
-/** Pure: a package's locked version from pubspec.lock content. */
-export function parseLockedVersion(lock: string, pkg: string): string | undefined {
+/** Pure: zero-based line holding the version parseFlutterVersion returns. */
+export function findFlutterVersionLine(versionFile: string): number | undefined {
+  if (parseFlutterVersion(versionFile) === undefined) return undefined;
+  return versionFile.split(/\r?\n/).findIndex((l) => l.trim().length > 0);
+}
+
+/**
+ * Pure: a package's locked version and the zero-based line it is written on.
+ * One scan serves both the shown value and its link, so they cannot disagree.
+ */
+export function findLockedVersion(lock: string, pkg: string): { version: string; line: number } | undefined {
   let inBlock = false;
-  for (const line of lock.split(/\r?\n/)) {
+  const lines = lock.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^ {2}[\w-]+:\s*$/.test(line)) {
       inBlock = line.trim() === `${pkg}:`;
       continue;
@@ -68,9 +89,14 @@ export function parseLockedVersion(lock: string, pkg: string): string | undefine
     if (/^\S/.test(line)) inBlock = false;
     if (!inBlock) continue;
     const m = line.match(/^ {4}version:\s*["']?([^"'\s#]+)["']?/);
-    if (m) return m[1];
+    if (m) return { version: m[1], line: i };
   }
   return undefined;
+}
+
+/** Pure: a package's locked version from pubspec.lock content. */
+export function parseLockedVersion(lock: string, pkg: string): string | undefined {
+  return findLockedVersion(lock, pkg)?.version;
 }
 
 /** Pure: pubspec has top-level `resolution: workspace`. */
@@ -83,17 +109,25 @@ function isWorkspaceRoot(pubspec: string): boolean {
   return /^workspace:\s*(?:#.*)?$/m.test(pubspec.replace(/\r/g, ''));
 }
 
-/** Pure: saropa_lints is a key under dependencies: or dev_dependencies:. */
-export function pubspecDeclaresSaropaLints(pubspec: string): boolean {
+/** Pure: zero-based line of the saropa_lints key under dependencies: or dev_dependencies:. */
+export function findSaropaDependencyLine(pubspec: string): number | undefined {
   let inDeps = false;
-  for (const raw of pubspec.split(/\r?\n/)) {
+  const lines = pubspec.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    // Any unindented line starts a new top-level section.
     if (/^\S/.test(raw)) {
       inDeps = /^(dev_)?dependencies:\s*(?:#.*)?$/.test(raw);
       continue;
     }
-    if (inDeps && /^ {2}saropa_lints:/.test(raw)) return true;
+    if (inDeps && /^ {2}saropa_lints:/.test(raw)) return i;
   }
-  return false;
+  return undefined;
+}
+
+/** Pure: saropa_lints is a key under dependencies: or dev_dependencies:. */
+export function pubspecDeclaresSaropaLints(pubspec: string): boolean {
+  return findSaropaDependencyLine(pubspec) !== undefined;
 }
 
 /**

@@ -80,9 +80,18 @@ The command-line reports and the VS Code extension now invite a rating with a li
 - `avoid_expanded_outside_flex` no longer reports `Expanded`, `Flexible` or `Spacer` listed in the `children` of a custom widget that can forward them to a `Row`, `Column` or `Flex`, so any `// ignore:` added for this case can be removed.
 - `prefer_static_method` no longer reports `State` and mixin methods that use inherited members (`widget`, `context`, `mounted`, `setState`) or members declared on the mixin, enum or a same-file supertype, including in unresolved scans.
 
+### Added (Extension)
+
+- Process Health and the sidebar Engines row now show a warning icon beside both Live Analysis and LSP Server when both are on, because findings can appear twice and the project is analyzed twice. Turn one of them off to clear it.
+- The Version compatibility card in Process Health now links each value to the file and line behind it, so you can check or edit it directly; no action required.
+
 ### Changed (Extension)
 
 - The rating request has more encouraging wording and a link to the store page. No action required.
+
+### Fixed (Extension)
+
+- The Version compatibility card no longer enables Apply or Preview diff when it says no action is needed, so a working version constraint is not rewritten. No action required.
 
 ### Internal
 

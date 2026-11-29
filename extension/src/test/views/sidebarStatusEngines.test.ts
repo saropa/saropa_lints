@@ -131,9 +131,11 @@ describe('sidebar Status section — Engines row', () => {
   }
 
   it('shows an Engines row with the running count and per-engine summary, no warning color', () => {
+    // Analyzer is off here: analyzer plus LSP both on is the conflict case,
+    // which warns on purpose and is covered separately below.
     sinon.stub(HealthPanel, 'getEngineStatuses').returns([
-      fakeEngine('analyzer', true, 'active'),
-      fakeEngine('scanDaemon', false, 'stopped'),
+      fakeEngine('analyzer', false, 'stopped'),
+      fakeEngine('scanDaemon', true, 'active'),
       fakeEngine('lspServer', true, 'running'),
     ]);
 
@@ -182,6 +184,40 @@ describe('sidebar Status section — Engines row', () => {
     assert.strictEqual(label, 'Engines: 0 running');
     assert.strictEqual(enginesRow!.iconPath?.color?.id, 'list.warningForeground');
   });
+
+  // Live Analysis + LSP Server conflict: all four on/off combinations.
+  for (const analyzerOn of [false, true]) {
+    for (const lspOn of [false, true]) {
+      const expected = analyzerOn && lspOn;
+      it(`Live Analysis ${analyzerOn ? 'on' : 'off'}, LSP ${lspOn ? 'on' : 'off'}: ${expected ? 'warns beside both names' : 'no conflict warning'}`, () => {
+        sinon.stub(HealthPanel, 'getEngineStatuses').returns([
+          fakeEngine('analyzer', analyzerOn, 'active'),
+          // On in every case, so a zero-running warning never masks the result.
+          fakeEngine('scanDaemon', true, 'idle'),
+          fakeEngine('lspServer', lspOn, 'running'),
+        ]);
+
+        const row = findEnginesRow(getStatusItems()) as TestLeaf & {
+          tooltip?: string;
+          accessibilityInformation?: { label: string };
+          iconPath?: { id?: string };
+        };
+
+        assert.strictEqual((row.description?.match(/⚠/g) ?? []).length, expected ? 2 : 0);
+        assert.strictEqual(row.iconPath?.id, expected ? 'warning' : 'server-process');
+        assert.strictEqual(row.iconPath?.color?.id, expected ? 'list.warningForeground' : undefined);
+        if (expected) {
+          assert.match(row.description ?? '', /⚠ Live Analysis/);
+          assert.match(row.description ?? '', /⚠ LSP Server/);
+          assert.match(row.tooltip ?? '', /both on/);
+          assert.match(row.accessibilityInformation?.label ?? '', /both on/);
+        } else {
+          assert.strictEqual(row.tooltip, undefined);
+          assert.strictEqual(row.accessibilityInformation, undefined);
+        }
+      });
+    }
+  }
 
   it('falls back to the raw status word for an unmapped status value', () => {
     sinon.stub(HealthPanel, 'getEngineStatuses').returns([

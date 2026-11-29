@@ -2260,7 +2260,8 @@
         "ci": "Recommended: ON only if you want pull requests gated."
       },
       "scanProgress": "Scan: {done}/{total} files",
-      "ci": "GitHub Actions CI"
+      "ci": "GitHub Actions CI",
+      "conflictWarning": "Live Analysis and LSP Server are both on. Findings can appear twice in the Problems panel, and the project is analyzed twice, using extra memory. Turn one of them off."
     },
     "toggle": {
       "on": "ON",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: proposed version change",
       "staleReloaded": "The project changed while you were looking at this card, so nothing was applied. Review the updated advice and click Apply again.",
       "loadFailed": "Could not check version compatibility: {detail}",
+      "sourceGone": "That setting is no longer in the file. Click Re-check to refresh the card.",
+      "sourceOpenFailed": "Could not open the file: {detail}",
+      "source": {
+        "dartToolchain": "Installed SDK, recorded by the last pub get: {location}",
+        "flutterToolchain": "Installed SDK, recorded by the Flutter tool: {location}",
+        "constraint": "Allowed range (constraint, not the installed version): {location}",
+        "pluginNoVersion": "Plugin entry without a version: {location}",
+        "pluginNoEntry": "Plugins block without a saropa_lints entry: {location}",
+        "pluginNoBlock": "No active plugins block: {location}"
+      },
       "routeLabel": "Install route",
       "routes": {
         "dependency": "Dependency in pubspec.yaml",
