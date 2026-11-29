@@ -68,7 +68,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.11.0] — Unreleased
 
-The command-line reports and the VS Code extension now invite a rating with a link to the store page, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)
+The command-line reports and the VS Code extension now invite a rating with links to the store page and issue tracker, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)
 
 ### Added
 
@@ -77,8 +77,10 @@ The command-line reports and the VS Code extension now invite a rating with a li
 ### Fixed
 
 - `avoid_public_members_in_states` no longer reports an `@override` field that implements a getter or setter declared by a mixin or SDK type. Fields overriding members of an app-defined `State` base class are still reported.
-- `avoid_expanded_outside_flex` no longer reports `Expanded`, `Flexible` or `Spacer` listed in the `children` of a custom widget that can forward them to a `Row`, `Column` or `Flex`, so any `// ignore:` added for this case can be removed.
-- `prefer_static_method` no longer reports `State` and mixin methods that use inherited members (`widget`, `context`, `mounted`, `setState`) or members declared on the mixin, enum or a same-file supertype, including in unresolved scans.
+- `avoid_expanded_outside_flex` no longer reports `Expanded`, `Flexible` or `Spacer` listed in the `children` of a custom widget that can forward them to a `Row`, `Column` or `Flex`, so an `// ignore:` for this rule in that case can be removed. `avoid_flexible_outside_flex` still reports `Expanded` and `Flexible` there.
+- `prefer_static_method` no longer reports methods that use `State` members (`widget`, `context`, `mounted`, `setState`), `ref` on a `ConsumerState`, or members declared on the mixin, enum or a same-file supertype. In scans without type resolution, other members inherited from another file are still not recognized.
+- `avoid_motion_without_reduce` (v3) no longer reports a `*Transition` gated on reduced motion inside an extension, mixin, enum, extension type or top-level function.
+- `require_subscription_status_check` no longer reports a build that decides on state read from an app-defined entitlement or subscription service, or listens to one through `valueListenable`.
 
 ### Added (Extension)
 
@@ -87,10 +89,11 @@ The command-line reports and the VS Code extension now invite a rating with a li
 
 ### Changed (Extension)
 
-- The rating request has more encouraging wording and a link to the store page. No action required.
+- The rating request has more encouraging wording, with links to the store page and to report an issue. No action required.
 
 ### Fixed (Extension)
 
+- A scan that finishes while the rating request is still open no longer shows a second one. No action required.
 - The Version compatibility card no longer enables Apply or Preview diff when it says no action is needed, so a working version constraint is not rewritten. No action required.
 
 ### Internal

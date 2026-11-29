@@ -1730,7 +1730,7 @@
       "qualityTestsTitle": "Incluye un conjunto de pruebas",
       "qualityTools": "+herramientas",
       "qualityToolsTitle": "Incluye herramientas para mantenedores",
-      "qualityDocs": "+docs",
+      "qualityDocs": "+documentos",
       "qualityDocsTitle": "Incluye documentación ampliada",
       "healthScore": "Puntuación de salud (Health Score)",
       "resolutionVelocity": "Velocidad de resolución",
@@ -2260,7 +2260,8 @@
         "ci": "Recomendado: ENCENDIDO solo si deseas que las solicitudes de extracción estén protegidas."
       },
       "scanProgress": "Escaneo: {done}/{total} archivos",
-      "ci": "GitHub Acciones CI"
+      "ci": "GitHub Acciones CI",
+      "conflictWarning": "Análisis en tiempo real y servidor LSP están ambos encendidos. Los hallazgos pueden aparecer dos veces en el panel de Problemas, y el proyecto se analiza dos veces, usando memoria adicional. Desactive uno de ellos."
     },
     "toggle": {
       "on": "EN",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: propuesta de cambio de versión",
       "staleReloaded": "El proyecto cambió mientras mirabas esta tarjeta, por lo tanto nada se aplicó. Revisa la nueva recomendación y haz clic en Aplicar nuevamente.",
       "loadFailed": "No se pudo comprobar la compatibilidad de versiones: {detail}",
+      "sourceGone": "Esa configuración ya no está en el archivo. Haga clic en Revisar para actualizar la tarjeta.",
+      "sourceOpenFailed": "No se pudo abrir el archivo: {detail}",
+      "source": {
+        "dartToolchain": "SDK instalado, registrado por la última pub get: {location}",
+        "flutterToolchain": "SDK instalado, registrado por la herramienta Flutter: {location}",
+        "constraint": "Rango permitido (restricción, no la versión instalada): {location}",
+        "pluginNoVersion": "Entrada de plugin sin versión: {location}",
+        "pluginNoEntry": "Plugins bloqueados sin una entrada saropa_lints: {location}",
+        "pluginNoBlock": "No hay plugins activos que bloqueen: {location}"
+      },
       "routeLabel": "Instalar ruta",
       "routes": {
         "dependency": "Dependencia en pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints es gratuito y de código abierto. Una valoración o reseña rápida ayuda a otros desarrolladores a descubrirlo, y los comentarios e informes de errores en GitHub lo mejoran cada día.",
+      "message": "¿Encuentra útil el hallazgo Saropa Lints? Una calificación rápida o reseña ayuda a otros desarrolladores a encontrarlo, y realmente motiva a las personas que lo construyen. Cada uno cuenta! Si pudiera ser más útil, por favor, abra un informe de problema. [Ver la página de la tienda]({storeUrl}) · [Reportar un problema]({issuesUrl})",
       "marketplace": "Valorar en Marketplace",
       "openVsx": "Valorar en Open VSX",
       "dismiss": "No ahora",

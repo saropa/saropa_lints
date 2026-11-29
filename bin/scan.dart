@@ -28,6 +28,19 @@ import 'package:saropa_lints/src/tiers.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_check.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_skipped_files.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
+
+/// Prints the rating line for this run; armed by [main] once arguments are
+/// parsed, because the mode helpers below exit on their own and have neither
+/// the arguments nor the target path.
+void Function() _showRatePrompt = () {};
+
+/// Exits a path that delivered results. Only 0 (clean) and 1 (findings) count
+/// as success; 3 (stopped early) is a partial run and gets no rating line.
+Never _exitWithResults(int code) {
+  if (code == 0 || code == 1) _showRatePrompt();
+  exit(code);
+}
 
 /// Standalone lint scanner that runs saropa_lints rules against any Dart
 /// project without requiring it as a dependency.
@@ -74,6 +87,8 @@ Future<void> main(List<String> args) async {
   // --quiet: suppress non-fatal stderr messages so automation sees only the
   // exit code + stdout output. Fatal errors (exit 2) still go to stderr.
   final quiet = parsed.quiet;
+  _showRatePrompt = () =>
+      maybeShowRatePrompt(args: args, projectDir: path, quiet: quiet);
 
   if (parsed.fixIgnores) {
     _runFixIgnores(path);
@@ -86,7 +101,7 @@ Future<void> main(List<String> args) async {
     if (result == null) exit(2);
     stdout.write(formatSdkCompatResult(result));
     // Exit 1 if there's a mismatch, 0 if OK.
-    exit(result.hasMismatch ? 1 : 0);
+    _exitWithResults(result.hasMismatch ? 1 : 0);
   }
 
   // Stale-ignore modes judge comments from an evidence-gated scan (see
@@ -549,7 +564,7 @@ Future<void> main(List<String> args) async {
         quiet: quiet,
       );
     }
-    exit(exitCode);
+    _exitWithResults(exitCode);
   }
 
   if (formatJson) {
@@ -558,13 +573,13 @@ Future<void> main(List<String> args) async {
       parsed.jsonFilePath,
       quiet: quiet,
     );
-    exit(exitCode);
+    _exitWithResults(exitCode);
   }
 
   final reportPath = _writeReport(filtered, path);
   _printSummary(filtered);
   print('Report: $reportPath');
-  exit(exitCode);
+  _exitWithResults(exitCode);
 }
 
 /// Reads stdin until EOF; returns non-empty trimmed lines (for --files-from-stdin).
@@ -806,12 +821,12 @@ void _runFindStaleIgnores(
 
   if (formatJson) {
     _writeJson(staleIgnoresToJsonString(stale), jsonFilePath, quiet: quiet);
-    exit(stale.isEmpty ? 0 : 1);
+    _exitWithResults(stale.isEmpty ? 0 : 1);
   }
 
   if (stale.isEmpty) {
     print('\nNo stale ignore comments found.');
-    exit(0);
+    _exitWithResults(0);
   }
 
   // Group by file for readable text output.
@@ -849,7 +864,7 @@ void _runFindStaleIgnores(
   }
   print('');
 
-  exit(1);
+  _exitWithResults(1);
 }
 
 /// Reports every `saropa_accepted.yaml` under [target] for `--check-accepted`
@@ -889,7 +904,7 @@ void _runCheckAccepted({
     print('');
     acceptedCheckToText(checks).forEach(print);
   }
-  exit(acceptedCheckFails(checks) ? 1 : 0);
+  _exitWithResults(acceptedCheckFails(checks) ? 1 : 0);
 }
 
 /// Detects stale `// ignore:` comments and automatically removes them from
@@ -906,7 +921,7 @@ void _runFixStaleIgnores(
 
   if (stale.isEmpty) {
     print('\nNo stale ignore comments found. Nothing to fix.');
-    exit(0);
+    _exitWithResults(0);
   }
 
   // Apply the fixes — removes stale directives from source files.
@@ -934,7 +949,7 @@ void _runFixStaleIgnores(
   }
   print('');
 
-  exit(0);
+  _exitWithResults(0);
 }
 
 /// Writes JSON output to [filePath] if set, otherwise prints to stdout.
@@ -1056,6 +1071,7 @@ void _printUsage() {
   print('');
   print('Options:');
   print('  -h, --help           Show this help');
+  print('  $kNoRatePromptFlag    Do not print the rating request after a run.');
   print(
     '  --tier <name>        Use a tier for this run (essential, recommended,',
   );

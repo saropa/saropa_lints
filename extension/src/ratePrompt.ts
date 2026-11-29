@@ -12,6 +12,11 @@
 import * as vscode from 'vscode';
 import { l10n } from './i18n/runtime';
 
+/** Marketplace listing page (not the review tab), linked from the toast text. */
+export const MARKETPLACE_LISTING_URL =
+  'https://marketplace.visualstudio.com/items?itemName=saropa.saropa-lints';
+/** Issue tracker (`issue_tracker` in pubspec.yaml), linked from the toast text. */
+export const ISSUES_URL = 'https://github.com/saropa/saropa_lints/issues';
 /** Store URLs for the two extension registries. */
 export const MARKETPLACE_REVIEW_URL =
   'https://marketplace.visualstudio.com/items?itemName=saropa.saropa-lints&ssr=false#review-details';
@@ -33,10 +38,31 @@ const INITIAL_SCAN_THRESHOLD = 2;
 const DEFERRED_SCAN_INCREMENT = 10;
 
 /**
+ * True while a call is counting a scan or waiting on its toast. The toast stays
+ * pending until the user answers, and the stored dismiss / defer state is only
+ * written then, so without this a scan finishing meanwhile opens a second one.
+ */
+let promptInFlight = false;
+
+/**
  * Call on every successful scan completion. Increments the scan counter and,
- * once the threshold is reached, shows the one-time rating toast.
+ * once the threshold is reached, shows the one-time rating toast. Calls made
+ * while one is still in flight are ignored.
  */
 export async function maybePromptForRating(context: vscode.ExtensionContext): Promise<void> {
+  if (promptInFlight) return;
+  // Set before the first await so two scans cannot both pass the check.
+  promptInFlight = true;
+  try {
+    await countScanAndPrompt(context);
+  } finally {
+    // Released even on failure, or one error would silence the prompt until reload.
+    promptInFlight = false;
+  }
+}
+
+/** The body of [maybePromptForRating]; call only through it, for the guard. */
+async function countScanAndPrompt(context: vscode.ExtensionContext): Promise<void> {
   // Permanently dismissed — never prompt again.
   if (context.globalState.get<boolean>(DISMISSED_KEY, false)) return;
 
@@ -52,15 +78,15 @@ export async function maybePromptForRating(context: vscode.ExtensionContext): Pr
   const threshold = INITIAL_SCAN_THRESHOLD + (deferrals * DEFERRED_SCAN_INCREMENT);
   if (count < threshold) return;
 
-  // Show the prompt. Mark threshold reached before showing so a concurrent
-  // activation cannot double-prompt.
+  // Show the prompt.
   const marketplace = l10n('rate.nudge.marketplace');
   const openVsx = l10n('rate.nudge.openVsx');
   const notNow = l10n('rate.nudge.dismiss');
   const never = l10n('rate.nudge.never');
 
   const choice = await vscode.window.showInformationMessage(
-    l10n('rate.nudge.message'),
+    // The message carries Markdown links, which VS Code renders in toasts.
+    l10n('rate.nudge.message', { storeUrl: MARKETPLACE_LISTING_URL, issuesUrl: ISSUES_URL }),
     marketplace,
     openVsx,
     notNow,

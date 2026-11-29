@@ -33,6 +33,7 @@ import 'package:saropa_lints/src/cli/project_health/health_cache.dart';
 import 'package:saropa_lints/src/cli/project_health/health_config.dart';
 import 'package:saropa_lints/src/cli/project_health/health_export_json.dart';
 import 'package:saropa_lints/src/cli/project_health/health_history.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 import 'package:saropa_lints/src/cli/project_health/health_export_markdown.dart';
 import 'package:saropa_lints/src/cli/project_health/health_html_reporter.dart';
 import 'package:saropa_lints/src/cli/project_health/health_model.dart';
@@ -309,6 +310,9 @@ Future<void> main(List<String> args) async {
   }
 
   _handleBaseline(cli, agg, p.join(outputDir, 'baseline.json'));
+  // Reached only when the report was produced; a baseline regression (exit 1)
+  // is still a completed run.
+  maybeShowRatePrompt(args: args, projectDir: cli.path);
 }
 
 /// Writes or compares the health baseline. On comparison, prints the diff and
@@ -645,6 +649,7 @@ Options:
   --performance        Per-feature performance gravity (compound widget patterns)
   --progress           Stream NDJSON scan-progress events on stderr (stdout unchanged)
   --control <path>     Control file for --progress: contents "pause"/"run"/"cancel"
+  --no-rate-prompt     Do not print the rating request after a run
   -h, --help           Show this help
 ''');
 }

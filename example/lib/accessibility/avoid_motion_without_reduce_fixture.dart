@@ -171,3 +171,32 @@ class _CommentOnlyMotionState extends State<StatefulWidget> {
       // expect_lint: avoid_motion_without_reduce
       FadeTransition(opacity: _opacity, child: child);
 }
+
+// GOOD: gated transition in an extension method (no enclosing class).
+extension _GatedFadeView on Object {
+  Widget buildFade() {
+    final bool off = MediaQuery.of(context).disableAnimations;
+    return FadeTransition(opacity: off ? _settled : _opacity, child: child);
+  }
+}
+
+// GOOD: gated transition in a mixin method.
+mixin _GatedFadeMixin {
+  Widget buildFade() {
+    final bool off = MediaQuery.of(context).disableAnimations;
+    return FadeTransition(opacity: off ? _settled : _opacity, child: child);
+  }
+}
+
+// GOOD: gated transition in a top-level function.
+Widget _gatedFade() {
+  final bool off = MediaQuery.of(context).disableAnimations;
+  return FadeTransition(opacity: off ? _settled : _opacity, child: child);
+}
+
+// BAD: ungated transition in an extension method.
+extension _UngatedFadeView on Object {
+  Widget buildFade() =>
+      // expect_lint: avoid_motion_without_reduce
+      FadeTransition(opacity: _opacity, child: child);
+}

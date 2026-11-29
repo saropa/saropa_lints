@@ -31,6 +31,7 @@ import 'package:saropa_lints/src/baseline/baseline_activation.dart';
 import 'package:saropa_lints/src/baseline/baseline_cli_args.dart';
 import 'package:saropa_lints/src/baseline/baseline_explain.dart';
 import 'package:saropa_lints/src/baseline/baseline_file.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 import 'package:saropa_lints/src/violation_parser.dart';
 
 Future<void> main(List<String> args) async {
@@ -43,6 +44,10 @@ Future<void> main(List<String> args) async {
   // Read-only report: returns before anything that analyzes or writes.
   if (args.contains('--explain')) {
     exitCode = await _explain(args);
+    // Non-zero means the explanation could not be produced.
+    if (exitCode == 0) {
+      maybeShowRatePrompt(args: args, projectDir: baselineWorkingDir(args));
+    }
     return;
   }
 
@@ -169,6 +174,7 @@ Future<void> main(List<String> args) async {
     print('No violations found!');
     print('');
     print('Your codebase is already clean - no baseline needed.');
+    maybeShowRatePrompt(args: args, projectDir: workingDir);
 
     return;
   }
@@ -254,6 +260,7 @@ Future<void> main(List<String> args) async {
     if (lines.length > 20) {
       print('  ... (${lines.length - 20} more lines)');
     }
+    maybeShowRatePrompt(args: args, projectDir: workingDir);
     return;
   }
 
@@ -269,6 +276,7 @@ Future<void> main(List<String> args) async {
   print('');
   print('As you fix violations, run `dart run saropa_lints:baseline --update`');
   print('to remove fixed items from the baseline.');
+  maybeShowRatePrompt(args: args, projectDir: workingDir);
 }
 
 /// Writes an error line to stderr. A local variable named `stderr` shadows the
@@ -353,6 +361,9 @@ void _printUsage() {
   );
   print('                        Read-only; does not run analysis.');
   print('  -h, --help            Show this help message');
+  print(
+    '  $kNoRatePromptFlag      Do not print the rating request after a run',
+  );
   print('');
   print('Examples:');
   print('  dart run saropa_lints:baseline');

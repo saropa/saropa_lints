@@ -23,6 +23,7 @@ import 'package:path/path.dart' as p;
 import 'package:saropa_lints/src/cli/cross_file_analyzer.dart';
 import 'package:saropa_lints/src/cli/cross_file_baseline.dart';
 import 'package:saropa_lints/src/cli/path_guard.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 import 'package:saropa_lints/src/cli/cross_file_dot_reporter.dart';
 import 'package:saropa_lints/src/cli/cross_file_duplicates.dart';
 import 'package:saropa_lints/src/cli/cross_file_html_reporter.dart';
@@ -33,6 +34,14 @@ import 'package:saropa_lints/src/cli/cross_file_unused_l10n.dart';
 
 Future<void> main(List<String> args) async {
   final exitCode = await _run(args);
+  // 0 and 1 (issues found) are completed analyses; 2 is a usage or analysis
+  // error. `--help` also returns 0 but ran nothing.
+  final ran = !args.contains('--help') && !args.contains('-h');
+  if (ran && (exitCode == 0 || exitCode == 1)) {
+    final i = args.indexOf('--path');
+    final projectDir = i >= 0 && i + 1 < args.length ? args[i + 1] : p.current;
+    maybeShowRatePrompt(args: args, projectDir: projectDir);
+  }
   exit(exitCode);
 }
 
@@ -360,6 +369,7 @@ Options:
   --min-duplicate-lines <n>  For duplicates: minimum lines per block (default: 5, min: 2)
   --l10n-arb-dir <dir> For unused-l10n: ARB directory relative to project
   --snapshot-out <path> For snapshot: output JSON path (default under reports/.saropa_lints/)
+  --no-rate-prompt     Do not print the rating request after a run
   -h, --help           Show this help
 
 Exit codes: 0 = no issues, 1 = issues found (unused files, circular imports,

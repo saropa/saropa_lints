@@ -641,7 +641,7 @@
       "typeIssue": "ইস্যু",
       "reviewReviewed": "পর্যালোচনা করা হয়েছে",
       "reviewApplicable": "প্রযোজ্য",
-      "reviewNotApplicable": "N/A",
+      "reviewNotApplicable": "প্রযোজ্য নয়",
       "notesPlaceholder": "নোট...",
       "colType": "টাইপ প্রকারের ধরণ",
       "colTitle": "শিরোনাম",
@@ -2260,7 +2260,8 @@
         "ci": "পরামর্শ: পুল রিকুয়েস্ট গেট করতে চাও তবে এটি সক্রিয় করুন।"
       },
       "scanProgress": "স্ক্যান: {done}/{total} ফাইলগুলি",
-      "ci": "GitHub ক্রিয়া সমূহ CI"
+      "ci": "GitHub ক্রিয়া সমূহ CI",
+      "conflictWarning": "জীবন ব্যবহার এবং এলএসপি সার্ভার উভয়ই চালু। প্রবলেম প্যানেলে ফিংডিং দুইবার প্রদর্শিত হতে পারে এবং প্রকল্পটি দুইবার বিশ্লেষণ করা হয়, যা অতিরিক্ত মেমরি ব্যবহার করে। এগুলোর একটিকে অন করুন।"
     },
     "toggle": {
       "on": "চালু",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: প্রস্তাবিত সংস্করণ পরিবর্তন",
       "staleReloaded": "এই কার্ডটি দেখার সময় প্রকল্পটি পরিবর্তিত হয়েছে, তাই কিছু প্রয়োগ করা হয়নি। আপডেটেড পরামর্শটি পড়ুন এবং আবার অ্যাপ্লাই করুন।",
       "loadFailed": "সংস্করণ সংpatতা পরীক্ষা করতে পারিনি: {detail}",
+      "sourceGone": "তা ফাইলে আর নেই। কার্ড আপডেট করতে পুনরায় পরীক্ষা করুন ক্লিক করুন।",
+      "sourceOpenFailed": "ফাইলটি খুলতে পারিনি: {detail}",
+      "source": {
+        "dartToolchain": "স্থাপন করা এস কে ডি, শেষ পাব গেট দ্বারা রেকর্ড করা: {location}",
+        "flutterToolchain": "Installed SDK, recorded by the Flutter tool: {location}",
+        "constraint": "অনুমত পরিসর (সীমা, ইনস্টল করা সংস্করণ নয়): {location}",
+        "pluginNoVersion": "ভার্সন ছাড়া প্লাগইন এন্ট্রি: {location}",
+        "pluginNoEntry": "প্লাগইন ব্লক করা হয়েছে কিন্তু saropa_lints এন্ট্রি নেই: {location}",
+        "pluginNoBlock": "কোনো সক্রিয় প্লাগইন ব্লক করে না: {location}"
+      },
       "routeLabel": "ইনস্টল রুট প্রক্রিয়া করুন",
       "routes": {
         "dependency": "প্রতিভুক্তি আছে pubspec.yaml",

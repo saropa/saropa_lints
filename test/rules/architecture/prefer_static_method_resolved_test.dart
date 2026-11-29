@@ -23,6 +23,7 @@ import 'package:saropa_lints/src/rules/architecture/structure_rules.dart';
 import 'package:test/test.dart';
 
 import '../../support/resolved_rule_harness.dart';
+import '../../support/syntactic_rule_harness.dart';
 
 void main() {
   group('prefer_static_method — bare instance-member access', () {
@@ -237,6 +238,318 @@ class Counter {
 }
 ''');
       expect(codes, isNot(contains('prefer_static_method')));
+    });
+  });
+
+  // The default scan CLI resolves nothing, and a package whose imports fail
+  // leaves Flutter members unresolved even under the resolved pass, so every
+  // case runs through both oracles.
+  group('prefer_static_method — inherited and mixin members', () {
+    const String id = 'prefer_static_method';
+
+    // Compares reported lines in each pass, so a case pins WHICH method was
+    // reported rather than only whether anything was.
+    Future<void> expectLines(String code, List<int> lines) async {
+      final resolved = await runRuleResolved(PreferStaticMethodRule(), code);
+      final syntactic = runRuleSyntactic(PreferStaticMethodRule(), code);
+      expect(
+        [
+          for (final d in resolved)
+            if (d.ruleName == id) d.line,
+        ],
+        lines,
+        reason: 'resolved pass',
+      );
+      expect(
+        [
+          for (final d in syntactic)
+            if (d.ruleName == id) d.line,
+        ],
+        lines,
+        reason: 'syntactic pass',
+      );
+    }
+
+    test('does NOT flag State methods using inherited members', () async {
+      await expectLines('''
+import 'package:flutter/widgets.dart';
+
+class PanelState extends State<Panel> {
+  String title() => widget.label;
+
+  void save() {
+    if (!mounted) return;
+    print(context);
+  }
+
+  void refresh() => setState(() {});
+}
+''', <int>[]);
+    });
+
+    test('does NOT flag `mixin on State` methods using mixin or State '
+        'members', () async {
+      await expectLines('''
+import 'package:flutter/widgets.dart';
+
+mixin PanelHelper on State<Panel> {
+  int hiddenCount = 0;
+  int get total => 1;
+
+  void recount(int n) {
+    hiddenCount = n;
+  }
+
+  void describe() {
+    recount(total);
+  }
+
+  String label() => widget.label;
+}
+''', <int>[]);
+    });
+
+    test('does NOT flag a method using members of a same-file superclass, '
+        'mixin or `on` constraint', () async {
+      await expectLines('''
+class Base {
+  int count = 0;
+}
+
+mixin Extra {
+  int extra = 0;
+}
+
+class Child extends Base with Extra {
+  int readInherited() => count;
+  int readMixedIn() => extra;
+}
+
+mixin OnBase on Base {
+  int readConstraint() => count;
+}
+''', <int>[]);
+    });
+
+    test('still flags State and mixin methods that use only parameters, '
+        'including one named like a State member', () async {
+      await expectLines(
+        '''
+import 'package:flutter/widgets.dart';
+
+class PanelState extends State<Panel> {
+  String format(BuildContext context) => context.toString();
+}
+
+mixin PanelHelper on State<Panel> {
+  int hiddenCount = 0;
+
+  int add(int a, int b) => a + b;
+}
+''',
+        <int>[4, 10],
+      );
+    });
+
+    test('does NOT flag ConsumerState or `on ConsumerState` methods using '
+        '`ref`', () async {
+      await expectLines('''
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class PanelState extends ConsumerState<Panel> {
+  void load() => ref.read(provider);
+}
+
+mixin PanelHelper on ConsumerState<Panel> {
+  void watchIt() => ref.watch(provider);
+}
+''', <int>[]);
+    });
+
+    test('still flags a bare `ref` on a plain State', () async {
+      await expectLines(
+        '''
+import 'package:flutter/widgets.dart';
+
+class PanelState extends State<Panel> {
+  Object? load() => ref;
+}
+''',
+        <int>[4],
+      );
+    });
+
+    test('still flags methods whose locals, loop variables, pattern '
+        'variables or closure parameters shadow a member', () async {
+      await expectLines(
+        '''
+class Util {
+  int count = 0;
+
+  int local() {
+    final int count = 1;
+    return count;
+  }
+
+  void closure(List<int> values) => values.forEach((count) => print(count));
+
+  void loop(List<int> values) {
+    for (final count in values) {
+      print(count);
+    }
+  }
+
+  void pattern(Object value) {
+    if (value case final int count) print(count);
+  }
+
+  void destructured() {
+    final (count, other) = (1, 2);
+    print(count + other);
+  }
+
+  void switched(Object value) {
+    switch (value) {
+      case final int count:
+        print(count);
+    }
+  }
+
+  void caught() {
+    try {
+      print(1);
+    } catch (count) {
+      print(count);
+    }
+  }
+}
+''',
+        <int>[4, 9, 11, 17, 21, 26, 33],
+      );
+    });
+
+    test('does NOT flag a member read outside the shadowing scope', () async {
+      await expectLines('''
+class Util {
+  int count = 0;
+  List<int> items = <int>[];
+
+  void closureThenMember(List<int> values) {
+    values.forEach((count) => print(count));
+    print(count);
+  }
+
+  void loopOverMember() {
+    for (final items in items) {
+      print(items);
+    }
+  }
+
+  void elseBranch(Object value) {
+    if (value case final int count) {
+      print(count);
+    } else {
+      print(count);
+    }
+  }
+
+  void nestedBlock() {
+    {
+      final int count = 1;
+      print(count);
+    }
+    print(count);
+  }
+}
+''', <int>[]);
+    });
+
+    // The remaining shadowing forms: local function, C-style loop variable,
+    // collection-for, if-case element, switch expression, stack trace.
+    test('still flags the remaining forms that shadow a member', () async {
+      await expectLines(
+        '''
+class Util {
+  int count = 0;
+
+  void localFunction() {
+    int count() => 1;
+    print(count());
+  }
+
+  void cStyleLoop() {
+    for (var count = 0; count < 3; count++) {
+      print(count);
+    }
+  }
+
+  Object forElement(List<int> v) => [for (final count in v) count];
+
+  Object ifElement(Object v) => [if (v case final int count) count];
+
+  Object switchExpression(Object v) => switch (v) {
+    final int count => count,
+    _ => 0,
+  };
+
+  void stackTrace() {
+    try {
+      print(1);
+    } catch (e, count) {
+      print(count);
+    }
+  }
+}
+''',
+        <int>[4, 9, 15, 17, 19, 24],
+      );
+    });
+
+    // Documents the suffix match: any supertype named `*State` is granted the
+    // Flutter `State` member names, even when it is unrelated to Flutter.
+    test('a non-Flutter `*State` supertype still flags methods that use no '
+        'listed name', () async {
+      await expectLines(
+        '''
+class MachineState {}
+
+class DoorState extends MachineState {
+  int add(int a, int b) => a + b;
+}
+''',
+        <int>[4],
+      );
+    });
+
+    // Accepted over-match: without resolution a top-level `context` read from
+    // such a class is taken for `State.context`, so the INFO hint is lost.
+    // Resolution gives the top-level symbol an element and keeps the report.
+    test('a non-Flutter `*State` supertype hides a top-level `context` only '
+        'in the unresolved pass', () async {
+      const String code = '''
+final Object context = 1;
+
+class MachineState {}
+
+class DoorState extends MachineState {
+  Object read() => context;
+}
+''';
+      final resolved = await runRuleResolved(PreferStaticMethodRule(), code);
+      final syntactic = runRuleSyntactic(PreferStaticMethodRule(), code);
+      expect([for (final d in resolved) d.line], <int>[6]);
+      expect(syntactic, isEmpty);
+    });
+
+    test('still flags a bare `context` outside any State hierarchy', () async {
+      await expectLines(
+        '''
+class Util {
+  Object? read() => context;
+}
+''',
+        <int>[2],
+      );
     });
   });
 }

@@ -109,8 +109,9 @@ dynamic a;
 dynamic b;
 
 // BAD: Should trigger prefer_static_method
-// expect_lint: prefer_static_method
 class _bad1060_Utils {
+  // The diagnostic is on the method name, so the marker sits on the method.
+  // expect_lint: prefer_static_method
   int add(int a, int b) => a + b; // Doesn't use this
 }
 
@@ -148,8 +149,8 @@ class _ImplicitAccessState {
     );
   }
 
-  // BAD: touches no instance state itself — must still lint (true positive).
-  // expect_lint: prefer_static_method
+  // GOOD: touches no instance state, but `..cascadeOnThis` below calls it
+  // through an instance receiver, so making it static would break that caller.
   void _helper() {}
 
   // GOOD: calls another instance method via a bare identifier — must NOT lint.
@@ -226,4 +227,38 @@ class _SingletonSvc {
 
   // GOOD: singleton instance API - callers use `_SingletonSvc.instance.ping()`.
   String ping() => 'pong';
+}
+
+// Regression fixture for: members inherited from State and members declared on
+// a mixin count as instance usage.
+class _InheritedStateMembers extends State<StatefulWidget> {
+  // GOOD: `widget` is inherited from State — must NOT lint.
+  String titleGood() => widget.toString();
+
+  // GOOD: `mounted` and `context` are inherited from State — must NOT lint.
+  void saveGood() {
+    if (!mounted) return;
+    debugPrint(context.toString());
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(titleGood());
+}
+
+mixin _PanelHelper on State<StatefulWidget> {
+  int hiddenCount = 0;
+
+  // GOOD: writes a field declared on this mixin — must NOT lint.
+  void recountGood(int n) {
+    hiddenCount = n;
+  }
+
+  // GOOD: calls another instance method of the mixin — must NOT lint.
+  void describeGood() {
+    recountGood(1);
+  }
+
+  // BAD: uses only its parameter (which shadows State.context) — must lint.
+  // expect_lint: prefer_static_method
+  String formatBad(Object context) => context.toString();
 }

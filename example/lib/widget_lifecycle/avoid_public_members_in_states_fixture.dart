@@ -283,6 +283,47 @@ class _GoodUserMixinOverrideState extends State<MyWidget>
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
+// GOOD: an @override FIELD that implements a mixin's abstract getter (or
+// getter/setter pair) is forced public by that contract, exactly like the
+// explicit getter above.
+mixin PagingMixin<T extends StatefulWidget> on State<T> {
+  ScrollController get scrollController;
+  int get page;
+  set page(int value);
+}
+
+class _GoodFieldOverrideState extends State<MyWidget>
+    with PagingMixin<MyWidget> {
+  @override
+  final ScrollController scrollController = ScrollController();
+
+  @override
+  int page = 0;
+
+  // BAD: not an override, so nothing forces it to be public.
+  // expect_lint: avoid_public_members_in_states
+  int counter = 0;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+// BAD: overriding a member of an app-defined State base class is still an
+// author-controlled public surface, for fields as well as methods.
+abstract class _TotalBaseState extends State<MyWidget> {
+  // expect_lint: avoid_public_members_in_states
+  int get total;
+}
+
+class _BadBaseFieldOverrideState extends _TotalBaseState {
+  @override
+  // expect_lint: avoid_public_members_in_states
+  final int total = 0;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
 // BAD: a public member that is NOT an @override is still flagged, even on a
 // class that mixes in a user-defined mixin.
 class _BadUserMixinExtraState extends State<MyWidget>

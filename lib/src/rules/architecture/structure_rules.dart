@@ -2085,7 +2085,7 @@ class AvoidUnnecessaryReassignmentRule extends SaropaLintRule {
 
 /// Warns when an instance method doesn't use `this` and could be static.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v4
+/// Since: v0.1.4 | Updated: v17.11.0 | Rule version: v5
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -2112,7 +2112,7 @@ class PreferStaticMethodRule extends SaropaLintRule {
     'prefer_static_method',
     '[prefer_static_method] Method does not reference any instance members and could be static. '
         'Non-static methods that ignore instance state mislead readers into thinking the method '
-        'depends on object state, and they prevent calling the method without an instance. {v4}',
+        'depends on object state, and they prevent calling the method without an instance. {v5}',
     correctionMessage:
         'Mark the method as static to communicate that it operates independently '
         'of instance state and can be called without constructing the class.',
@@ -2237,29 +2237,149 @@ class PreferStaticMethodRule extends SaropaLintRule {
 
   bool _usesThisOrInstanceMembers(MethodDeclaration node) {
     bool usesThis = false;
-    // Collect the enclosing class's instance member names for the unresolved
-    // identifier fallback (see _ThisUsageFinder.visitSimpleIdentifier).
-    final Set<String> names = <String>{};
-    final ClassDeclaration? cls = node.thisOrAncestorOfType<ClassDeclaration>();
-    final ClassBody? body = cls?.body;
-    if (body is BlockClassBody) {
-      for (final ClassMember m in body.members) {
-        if (m is FieldDeclaration && !m.isStatic) {
-          for (final VariableDeclaration v in m.fields.variables) {
-            names.add(v.name.lexeme);
-          }
-        } else if (m is MethodDeclaration && !m.isStatic && m != node) {
-          names.add(m.name.lexeme);
-        }
-      }
-    }
+    // Locals declared inside the body hide same-named members within their
+    // own scope only, so they are tracked by range rather than removed from
+    // the name set.
+    final _LocalShadows shadows = _LocalShadows();
+    node.body.accept(shadows);
     node.body.visitChildren(
-      _ThisUsageFinder(() {
-        usesThis = true;
-      }, instanceMemberNames: names),
+      _ThisUsageFinder(
+        () {
+          usesThis = true;
+        },
+        instanceMemberNames: _fallbackMemberNames(node),
+        shadows: shadows,
+      ),
     );
     return usesThis;
   }
+
+  /// Instance member names visible to [node] by bare identifier, used only
+  /// when an identifier is unresolved (the default scan CLI resolves nothing).
+  static Set<String> _fallbackMemberNames(MethodDeclaration node) {
+    final Set<String> names = <String>{};
+    // A mixin or enum is not a ClassDeclaration; looking only for the latter
+    // reported mixin methods that use the mixin's own fields.
+    final AstNode? owner = node.thisOrAncestorMatching(
+      (AstNode n) =>
+          n is ClassDeclaration ||
+          n is MixinDeclaration ||
+          n is EnumDeclaration,
+    );
+    final AstNode root = node.root;
+    if (owner is CompilationUnitMember && root is CompilationUnit) {
+      _addMemberNames(owner, root, names);
+    }
+    // A method's own name is not evidence: pure recursion needs no instance.
+    names.remove(node.name.lexeme);
+    // A parameter shadows a same-named member for the whole body, so a bare
+    // `context` parameter must not pass for the inherited `State.context`.
+    for (final FormalParameter parameter
+        in node.parameters?.parameters ?? const <FormalParameter>[]) {
+      names.remove(parameter.name?.lexeme);
+    }
+    return names;
+  }
+
+  /// Adds the instance members of [start] and of its supertypes to [names].
+  /// Only supertypes declared in the same compilation unit can be inspected
+  /// syntactically. Members inherited from other files are unknown here,
+  /// except the well-known ones of Flutter's `State` and Riverpod's
+  /// `ConsumerState`, which are added by name.
+  static void _addMemberNames(
+    CompilationUnitMember start,
+    CompilationUnit unit,
+    Set<String> names,
+  ) {
+    final List<CompilationUnitMember> pending = <CompilationUnitMember>[start];
+    // Guards against cyclic hierarchies in code that does not compile.
+    final Set<CompilationUnitMember> visited = <CompilationUnitMember>{};
+    while (pending.isNotEmpty) {
+      final CompilationUnitMember declaration = pending.removeLast();
+      if (!visited.add(declaration)) continue;
+      _addDeclaredNames(declaration, names);
+      for (final NamedType type in _supertypesOf(declaration)) {
+        final String typeName = type.name.lexeme;
+        // Suffix match covers `State`, `ConsumerState` and project base
+        // classes such as `BaseState`. Over-matching only silences an INFO
+        // hint, and only for a body that names one of these members.
+        if (typeName.endsWith('State')) names.addAll(_stateMemberNames);
+        // `ref` exists on Riverpod's state classes, not on a plain `State`.
+        if (typeName.endsWith('ConsumerState')) names.add('ref');
+        pending.addAll(
+          unit.declarations.where((d) => _declaredTypeName(d) == typeName),
+        );
+      }
+    }
+  }
+
+  /// Adds the non-static fields and methods written in [declaration]'s body.
+  static void _addDeclaredNames(
+    CompilationUnitMember declaration,
+    Set<String> names,
+  ) {
+    for (final ClassMember m in _instanceCapableMembers(declaration)) {
+      if (m is FieldDeclaration && !m.isStatic) {
+        for (final VariableDeclaration v in m.fields.variables) {
+          names.add(v.name.lexeme);
+        }
+      } else if (m is MethodDeclaration && !m.isStatic) {
+        names.add(m.name.lexeme);
+      }
+    }
+  }
+
+  /// Members of `State` that subclasses and `on State` mixins use bare.
+  static const Set<String> _stateMemberNames = <String>{
+    'widget',
+    'context',
+    'mounted',
+    'setState',
+    'initState',
+    'didUpdateWidget',
+    'didChangeDependencies',
+    'reassemble',
+    'deactivate',
+    'activate',
+    'dispose',
+  };
+
+  /// Body members of the declaration kinds that can own instance members.
+  static List<ClassMember> _instanceCapableMembers(CompilationUnitMember d) =>
+      switch (d) {
+        ClassDeclaration() => d.bodyMembers,
+        MixinDeclaration() => d.bodyMembers,
+        EnumDeclaration() => d.bodyMembers,
+        _ => const <ClassMember>[],
+      };
+
+  /// Name used to match a supertype reference to a same-file declaration.
+  static String? _declaredTypeName(CompilationUnitMember d) => switch (d) {
+    ClassDeclaration() => d.nameToken.lexeme,
+    MixinDeclaration() => d.name.lexeme,
+    EnumDeclaration() => d.nameToken.lexeme,
+    _ => null,
+  };
+
+  /// Every type whose members are reachable by bare name inside [d]:
+  /// superclass, mixins, `on` constraints and interfaces (an abstract class or
+  /// mixin may call an interface member it does not declare itself).
+  static List<NamedType> _supertypesOf(CompilationUnitMember d) => switch (d) {
+    ClassDeclaration() => <NamedType>[
+      ?d.extendsClause?.superclass,
+      ...?d.withClause?.mixinTypes,
+      ...?d.implementsClause?.interfaces,
+    ],
+    MixinDeclaration() => <NamedType>[
+      ...?d.onClause?.superclassConstraints,
+      ...?d.implementsClause?.interfaces,
+    ],
+    EnumDeclaration() => <NamedType>[
+      ...?d.withClause?.mixinTypes,
+      ...?d.implementsClause?.interfaces,
+    ],
+    _ => const <NamedType>[],
+  };
 }
 
 /// Collects every element invoked/torn-off through an instance receiver in a
@@ -2310,13 +2430,122 @@ class _InstanceCallFinder extends RecursiveAstVisitor<void> {
   }
 }
 
+/// Records where names declared inside a method body (locals, local functions,
+/// loop variables, catch parameters, pattern variables, closure parameters)
+/// hide a same-named member. Needed only for unresolved identifiers: with
+/// resolution a local has its own element.
+class _LocalShadows extends RecursiveAstVisitor<void> {
+  /// Name to the `(start, end)` source offsets of each scope declaring it.
+  final Map<String, List<(int, int)>> _ranges = <String, List<(int, int)>>{};
+
+  /// True when [node] lies in the scope of a same-named local declaration.
+  bool hides(SimpleIdentifier node) =>
+      _ranges[node.name]?.any(
+        (range) => node.offset >= range.$1 && node.offset < range.$2,
+      ) ??
+      false;
+
+  /// Hides [name] from the start of [from] to the end of [to] (or of [from]).
+  void _add(String? name, AstNode? from, [AstNode? to]) {
+    if (name == null || from == null) return;
+    (_ranges[name] ??= <(int, int)>[]).add((from.offset, (to ?? from).end));
+  }
+
+  /// Hides [name] over the scope that encloses [declaration].
+  void _addInScope(String name, AstNode declaration) {
+    final AstNode? scope = declaration.parent?.thisOrAncestorMatching(
+      (AstNode n) =>
+          n is Block ||
+          n is SwitchMember ||
+          n is SwitchExpressionCase ||
+          n is IfStatement ||
+          n is IfElement ||
+          n is ForStatement ||
+          n is ForElement ||
+          n is FunctionExpression,
+    );
+    // An `if-case` binding is visible in the guard and the matched branch,
+    // not in the scrutinee or the `else` branch.
+    if (scope is IfStatement && scope.caseClause != null) {
+      _add(name, scope.caseClause, scope.thenStatement);
+    } else if (scope is IfElement && scope.caseClause != null) {
+      _add(name, scope.caseClause, scope.thenElement);
+    } else {
+      _add(name, scope);
+    }
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    _addInScope(node.name.lexeme, node);
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitDeclaredVariablePattern(DeclaredVariablePattern node) {
+    _addInScope(node.name.lexeme, node);
+    super.visitDeclaredVariablePattern(node);
+  }
+
+  @override
+  void visitFunctionDeclarationStatement(FunctionDeclarationStatement node) {
+    _addInScope(node.functionDeclaration.name.lexeme, node);
+    super.visitFunctionDeclarationStatement(node);
+  }
+
+  // A for-each variable covers the loop body only: in
+  // `for (final items in items)` the iterable still reads the member.
+  void _addLoopVariable(ForLoopParts parts, AstNode body) {
+    if (parts is ForEachPartsWithDeclaration) {
+      _add(parts.loopVariable.name.lexeme, body);
+    }
+  }
+
+  @override
+  void visitForStatement(ForStatement node) {
+    _addLoopVariable(node.forLoopParts, node.body);
+    super.visitForStatement(node);
+  }
+
+  @override
+  void visitForElement(ForElement node) {
+    _addLoopVariable(node.forLoopParts, node.body);
+    super.visitForElement(node);
+  }
+
+  @override
+  void visitCatchClause(CatchClause node) {
+    _add(node.exceptionParameter?.name.lexeme, node.body);
+    _add(node.stackTraceParameter?.name.lexeme, node.body);
+    super.visitCatchClause(node);
+  }
+
+  // Closures and local functions: parameters hide members inside them only.
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    for (final FormalParameter parameter
+        in node.parameters?.parameters ?? const <FormalParameter>[]) {
+      _add(parameter.name?.lexeme, node);
+    }
+    super.visitFunctionExpression(node);
+  }
+}
+
 class _ThisUsageFinder extends RecursiveAstVisitor<void> {
-  _ThisUsageFinder(this.onFound, {this.instanceMemberNames = const <String>{}});
+  _ThisUsageFinder(
+    this.onFound, {
+    this.instanceMemberNames = const <String>{},
+    this.shadows,
+  });
   final void Function() onFound;
 
-  /// Names of non-static fields/methods declared on the enclosing class; used
-  /// only as a fallback when an identifier is unresolved.
+  /// Names of instance members known syntactically (own body, same-file
+  /// supertypes, well-known `State` members); used only as a fallback when an
+  /// identifier is unresolved.
   final Set<String> instanceMemberNames;
+
+  /// Local declarations that hide those names in parts of the body.
+  final _LocalShadows? shadows;
 
   @override
   void visitThisExpression(ThisExpression node) {
@@ -2399,15 +2628,17 @@ class _ThisUsageFinder extends RecursiveAstVisitor<void> {
     }
     // FP fix: when the scan CLI leaves the identifier unresolved (element is
     // still null after the write-target fallback), match by name against the
-    // enclosing class's declared instance members. A local or parameter that
-    // shadows a member resolves to a non-null element, so only genuinely
-    // unresolved names reach this check.
+    // syntactically known instance members. With resolution, a shadowing
+    // local resolves to a non-null element and never reaches this check;
+    // without it, method parameters are removed from the set up front and
+    // locals and closure parameters are excluded by [shadows].
     // Review fix: an unresolved name in member-name position (`other.name`,
     // `x.name()`, a `name:` argument label) is not a bare read of this
     // class's member, so it must not count as instance-state access.
     if (element == null &&
         instanceMemberNames.contains(node.name) &&
-        !_isMemberNamePosition(node)) {
+        !_isMemberNamePosition(node) &&
+        !(shadows?.hides(node) ?? false)) {
       onFound();
     }
     super.visitSimpleIdentifier(node);

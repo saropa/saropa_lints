@@ -879,7 +879,7 @@
       "killFailed": "נכשל"
     },
     "watcherExclude": {
-      "prompt": "{count} החרגות מומלצות של file-watcher חסרות בסביבת עבודה זו: {patterns}. הוספתן מונעת מ-VS Code לעקוב אחרי ארטיפקטים גדולים של בנייה ו-heap dumps שמבזבזים זיכרון.",
+      "prompt": "ההגדרות הלאות אוטומטיות של {count} חסרות במרחב העבודה הזה: {patterns}. הוספתן מונעת את VS Code ממעקב אחרי אובייקטים בונה גדולים ועיקולים זיכרון שמאכילים זיכרון.",
       "addAll": "הוסף כל",
       "dismiss": "סגור",
       "added": "הוספו סנאי שגיאה {count} למסגרת העבודה."
@@ -2260,7 +2260,8 @@
         "ci": "מומלץ: ON רק אם אתה רוצה לשלוח בקשות לשלב עם גייט."
       },
       "scanProgress": "סריקה: {done}/{total} קבצים",
-      "ci": "פעולות GitHub CI"
+      "ci": "פעולות GitHub CI",
+      "conflictWarning": "ניתוח אקטיבי ושרת LSP שניהם פעילים. ממצאים יכולים להופיע פעמיים בפאנל בעיות, והפרויקט נבדוק פעמיים, תוך שימוש בメmoire נוסף. ש关 אחד מהם."
     },
     "toggle": {
       "on": "עַל",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: שינוי גרסה מוצע",
       "staleReloaded": "הפרויקט השתנה בזמן שצפית בקרד זה, אז כלום לא הופעל. בדוק את המלצות העדכון והקליק על הפעלה שוב.",
       "loadFailed": "לא ניתן לבדוק תואםות גרסה: {detail}",
+      "sourceGone": "ההגדרה הזו אינה קיימת בקובץ. לחץ על בדיקה מחדש כדי לעדכן את הכרטיס.",
+      "sourceOpenFailed": "לא ניתן לפתוח את הקובץ: {detail}",
+      "source": {
+        "dartToolchain": "SDK שהתקין, רשום על ידי pub get האחרון: {location}",
+        "flutterToolchain": "SDK שהתקין, רשום על ידי כלי Flutter: {location}",
+        "constraint": "טווח מותר (תנאי, לא גרסה שהתקנת): {location}",
+        "pluginNoVersion": "תוסף היכן ללא גרסה: {location}",
+        "pluginNoEntry": "_plugins_without_a_saropa_lints_entry: {location}",
+        "pluginNoBlock": "אין פרוגרמים פעילים שמקצרים: {location}"
+      },
       "routeLabel": "התקנה של מסלול",
       "routes": {
         "dependency": "תלות ב pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints הוא חינמי ובקוד פתוח. דירוג או ביקורת מהירים עוזרים למפתחים אחרים לגלות אותו, ומשוב ודיווחי באגים ב-GitHub משפרים אותו כל הזמן.",
+      "message": "האם מצאת את ה-Finding Saropa Lints מועיל? דירוג או ביקורת מהירה עוזרים למש발ים אחרים למצוא את זה, ומעודדים את האנשים שמייצרים אותו. כל אחד חשוב! אם הוא יכול להיות יותר מועיל, אנא הגיש דוח בעיה. [הצגת דף המוצרים]({storeUrl}) · [דיווח על בעיה]({issuesUrl})",
       "marketplace": "דרגו ב-Marketplace",
       "openVsx": "דרגו ב-Open VSX",
       "dismiss": "לא עכשיו",

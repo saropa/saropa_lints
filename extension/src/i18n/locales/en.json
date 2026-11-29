@@ -3174,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints is free and open source. A quick rating or review helps other developers discover it — and feedback and bug reports on GitHub keep it getting better.",
+      "message": "Finding Saropa Lints helpful? A quick rating or review helps other developers find it, and it really motivates the people building it. Every one counts! If it could be more helpful, please raise an issue report. [View the store page]({storeUrl}) · [Report an issue]({issuesUrl})",
       "marketplace": "Rate on Marketplace",
       "openVsx": "Rate on Open VSX",
       "dismiss": "Not now",

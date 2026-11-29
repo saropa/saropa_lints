@@ -335,5 +335,72 @@ class _S extends State<int> {
 ''');
       expect(lines, hasLength(1));
     });
+
+    // Field overrides: each run also reports BaseState.onData from the
+    // preamble, so "not reported" means exactly one diagnostic.
+    test('final field implementing a mixin getter is NOT reported', () async {
+      final List<int> lines = await run('''
+class _S extends State<int> with PaletteAnimationMixin<int> {
+  @override
+  final Object paletteController = 1;
+}
+''');
+      expect(lines, hasLength(1));
+    });
+
+    test('mutable field for a mixin getter/setter is NOT reported', () async {
+      final List<int> lines = await run('''
+mixin PageMixin<T> on State<T> {
+  int get page;
+  set page(int value);
+}
+class _S extends State<int> with PageMixin<int> {
+  @override
+  int page = 0;
+}
+''');
+      expect(lines, hasLength(1));
+    });
+
+    // The induced getter overrides nothing here; only the setter does.
+    test('field for a setter-only mixin hook is NOT reported', () async {
+      final List<int> lines = await run('''
+mixin SinkMixin<T> on State<T> {
+  set sink(int value);
+}
+class _S extends State<int> with SinkMixin<int> {
+  @override
+  int sink = 0;
+}
+''');
+      expect(lines, hasLength(1));
+    });
+
+    test('field overriding a user State base member is reported', () async {
+      final List<int> lines = await run('''
+abstract class FieldBase<T> extends State<T> {
+  int get total;
+}
+class Sub extends FieldBase<int> {
+  @override
+  final int total = 0;
+}
+''');
+      // BaseState.onData, the FieldBase.total declaration, and the field.
+      expect(lines, hasLength(3));
+    });
+
+    test('plain field beside a mixin override is still reported', () async {
+      final List<int> lines = await run('''
+class _S extends State<int> with PaletteAnimationMixin<int> {
+  @override
+  final Object paletteController = 1;
+
+  int counter = 0;
+}
+''');
+      // BaseState.onData plus `counter` only.
+      expect(lines, hasLength(2));
+    });
   });
 }

@@ -107,6 +107,10 @@ String buildMinimalConfig(
   // analysis_options.yaml) to avoid unsupported_option warnings from the
   // Dart SDK's plugin-block validator, which hardcodes the allowed key set.
   buf.writeln('log_level: info # off | error | warning | info | debug');
+  // Commented out: the CLI shows its rating request unless the user opts out.
+  buf.writeln(
+    '# rate_prompt: false # hides the rating request printed after CLI runs',
+  );
   buf.writeln('# lane: light # full | light (default when absent: light)');
   // shed_rules opts into graduated rule shedding under memory pressure —
   // commented out (off) by default so diagnostics never silently vanish

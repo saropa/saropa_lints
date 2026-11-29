@@ -112,12 +112,13 @@ dynamic future;
 dynamic subscription;
 
 // BAD: Should trigger require_subscription_status_check
-// expect_lint: require_subscription_status_check
 // Only checking once after purchase
 class _bad419_PremiumFeature extends StatelessWidget {
+  // expect_lint: require_subscription_status_check
   Widget build(context) {
-    // Just assuming subscription is still valid
-    return PremiumContent();
+    // Just assuming subscription is still valid. The keyword is a whole word:
+    // an identifier such as PremiumContent alone does not match.
+    return Text('premium');
   }
 }
 
@@ -131,5 +132,90 @@ class _good419_PremiumFeature extends StatelessWidget {
         return UpgradePrompt();
       },
     );
+  }
+}
+
+// GOOD: status read from a static entitlement service drives the UI
+class _good420_Menu extends StatelessWidget {
+  Widget build(context) {
+    final bool paying =
+        EntitlementService.status == EntitlementStatus.subscribed;
+    return paying ? PremiumContent() : UpgradePrompt();
+  }
+}
+
+// GOOD: flag stored in a local, then used in a condition
+class _good421_Menu extends StatelessWidget {
+  Widget build(context) {
+    final paying = EntitlementService.instance.isPro;
+    if (paying) return PremiumContent();
+    return UpgradePrompt();
+  }
+}
+
+// BAD: calls the service but never decides on its status
+class _bad422_PremiumUpsell extends StatelessWidget {
+  // expect_lint: require_subscription_status_check
+  Widget build(context) {
+    SubscriptionService.logImpression('premium');
+    return PremiumContent();
+  }
+}
+
+// BAD: compares an enum constant, not a status read from a service
+class _bad423_PlanTab extends StatelessWidget {
+  // expect_lint: require_subscription_status_check
+  Widget build(context) {
+    if (data == EntitlementStatus.subscribed) {}
+    return PremiumContent();
+  }
+}
+
+// GOOD: wrapped read, stored by a later assignment
+class _good424_Menu extends StatelessWidget {
+  Widget build(context) {
+    bool paying;
+    paying = entitlementService.isPro ?? false;
+    return paying ? Text('premium') : UpgradePrompt();
+  }
+}
+
+// GOOD: member of a stored status object
+class _good425_Menu extends StatelessWidget {
+  Widget build(context) {
+    final info = entitlementService.info;
+    if (info.isActive) return Text('premium');
+    return UpgradePrompt();
+  }
+}
+
+// GOOD: holder obtained through a DI lookup, compared relationally
+class _good426_Menu extends StatelessWidget {
+  Widget build(context) {
+    return context.read<SubscriptionBloc>().state.tier > 0
+        ? Text('premium')
+        : UpgradePrompt();
+  }
+}
+
+// BAD: status is tested only after a tap, so the content is not gated
+class _bad427_Menu extends StatelessWidget {
+  // expect_lint: require_subscription_status_check
+  Widget build(context) {
+    return GestureDetector(
+      onTap: () {
+        if (entitlementService.isPro) {}
+      },
+      child: Text('premium'),
+    );
+  }
+}
+
+// BAD: a title is not subscription status
+class _bad428_Menu extends StatelessWidget {
+  // expect_lint: require_subscription_status_check
+  Widget build(context) {
+    if (widget.subscription.title.isEmpty) return UpgradePrompt();
+    return Text('premium');
   }
 }

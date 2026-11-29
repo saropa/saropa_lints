@@ -3521,7 +3521,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v2
+/// Since: v2.0.0 | Updated: v17.11.0 | Rule version: v3
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3563,7 +3563,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_motion_without_reduce',
-    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v2}',
+    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v3}',
     correctionMessage:
         'Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.',
     severity: DiagnosticSeverity.INFO,
@@ -3611,15 +3611,20 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       }
 
       // Transition widgets are driven by a controller; if the enclosing
-      // class reads the reduced-motion preference or settles the controller
-      // through a helper, the motion is already handled.
+      // declaration reads the reduced-motion preference or settles the
+      // controller through a helper, the motion is already handled.
+      // FP fix: only ClassDeclaration was searched, so a gated transition in an
+      // extension, mixin, enum, extension type or top-level function was
+      // always reported. The enclosing top-level member covers all of them and
+      // still excludes guards in sibling declarations.
       if (typeName.endsWith('Transition')) {
-        final ClassDeclaration? cls = node
-            .thisOrAncestorOfType<ClassDeclaration>();
-        if (cls != null) {
+        final AstNode? declaration = node.thisOrAncestorMatching(
+          (AstNode ancestor) => ancestor.parent is CompilationUnit,
+        );
+        if (declaration != null) {
           final _ReducedMotionIdentifierFinder finder =
               _ReducedMotionIdentifierFinder();
-          cls.accept(finder);
+          declaration.accept(finder);
           if (finder.found) return;
         }
       }
@@ -3654,7 +3659,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 }
 
 /// Single source of truth for reduce-motion names, shared by the rule's
-/// duration check and the class-wide identifier finder. Includes
+/// duration check and the declaration-wide identifier finder. Includes
 /// `motionReduced` so project helpers named `isMotionReduced` are recognized
 /// (previously a false positive). Public so unit tests can exercise it.
 final RegExp reducedMotionPreferencePattern = RegExp(

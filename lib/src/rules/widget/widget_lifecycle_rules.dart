@@ -5090,7 +5090,7 @@ class AvoidExpensiveDidChangeDependenciesRule extends SaropaLintRule {
 /// Warns when a `State<T>` subclass declares a public (non-underscore) field
 /// or method.
 ///
-/// Since: v15.3.0 | Rule version: v1
+/// Since: v15.3.0 | Rule version: v2
 ///
 /// A `State` object is Flutter-internal implementation detail — the framework
 /// creates and owns it via `createState()`, and the only supported way for
@@ -5153,7 +5153,7 @@ class AvoidPublicMembersInStatesRule extends SaropaLintRule {
         'State objects are Flutter-internal implementation detail owned by the framework via createState() — the only supported way for '
         'external code to interact with a widget is through its constructor API. A public field or method on State invites external code to '
         'reach directly into mutable state through a GlobalKey<State>(), bypassing the widget contract and coupling callers to internals that can '
-        'change without notice. {v1}',
+        'change without notice. {v2}',
     correctionMessage:
         'Prefix the member with an underscore to make it private to the State class, or move the value/behavior into the StatefulWidget '
         'constructor so external code goes through the public widget API instead of the internal State object.',
@@ -5282,14 +5282,24 @@ class AvoidPublicMembersInStatesRule extends SaropaLintRule {
   /// Flags each public (non-underscore) variable in a field declaration.
   /// A single `FieldDeclaration` can declare multiple variables
   /// (`int a = 0, b = 0;`), so each is checked and reported individually.
+  /// An `@override` field gets the same origin test as an `@override` method.
   void _checkField(SaropaDiagnosticReporter reporter, FieldDeclaration node) {
     // Static constants/fields are part of the class's namespace, not
     // instance state reachable via a GlobalKey — out of scope for this rule.
     if (node.isStatic) return;
 
+    // The annotation sits on the whole declaration, so it covers every
+    // variable in it; the origin test below still runs per variable.
+    final bool isOverride = _hasAnnotation(node.metadata, 'override');
+
     for (final VariableDeclaration variable in node.fields.variables) {
       final String name = variable.name.lexeme;
       if (name.startsWith('_')) continue;
+      // FALSE-POSITIVE FIX: a field can implement an abstract getter/setter
+      // declared by a mixin or SDK type. Its public name is dictated by that
+      // contract, so it cannot be made private. Previously only methods and
+      // explicit getters were exempt, not the equivalent field.
+      if (isOverride && !_fieldOverridesUserStateBase(variable)) continue;
       reporter.atToken(variable.name);
     }
   }
@@ -5332,7 +5342,9 @@ class AvoidPublicMembersInStatesRule extends SaropaLintRule {
     // so it is reported (see _overridesUserStateBase). Unresolvable overrides
     // stay exempt (no evidence of where they come from).
     if (_hasAnnotation(node.metadata, 'override') &&
-        !_overridesUserStateBase(node)) {
+        !_overridesUserStateBase(<ExecutableElement?>[
+          node.declaredFragment?.element,
+        ])) {
       return;
     }
 
@@ -5353,34 +5365,50 @@ class AvoidPublicMembersInStatesRule extends SaropaLintRule {
     return false;
   }
 
-  /// True when every declaration [node] overrides lives in an app-defined
+  /// Applies [_overridesUserStateBase] to the accessors a field induces. Both
+  /// are checked: a non-final field may override a getter, a setter, or both,
+  /// and a mixin declaring only the setter still forces the public name. A
+  /// final field has no setter, so that entry is null and skipped.
+  bool _fieldOverridesUserStateBase(VariableDeclaration variable) {
+    final Element? element = variable.declaredFragment?.element;
+    // Unresolved: no evidence of origin, so the override stays exempt.
+    if (element is! FieldElement) return false;
+    return _overridesUserStateBase(<ExecutableElement?>[
+      element.getter,
+      element.setter,
+    ]);
+  }
+
+  /// True when every declaration [elements] override lives in an app-defined
   /// (non-SDK, non-mixin) class. Any SDK or mixin declarer makes the override
   /// forced by that contract, so it returns false. Uses the resolved element's
   /// enclosing element/library: SDK = `dart:` or `package:flutter/`.
-  bool _overridesUserStateBase(MethodDeclaration node) {
-    final ExecutableElement? element = node.declaredFragment?.element;
-    final String? name = element?.name;
-    final Element? enclosing = element?.enclosingElement;
-    if (element == null || name == null || enclosing is! InterfaceElement) {
-      return false;
-    }
+  /// [elements] are the executables of ONE member (a method, or a field's
+  /// getter and setter), so one forced accessor exempts the whole member.
+  bool _overridesUserStateBase(List<ExecutableElement?> elements) {
     bool userClassDeclares = false;
-    for (final InterfaceType type in enclosing.allSupertypes) {
-      final ExecutableElement? member = _lookupMember(type, element, name);
-      if (member == null) continue;
-      final Element? owner = member.enclosingElement;
-      if (owner == null) continue;
-      // Mixin hooks (including `mixin class`) are contracts, not State
-      // base-class API, so they exempt the override.
-      if (owner is MixinElement ||
-          (owner is ClassElement && owner.isMixinClass)) {
-        return false;
+    for (final ExecutableElement? element in elements) {
+      final String? name = element?.name;
+      final Element? enclosing = element?.enclosingElement;
+      if (element == null || name == null || enclosing is! InterfaceElement) {
+        continue;
       }
-      final String uri = owner.library?.uri.toString() ?? '';
-      if (uri.startsWith('dart:') || uri.startsWith('package:flutter/')) {
-        return false;
+      for (final InterfaceType type in enclosing.allSupertypes) {
+        final ExecutableElement? member = _lookupMember(type, element, name);
+        final Element? owner = member?.enclosingElement;
+        if (owner == null) continue;
+        // Mixin hooks (including `mixin class`) are contracts, not State
+        // base-class API, so they exempt the override.
+        if (owner is MixinElement ||
+            (owner is ClassElement && owner.isMixinClass)) {
+          return false;
+        }
+        final String uri = owner.library?.uri.toString() ?? '';
+        if (uri.startsWith('dart:') || uri.startsWith('package:flutter/')) {
+          return false;
+        }
+        userClassDeclares = true;
       }
-      userClassDeclares = true;
     }
     return userClassDeclares;
   }

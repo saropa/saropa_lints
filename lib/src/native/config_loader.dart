@@ -33,6 +33,7 @@ import '../accepted/accepted_findings_runtime.dart';
 import '../config/analysis_options_rule_packs.dart';
 import '../config/pubspec_lock_resolver.dart';
 import '../config/rule_packs.dart';
+import '../config/top_level_scalar.dart';
 import '../config/memory_mode.dart' show MemoryMode, MemoryModeConfig;
 import '../project_context.dart' show MemoryPressureHandler;
 // Two-lane split (in-process light lane vs scan-daemon lane).
@@ -662,7 +663,7 @@ void _loadShedRulesConfig(String? content) {
 /// warning, because a cap the analyzer cannot fit under would pause every
 /// rule immediately.
 void _loadMaxRssConfig(String? content) {
-  final raw = _parseTopLevelScalar(content, 'max_rss_mb');
+  final raw = parseTopLevelScalar(content, 'max_rss_mb');
   if (raw == null) {
     MemoryPressureHandler.setConfiguredHardRssMb(null);
     return;
@@ -732,7 +733,7 @@ String? _resolveEnvThenYaml({
   // Yaml fallback — use deprecation-aware reader when mainOptions provided.
   final raw = mainOptions != null
       ? _readWithDeprecationFallback(customContent, mainOptions, yamlKey)
-      : _parseTopLevelScalar(customContent, yamlKey);
+      : parseTopLevelScalar(customContent, yamlKey);
   if (raw == null) return null;
   final normalized = raw.trim().toLowerCase();
   if (validValues != null && !validValues.contains(normalized)) {
@@ -746,29 +747,6 @@ String? _resolveEnvThenYaml({
   return normalized;
 }
 
-/// Extracts the value of a top-level YAML key from [content].
-///
-/// Matches `key: value` at column 0, excluding inline comments (`# ...`).
-/// Strips surrounding YAML quotes (`"` or `'`) and lower-cases the result to
-/// mirror the TS `parseLaneFromCustomConfig` in `laneConfig.ts`. Returns null
-/// if the key is absent, commented out, or has no value.
-///
-/// Shared by `_loadLogLevel`, `_loadRuleLane`, and `_loadMemoryMode` so all
-/// top-level custom-config keys parse consistently (avoids the drift that
-/// happens when each copy re-implements its own regex).
-String? _parseTopLevelScalar(String? content, String key) {
-  if (content == null) return null;
-  final match = RegExp(
-    '^$key:\\s*([^\\s#]+)',
-    multiLine: true,
-  ).firstMatch(content);
-  final raw = match?.group(1);
-  if (raw == null) return null;
-  // Strip surrounding YAML quotes (single or double) — `lane: "light"` and
-  // `lane: light` must both parse as `light`.
-  return raw.replaceAll(RegExp(r"""^['"]|['"]$"""), '').toLowerCase();
-}
-
 /// Reads a top-level key from the custom file, falling back to the old
 /// `plugins > saropa_lints:` block in the main file with a deprecation
 /// warning. Shared by `_loadLogLevel`, `_loadRuleLane`, and `_loadMemoryMode`
@@ -778,7 +756,7 @@ String? _readWithDeprecationFallback(
   String? mainOptions,
   String key,
 ) {
-  final value = _parseTopLevelScalar(customContent, key);
+  final value = parseTopLevelScalar(customContent, key);
   if (value != null) return value;
   if (mainOptions == null) return null;
 

@@ -11,9 +11,11 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:meta/meta.dart';
 
+import '../../flutter_widget_utils.dart';
 import '../../saropa_lint_rule.dart';
 import '../../widget_ancestor_utils.dart';
 import '../../fixes/widget_layout/add_automatic_keep_alive_client_mixin_fix.dart';
@@ -1941,7 +1943,7 @@ class RequirePhysicsForNestedScrollRule extends SaropaLintRule {
 
 /// Warns when Expanded or Flexible is used outside Row, Column, or Flex.
 ///
-/// Since: v2.3.10 | Updated: v4.13.0 | Rule version: v7
+/// Since: v2.3.10 | Updated: v17.11.0 | Rule version: v8
 ///
 /// Alias: expanded_outside_flex, flexible_parent
 ///
@@ -2020,6 +2022,11 @@ class RequirePhysicsForNestedScrollRule extends SaropaLintRule {
 /// - **Variable assignment**: `final x = Expanded(...);`
 /// - **Helper method returns**: Expanded in return statements of non-build methods
 /// - **Collection builders**: Expanded inside `List.generate()` or `.map()` callbacks
+/// - **Custom `children` wrappers**: Expanded listed in the `children`
+///   (through list literals, spreads, collection `if`/`for`, conditionals and
+///   parentheses only) of a custom widget that may forward the list to a flex:
+///   its nearest SDK superclass is `Widget`, `StatelessWidget`,
+///   `StatefulWidget`, `Row`, `Column` or `Flex`, or it has none
 ///
 /// ## When to Ignore
 ///
@@ -2066,7 +2073,7 @@ class AvoidExpandedOutsideFlexRule extends SaropaLintRule {
         'unrecoverable "Incorrect use of ParentDataWidget" FlutterError at '
         'runtime. This also happens indirectly when a widget\'s build() '
         'returns Expanded and the widget is later wrapped by a non-Flex '
-        'container, breaking the Flex→Expanded parent chain. {v7}',
+        'container, breaking the Flex→Expanded parent chain. {v8}',
     correctionMessage:
         'Move Expanded/Flexible/Spacer so it is a direct child of Row, '
         'Column, or Flex. If a reusable widget needs to expand, remove '
@@ -2081,6 +2088,16 @@ class AvoidExpandedOutsideFlexRule extends SaropaLintRule {
     'Expanded',
     'Flexible',
     'Spacer',
+  };
+
+  /// SDK superclasses that leave a widget's layout open (it is decided by what
+  /// `build` returns) or are themselves a flex. Any other SDK superclass fixes
+  /// a non-flex layout that a subclass inherits.
+  static const Set<String> _forwardingSdkBases = <String>{
+    'Widget',
+    'StatelessWidget',
+    'StatefulWidget',
+    ..._flexTypes,
   };
 
   @override
@@ -2154,6 +2171,9 @@ class AvoidExpandedOutsideFlexRule extends SaropaLintRule {
         }
 
         if (current is InstanceCreationExpression) {
+          // Captured before the flag flips: only the first widget above the
+          // flex child decides what its actual layout parent is.
+          final bool isNearestWidget = !passedThroughWidget;
           passedThroughWidget = true;
           final String parentType = current.constructorName.type.name.lexeme;
           if (_flexTypes.contains(parentType)) {
@@ -2162,6 +2182,14 @@ class AvoidExpandedOutsideFlexRule extends SaropaLintRule {
           }
           // If we find a non-flex container, it might be wrong
           if (_isNonFlexContainer(parentType)) {
+            break;
+          }
+          // A custom wrapper may hand its `children` to a real Row/Column, so
+          // a violation cannot be proven. Not applied to deeper ancestors:
+          // in `Wrapper(children: [Padding(child: Expanded())])` the Padding
+          // is the real parent and the report must stand.
+          if (isNearestWidget && _mayForwardChildrenToFlex(current, node)) {
+            foundFlexParent = true;
             break;
           }
         }
@@ -2192,6 +2220,60 @@ class AvoidExpandedOutsideFlexRule extends SaropaLintRule {
         reporter.atNode(node.constructorName, code);
       }
     });
+  }
+
+  /// Whether [flexChild] is listed in the `children` argument of [parent] and
+  /// [parent] is a widget whose layout this rule cannot know.
+  ///
+  /// SDK widgets and their subclasses have a fixed layout (so `Wrap`,
+  /// `IndexedStack` and `class TagWrap extends Wrap` are still reported); see
+  /// [_forwardingSdkBases] for the exceptions. An unresolved parent counts as
+  /// unknown so that missing type information never produces an ERROR.
+  bool _mayForwardChildrenToFlex(
+    InstanceCreationExpression parent,
+    AstNode flexChild,
+  ) {
+    // Single-child slots (`child:`, `title:`) keep being reported; only a
+    // forwarded list matches how Row/Column wrappers are written.
+    if (!_isListedInChildren(parent, flexChild)) return false;
+
+    InterfaceElement? type = unwrapToInterface(
+      parent.constructorName.type.element,
+    );
+    // The first SDK class up the superclass chain decides. Mixins and
+    // interfaces are skipped: they do not supply the layout. The visited set
+    // guards against cyclic hierarchies in code that does not compile.
+    final Set<InterfaceElement> visited = <InterfaceElement>{};
+    while (type != null && visited.add(type)) {
+      if (isFlutterSdkInterface(type)) {
+        return _forwardingSdkBases.contains(type.name);
+      }
+      type = type.supertype?.element;
+    }
+    // No SDK class found (unresolved): no evidence of a non-flex layout.
+    return true;
+  }
+
+  /// Whether [flexChild] is an element of [parent]'s `children` argument,
+  /// separated from it only by syntax that places the widget itself into the
+  /// list. A call in between (`padded(Expanded())`, `Expanded().padded()`)
+  /// can wrap the widget in a non-flex parent, so it fails the test.
+  static bool _isListedInChildren(
+    InstanceCreationExpression parent,
+    AstNode flexChild,
+  ) {
+    AstNode? current = flexChild.parent;
+    while (current is ListLiteral ||
+        current is SpreadElement ||
+        current is IfElement ||
+        current is ForElement ||
+        current is ConditionalExpression ||
+        current is ParenthesizedExpression) {
+      current = current?.parent;
+    }
+    return current is NamedArgument &&
+        current.name.lexeme == 'children' &&
+        identical(current.parent, parent.argumentList);
   }
 
   bool _isNonFlexContainer(String name) {

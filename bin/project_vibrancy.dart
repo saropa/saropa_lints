@@ -23,6 +23,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:saropa_lints/saropa_lints.dart' show saropaLintsVersion;
 import 'package:saropa_lints/src/cli/project_vibrancy.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('--help') || args.contains('-h')) {
@@ -188,6 +189,8 @@ Future<void> main(List<String> args) async {
       'stub_tested: $stubTestedCount, suspicious_coverage: $suspiciousCoverageCount, '
       'test_drift: $testDriftCount',
     );
+    // A failed gate (exit 1) is still a completed scan.
+    maybeShowRatePrompt(args: args, projectDir: projectPath);
     exit(exitCode);
   }
 
@@ -214,6 +217,7 @@ Future<void> main(List<String> args) async {
     _emitEvent(<String, Object?>{'event': 'done'});
   }
   print(const JsonEncoder.withIndent('  ').convert(payload));
+  maybeShowRatePrompt(args: args, projectDir: projectPath);
   exit(exitCode);
 }
 
@@ -278,6 +282,7 @@ void _printUsage() {
   print('');
   print('Options:');
   print('  --path <dir>      Project root (default: current directory)');
+  print('  --no-rate-prompt  Do not print the rating request after a run');
   print('  --format <fmt>    Output format: json | text (default: json)');
   print('  --lcov <path>     LCOV path (default: coverage/lcov.info)');
   print('  --file <path>     Analyze one Dart file only');

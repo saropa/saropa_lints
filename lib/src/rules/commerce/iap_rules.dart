@@ -11,6 +11,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import '../../fixes/packages/package_specific/add_subscription_check_todo_fix.dart';
 import '../../mode_constants_utils.dart';
 import '../../saropa_lint_rule.dart';
+import '../../subscription_status_utils.dart';
 
 // =============================================================================
 // avoid_purchase_in_sandbox_production
@@ -150,7 +151,7 @@ class AvoidPurchaseInSandboxProductionRule extends SaropaLintRule {
 
 /// Warns when subscription features are accessed without status verification.
 ///
-/// Since: v4.2.0 | Updated: v4.13.0 | Rule version: v3
+/// Since: v4.2.0 | Updated: v17.11.0 | Rule version: v4
 ///
 /// Alias: check_subscription, verify_subscription_status
 ///
@@ -160,6 +161,10 @@ class AvoidPurchaseInSandboxProductionRule extends SaropaLintRule {
 /// Detection uses word boundary matching to avoid false positives. For example,
 /// `isProportional` will NOT trigger this rule even though it contains `isPro`
 /// as a substring.
+///
+/// A read of state from an entitlement or subscription holder
+/// (`EntitlementService.status`, `subscriptionManager.isActive`) that takes
+/// part in a condition also counts as a status check.
 ///
 /// **BAD:**
 /// ```dart
@@ -204,7 +209,7 @@ class RequireSubscriptionStatusCheckRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'require_subscription_status_check',
     '[require_subscription_status_check] Premium/subscription content '
-        'displayed without status verification. Subscription may have expired. {v3}',
+        'displayed without status verification. Subscription may have expired. {v4}',
     correctionMessage:
         'Check subscription status before showing premium content. Use RevenueCat '
         'or InAppPurchase.instance.purchaseStream to verify entitlements.',
@@ -275,6 +280,10 @@ class RequireSubscriptionStatusCheckRule extends SaropaLintRule {
       if (_statusCheckPatterns.any((re) => re.hasMatch(bodySource))) {
         return;
       }
+
+      // App-defined services match none of the fixed API names above, so
+      // also accept an entitlement read that drives a condition.
+      if (readsSubscriptionStatus(body)) return;
 
       reporter.atNode(node);
     });

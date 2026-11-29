@@ -1730,7 +1730,7 @@
       "qualityTestsTitle": "Fournit une suite de tests",
       "qualityTools": "+outils",
       "qualityToolsTitle": "Fournit des outils pour les mainteneurs",
-      "qualityDocs": "+docs",
+      "qualityDocs": "+documentation",
       "qualityDocsTitle": "Fournit une documentation détaillée",
       "healthScore": "Score de santé",
       "resolutionVelocity": "Vitesse de résolution",
@@ -2260,7 +2260,8 @@
         "ci": "Recommandé : ACTIVÉ uniquement si vous souhaitez que les demandes de pulls soient soumises à un contrôle qualité."
       },
       "scanProgress": "Analyse : {done}/{total} fichiers",
-      "ci": "CI GitHub Actions"
+      "ci": "CI GitHub Actions",
+      "conflictWarning": "L'analyse en temps réel et le serveur LSP sont tous les deux activés. Les findings peuvent apparaître deux fois dans le panneau Problems, et le projet est analysé deux fois, utilisant ainsi plus de mémoire. Désactivez-en un."
     },
     "toggle": {
       "on": "ACTIVÉ",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file} : version proposée de modification",
       "staleReloaded": "Le projet a changé pendant que vous regardiez cette carte, donc rien n'a été appliqué. Vérifiez les conseils mis à jour et cliquez à nouveau sur Appliquer.",
       "loadFailed": "Impossible de vérifier la compatibilité des versions : {detail}",
+      "sourceGone": "Cette configuration n'est plus dans le fichier. Cliquez sur Re-check pour rafraîchir la carte.",
+      "sourceOpenFailed": "Impossible d'ouvrir le fichier : {detail}",
+      "source": {
+        "dartToolchain": "SDK installé, enregistré par le dernier pub get : {location}",
+        "flutterToolchain": "SDK installé, enregistré par l'outil Flutter : {location}",
+        "constraint": "Plage autorisée (contrainte, pas la version installée) : {location}",
+        "pluginNoVersion": "Entrée de plugin sans version : {location}",
+        "pluginNoEntry": "Plugins bloqués sans une entrée saropa_lints : {location}",
+        "pluginNoBlock": "Aucun plugin actif ne bloque : {location}"
+      },
       "routeLabel": "Installer route",
       "routes": {
         "dependency": "Dépendance dans pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints est gratuit et open source. Une note ou un avis rapide aide d’autres développeurs à le découvrir, et les retours et rapports de bogues sur GitHub l’améliorent sans cesse.",
+      "message": "Trouvez-vous utile le finding Saropa Lints ? Un petit avis ou une note aide les autres développeurs à le découvrir, et cela motive vraiment les personnes qui le construisent. Chacun compte ! Si cela pourrait être plus utile, veuillez ouvrir un rapport de problème. [Voir la page du magasin]({storeUrl}) · [Signaler un problème]({issuesUrl})",
       "marketplace": "Noter sur le Marketplace",
       "openVsx": "Noter sur Open VSX",
       "dismiss": "Pas maintenant",

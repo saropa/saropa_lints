@@ -2260,7 +2260,8 @@
         "ci": "Rekomendasi: NYALAKAN hanya jika Anda ingin pull request di- gate."
       },
       "scanProgress": "Scan: {done}/{total} file",
-      "ci": "CI GitHub Actions"
+      "ci": "CI GitHub Actions",
+      "conflictWarning": "Live Analysis dan LSP Server keduanya aktif. Temuan dapat muncul dua kali di panel Problems, dan proyek dianalisis dua kali, menggunakan memori tambahan. Matikan salah satu di antaranya."
     },
     "toggle": {
       "on": "NYALA",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: perubahan versi yang diajukan",
       "staleReloaded": "Proyek ini berubah saat Anda melihat kartu ini, sehingga tidak ada yang diterapkan. Tinjau saran yang diperbarui dan klik Terapkan lagi.",
       "loadFailed": "Tidak dapat memeriksa kompatibilitas versi: {detail}",
+      "sourceGone": "Pengaturan tersebut tidak lagi ada di file. Klik Re-check untuk memperbarui kartu.",
+      "sourceOpenFailed": "Tidak dapat membuka file: {detail}",
+      "source": {
+        "dartToolchain": "SDK yang terinstal, dicatat oleh pub get terakhir: {location}",
+        "flutterToolchain": "SDK yang terinstal, dicatat oleh alat Flutter: {location}",
+        "constraint": "Rentang yang diizinkan (kendala, bukan versi yang terinstal): {location}",
+        "pluginNoVersion": "Masuk plugin tanpa versi: {location}",
+        "pluginNoEntry": "Aturan Ketat:\n1. Kembalikan HANYA keluaran string yang diterjemahkan.\n2. JANGAN termasuk penjelasan, pengantar, notasi markdown, atau tanda kutip di sekitar.\n3. Teks mungkin mengandung token placeholder: token placeholder. Salin masing-masing token ke dalam terjemahan TEPAT SEBAGAIMANA TULISAN, dalam posisi gramatikal yang benar. JANGAN menerjemahkan, menghapus, atau mengubah format token.\n4. Output HARUS menggunakan sistem penulisan yang benar untuk bahasa tujuan; jangan beralih ke bahasa lain di tengah kalimat.\n\nTeks: Plugins block tanpa entry saropa_lints: {location}",
+        "pluginNoBlock": "Tidak ada plugin aktif yang memblokir: {location}"
+      },
       "routeLabel": "Instalasi route",
       "routes": {
         "dependency": "Dependency di pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints gratis dan open source. Peringkat atau ulasan singkat membantu developer lain menemukannya — dan masukan serta laporan bug di GitHub membuatnya terus lebih baik.",
+      "message": "Temukan Saropa Lints bermanfaat? Penilaian atau ulasan singkat membantu pengembang lain menemukannya, dan benar-benar memotivasi orang-orang yang membangunnya. Setiap satu berarti banyak! Jika bisa lebih bermanfaat, mohon laporkan masalahnya. [Lihat halaman toko]({storeUrl}) · [Laporkan masalah]({issuesUrl})",
       "marketplace": "Beri peringkat di Marketplace",
       "openVsx": "Beri peringkat di Open VSX",
       "dismiss": "Tidak sekarang",

@@ -641,7 +641,7 @@
       "typeIssue": "Isyu",
       "reviewReviewed": "Nasuri",
       "reviewApplicable": "Naaangkop",
-      "reviewNotApplicable": "N/A",
+      "reviewNotApplicable": "Hindi naaangkop",
       "notesPlaceholder": "Mga tala...",
       "colType": "Uri",
       "colTitle": "Pamagat",
@@ -1730,7 +1730,7 @@
       "qualityTestsTitle": "May kasamang test suite",
       "qualityTools": "+mga tool",
       "qualityToolsTitle": "May kasamang tooling para sa maintainer",
-      "qualityDocs": "+docs",
+      "qualityDocs": "+mga dokumento",
       "qualityDocsTitle": "May kasamang pinalawak na dokumentasyon",
       "healthScore": "Marka ng Kalusugan",
       "resolutionVelocity": "Resolution bilis ng resolusyon",
@@ -2260,7 +2260,8 @@
         "ci": "Rekomendado: NAKAAALOK lamang kung nais mong i-gate ang mga pull request."
       },
       "scanProgress": "I-scan: {done}/{total} mga file",
-      "ci": "GitHub Actions CI"
+      "ci": "GitHub Actions CI",
+      "conflictWarning": "Live Analysis at LSP Server ay pareho nang naka-on. Maaaring mag-appear ang mga finding dalawang beses sa panel ng Problems, at ang proyekto ay inanalisa dalawang beses, gamit ang extra memory. I-off ang isa sa kanila."
     },
     "toggle": {
       "on": "NAKA-ON",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: proporsiyon na bersyon ng pagbabago",
       "staleReloaded": "Ang proyekto ay nagbago habang naghahati ka sa kard, kaya walang anumang aplikasyon. Tumutulungan ka sa mga nai-update na payo at i-click muli ang Apply.",
       "loadFailed": "Hindi maaaring i-check ang kompatibilidad ng bersyon: {detail}",
+      "sourceGone": "Ang setting na iyon ay wala nang makikita sa file. I-click ang Re-check upang i-refresh ang card.",
+      "sourceOpenFailed": "Hindi maaaring i-open ang file: {detail}",
+      "source": {
+        "dartToolchain": "Nakasunod na SDK, narekord sa huling pub get: {location}",
+        "flutterToolchain": "Nakatagong SDK, narekord ng tool Flutter: {location}",
+        "constraint": "Pahintulot na limitahan (pangangalaga, hindi ang inilagay na bersyon): {location}",
+        "pluginNoVersion": "Pamamahala ng plugin nang walang bersyon: {location}",
+        "pluginNoEntry": "Plugins na nagsisimula nang walang entry ng saropa_lints: {location}",
+        "pluginNoBlock": "Walang aktibong plug-in na nagsisimula: {location}"
+      },
       "routeLabel": "I-install ang route",
       "routes": {
         "dependency": "Dependency sa pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Libre at open source ang Saropa Lints. Nakakatulong ang mabilis na rating o review para madiskubre ito ng ibang developer — at pinapabuti pa ito ng feedback at bug report sa GitHub.",
+      "message": "Nagbibigay ng tulong ang Finding Saropa Lints? Ang isang maayos na rating o review ay makakatulong sa iba pang mga developer na makahanap nito, at ito ay talagang nagpapalakas sa mga tao na nagbuhat nito. Bawat isa ay nagmumula! Kung maaari itong mas makatulong, mangyaring i-report ang isang issue. [Tingnan ang store page]({storeUrl}) · [I-report ang isang issue]({issuesUrl})",
       "marketplace": "I-rate sa Marketplace",
       "openVsx": "I-rate sa Open VSX",
       "dismiss": "Hindi ngayon",

@@ -32,6 +32,7 @@ import 'dart:convert' show JsonEncoder;
 import 'dart:io';
 
 import 'package:saropa_lints/saropa_lints.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 import 'package:saropa_lints/src/models/violation.dart';
 import 'package:saropa_lints/src/violation_parser.dart';
 
@@ -62,6 +63,10 @@ Future<void> main(List<String> args) async {
   }
   path ??= '.';
   final asJson = format == 'json';
+  // Called on every path below that delivered a report, never after a failed
+  // `dart analyze`.
+  final projectDir = path;
+  void ratePrompt() => maybeShowRatePrompt(args: args, projectDir: projectDir);
 
   // JSON mode never prints the human progress banner — its stdout must be
   // pure JSON for the extension's JSON.parse to succeed.
@@ -102,6 +107,7 @@ Future<void> main(List<String> args) async {
       // Empty array, not `{}` — the TS row parser always expects a JSON
       // array to map over regardless of violation count.
       print(const JsonEncoder.withIndent('  ').convert(<Object?>[]));
+      ratePrompt();
       return;
     }
     print('No issues found!');
@@ -111,6 +117,7 @@ Future<void> main(List<String> args) async {
     print('ERRORS:   0');
     print('WARNINGS: 0');
     print('INFO:     0');
+    ratePrompt();
 
     return;
   }
@@ -129,6 +136,7 @@ Future<void> main(List<String> args) async {
     final errorCount = violations
         .where((v) => v.impact == LintImpact.error)
         .length;
+    ratePrompt();
     if (errorCount > 0) exit(errorCount > 125 ? 125 : errorCount);
     return;
   }
@@ -198,8 +206,11 @@ Future<void> main(List<String> args) async {
   if (errorCount > 0) {
     print('');
     print('$errorCount error(s) found.');
+    // The exit code is the error count here, so this is still a good run.
+    ratePrompt();
     exit(errorCount > 125 ? 125 : errorCount);
   }
+  ratePrompt();
 }
 
 /// Converts violations into the `--format json` row shape: `file`, `line`,
@@ -233,6 +244,7 @@ void _printUsage() {
   print('');
   print('Options:');
   print('  --help, -h        Show this help message');
+  print('  --no-rate-prompt  Do not print the rating request after a run');
   print('  --format json     Machine-readable JSON array of');
   print('                    {file,line,column,rule,severity,message} rows');
   print('');

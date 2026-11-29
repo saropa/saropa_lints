@@ -32,6 +32,7 @@ import 'package:saropa_lints/src/saropa_lint_rule.dart'
 import 'package:saropa_lints/src/scan/audit_baseline.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_report.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart';
+import 'package:saropa_lints/src/cli/rate_prompt.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('--help') || args.contains('-h')) {
@@ -343,6 +344,10 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // The report was delivered (findings or not); every failure path above has
+  // already exited with 2.
+  maybeShowRatePrompt(args: args, projectDir: path, quiet: parsed.quiet);
+
   // Exit 0 for clean audit, 1 when diagnostics were found — or, with a loaded
   // baseline, 1 only when some of them are new.
   exit(
@@ -501,6 +506,10 @@ _AuditArgs? _parseArgs(List<String> args) {
         includeSuppressed = true;
       case '--quiet' || '-q':
         quiet = true;
+      case kNoRatePromptFlag:
+        // Read from the raw args by maybeShowRatePrompt; listed so the
+        // unknown-flag check below does not reject it.
+        break;
       default:
         if (arg.startsWith('-')) {
           stderr.writeln('Error: unknown flag: $arg');
@@ -655,6 +664,7 @@ void _printUsage() {
   print('');
   print('Options:');
   print('  --output <path>       Write JSON to a file instead of stdout');
+  print('  --no-rate-prompt      Do not print the rating request after a run');
   print('  --format <fmt>        native (default) or sarif (SARIF 2.1.0,');
   print('                        for GitHub code-scanning annotations)');
   print('  --since <ref>         Only audit files changed since this git ref');

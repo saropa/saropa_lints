@@ -53,7 +53,7 @@ enum RuleLane {
 }
 
 /// Config key name — used in warning messages. Parsed as a top-level key
-/// in `analysis_options_custom.yaml` by `_parseTopLevelScalar` in
+/// in `analysis_options_custom.yaml` by `parseTopLevelScalar` in
 /// `config_loader.dart`.
 const String kLaneConfigKey = 'lane';
 

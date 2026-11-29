@@ -152,6 +152,8 @@
     "src/scanOnSave/baselineScanRunner.ts",
     "src/views/devCliRoot.ts",
     "src/test/views/devCliRoot.test.ts",
+    "src/ratePrompt.ts",
+    "src/test/views/ratePrompt.test.ts",
     "src/test/scanOnSave/scanOnSaveRunner.test.ts",
     "src/test/scanOnSave/scanOnSaveController.test.ts",
     "src/test/scanOnSave/scanDaemonClient.test.ts",

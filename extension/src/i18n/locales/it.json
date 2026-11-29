@@ -2260,7 +2260,8 @@
         "ci": "Consigliato: ACCESO solo se desideri che le richieste di pull siano soggette a verifica."
       },
       "scanProgress": "Scansiona: {done}/{total} file",
-      "ci": "GitHub Azioni CI"
+      "ci": "GitHub Azioni CI",
+      "conflictWarning": "L'Analisi in tempo reale e il Server LSP sono entrambi attivi. I finding possono apparire due volte nel pannello Problemi e il progetto viene analizzato due volte, utilizzando memoria aggiuntiva. Disattiva uno di essi."
     },
     "toggle": {
       "on": "SU",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: proposta di modifica della versione",
       "staleReloaded": "Il progetto è cambiato mentre guardavi questa carta, quindi nulla è stato applicato. Rivolgiti al nuovo consiglio e clicca nuovamente su Applica.",
       "loadFailed": "Non è stato possibile verificare la compatibilità della versione: {detail}",
+      "sourceGone": "Quella impostazione non è più nel file. Fai clic su Re-check per aggiornare la scheda.",
+      "sourceOpenFailed": "Non è possibile aprire il file: {detail}",
+      "source": {
+        "dartToolchain": "SDK installato, registrato dall'ultimo pub get: {location}",
+        "flutterToolchain": "SDK installato, registrato dall'工具 Flutter: {location}",
+        "constraint": "Intervallo consentito (constraint, non la versione installata): {location}",
+        "pluginNoVersion": "Plugin entry without a version: {location}",
+        "pluginNoEntry": "Plugin bloccati senza un'entrata saropa_lints: {location}",
+        "pluginNoBlock": "Nessun plugin attivo blocca: {location}"
+      },
       "routeLabel": "Installa route",
       "routes": {
         "dependency": "Dipendenza in pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints è gratuito e open source. Una valutazione o recensione rapida aiuta altri sviluppatori a scoprirlo, e feedback e segnalazioni di bug su GitHub lo migliorano continuamente.",
+      "message": "Trovi utile il finding Saropa Lints? Una breve valutazione o recensione aiuta gli altri sviluppatori a trovarlo, e motiva davvero le persone che lo stanno costruendo. Ogni singola persona conta! Se potesse essere più utile, per favore segnala un problema. [Visualizza la pagina del negozio]({storeUrl}) · [Segnala un problema]({issuesUrl})",
       "marketplace": "Valuta su Marketplace",
       "openVsx": "Valuta su Open VSX",
       "dismiss": "Non adesso",

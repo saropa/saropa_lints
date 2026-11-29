@@ -2260,7 +2260,8 @@
         "ci": "Empfohlen: AN nur, wenn Sie pull requests gated haben möchten."
       },
       "scanProgress": "Scan: {done}/{total} Dateien",
-      "ci": "GitHub Aktionen CI"
+      "ci": "GitHub Aktionen CI",
+      "conflictWarning": "Live Analyse und LSP-Server sind beide aktiviert. Findings können im Problems-Panel doppelt angezeigt werden, und das Projekt wird zweimal analysiert, wodurch zusätzlicher Arbeitsspeicher benötigt wird. Schalten Sie eines der beiden aus."
     },
     "toggle": {
       "on": "AN",
@@ -3126,6 +3127,16 @@
       "diffTitle": "{file}: vorgeschlagene Versionserhöhung",
       "staleReloaded": "Das Projekt wurde geändert, während Sie diese Karte betrachteten, daher wurde nichts angewendet. Überprüfen Sie die aktualisierten Empfehlungen und klicken Sie erneut auf Anwenden.",
       "loadFailed": "Kann Version kompatibilität nicht überprüfen: {detail}",
+      "sourceGone": "Diese Einstellung ist nicht mehr in der Datei. Klicken Sie auf „Wieder prüfen“, um die Karte zu aktualisieren.",
+      "sourceOpenFailed": "Die Datei konnte nicht geöffnet werden: {detail}",
+      "source": {
+        "dartToolchain": "Installiertes SDK, aufgezeichnet von der letzten pub get: {location}",
+        "flutterToolchain": "Installiertes SDK, aufgezeichnet mit dem Flutter-Tool: {location}",
+        "constraint": "Erlaubter Bereich (Einschränkung, nicht die installierte Version): {location}",
+        "pluginNoVersion": "Plug-in-Eintritt ohne Version: {location}",
+        "pluginNoEntry": "Plugins blockieren ohne eine saropa_lints-Eintrag: {location}",
+        "pluginNoBlock": "Keine aktiven Plug-ins blockieren: {location}"
+      },
       "routeLabel": "Installationsroute",
       "routes": {
         "dependency": "Abhängigkeit in pubspec.yaml",
@@ -3163,7 +3174,7 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints ist kostenlos und Open Source. Eine kurze Bewertung hilft anderen Entwicklern, es zu entdecken – und Feedback sowie Fehlerberichte auf GitHub machen es immer besser.",
+      "message": "War dieser Finding Saropa Lints hilfreich? Ein schnelles Bewertung oder Feedback hilft anderen Entwicklern, es zu finden, und motiviert wirklich die Menschen, die es erstellen. Jeder zählt! Falls es noch hilfreicher sein könnte, bitte einen Issue erstellen. [Storeseite ansehen]({storeUrl}) · [Issue melden]({issuesUrl})",
       "marketplace": "Im Marketplace bewerten",
       "openVsx": "Auf Open VSX bewerten",
       "dismiss": "Nicht jetzt",
