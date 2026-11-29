@@ -26,6 +26,29 @@ from pathlib import Path
 from typing import NoReturn
 
 
+def _use_utf8_output() -> None:
+    """Make stdout and stderr able to print the status glyphs used here.
+
+    A Windows cp1252 console cannot encode them, so print_success and friends
+    raised UnicodeEncodeError for any caller that had not reconfigured the
+    streams itself (e.g. ``python -m unittest``).
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            # backslashreplace: an unencodable character (a lone surrogate from
+            # a file name) must not crash the script while reporting on it.
+            stream.reconfigure(  # type: ignore[union-attr]
+                encoding="utf-8", errors="backslashreplace"
+            )
+        except (AttributeError, OSError):
+            pass  # Stream replaced or absent: nothing to reconfigure.
+
+
+# Runs on import, so every user of the print helpers is covered without having
+# to remember a setup call.
+_use_utf8_output()
+
+
 # =============================================================================
 # VERSION PATTERN
 # =============================================================================
@@ -315,7 +338,8 @@ def enable_ansi_support() -> None:
     On Windows, this:
       1. Enables virtual terminal processing for the stdout handle
       2. Sets the TERM environment variable if not already set
-      3. Reconfigures stdout to use UTF-8 encoding
+
+    UTF-8 output is already set when this module is imported.
 
     On macOS/Linux this is a no-op (ANSI is natively supported).
     """
@@ -340,11 +364,6 @@ def enable_ansi_support() -> None:
 
     if "TERM" not in os.environ:
         os.environ["TERM"] = "xterm-256color"
-
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
-    except (AttributeError, OSError):
-        pass
 
 
 # cspell: disable
