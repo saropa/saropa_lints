@@ -89,8 +89,9 @@ The warning about cache stampedes now appears only where a shared cache is reall
 
 ### Internal
 
-- The publish script now refuses to release unless the CI `analyze` and `test` jobs passed on the current `origin/main` commit, so a release can no longer be tagged while CI is red, pending or unreadable. Unpushed commits must be pushed and pass CI first.
-- The publish script's CI gate now waits for a queued, running or not yet created CI run and shows progress, instead of asking you to wait and retry. A gate failure, or Ctrl+C during the wait, offers Retry, Ignore (publish without CI confirmation) or Abort.
+- The publish script now requires the CI `analyze` and `test` jobs to pass on the current `origin/main` commit, waiting with progress output while they are queued or running; unpushed commits are refused. A gate failure, or Ctrl+C during the wait, offers Retry, Ignore (publish without CI confirmation, repeated in the final summary) or Abort.
+- The release commit is no longer rebased on a rejected push, and push and tag refuse commits added after the CI gate (such as by a manual pull); the gate before the commit also refuses a local main that is behind or has unresolved conflicts.
+- With `--output-level silent`, the Retry / Ignore / Abort menu and CI gate errors stay visible, and an ignored gate is also reported when the publish fails later.
 
 ---
 
