@@ -826,9 +826,9 @@ def maybe_bump_for_tag_clash(
     """If tag v{version} exists on remote, bump version and PROMOTE the top
     CHANGELOG section to the new version (filename ⇔ CHANGELOG sync).
 
-    The publish artifact (`.vsix` filename, `pubspec.yaml` version, git tag,
-    Marketplace listing) and the top CHANGELOG section MUST carry the same
-    version — otherwise users see release notes that do not match the version
+    The published artifacts (`pubspec.yaml` version, git tag, and, through the
+    mapped extension version, the `.vsix` and Marketplace listing) MUST match
+    the top CHANGELOG section's version — otherwise users see release notes that do not match the version
     they install. When the colliding tag is detected we therefore RENAME the
     existing top section, never insert a placeholder "Release version" stub
     (the prior behavior shipped meaningless notes for v13.11.9 — see
@@ -861,8 +861,9 @@ def maybe_bump_for_tag_clash(
             f"Cannot publish [{next_version}]: top CHANGELOG section is "
             f"neither [{version_to_sync}] nor [Unreleased] nor "
             f"[{next_version}], so the script won't auto-rename it. "
-            f"The published version, .vsix filename, and top CHANGELOG "
-            f"section MUST be in sync."
+            # The .vsix name derives from this version, so it follows along.
+            f"The published version and top CHANGELOG section MUST be "
+            f"in sync."
         )
         print_colored(
             f"  Fix CHANGELOG.md now (add or rename the top section to "

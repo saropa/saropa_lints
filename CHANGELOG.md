@@ -74,6 +74,10 @@ Findings from the localization rules now reach Saropa Translate, the translation
 
 - Findings from the Localization rules (hardcoded UI text, locale-blind formatting, joined message strings) are marked as translation findings in the file the extension shares with the other Saropa tools, so Saropa Translate can show them as text not yet in a catalog; no action required.
 
+### Internal
+
+- The extension package file is now always named after the extension version rather than the package version, and publishing an existing package reads its version and pre-release channel from inside the file.
+
 ---
 
 ## [17.11.1]

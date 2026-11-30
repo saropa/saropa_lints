@@ -105,8 +105,9 @@ class TestExistingVsixContents(unittest.TestCase):
 
 
 def _vsix(directory: str, entry: str) -> Path:
-    """A same-version package holding the single archive entry *entry*."""
-    path = Path(directory) / "saropa-lints-1.2.3.vsix"
+    """The package for version 1.2.3, holding the single archive entry *entry*."""
+    # Named by the production function so the two cannot drift apart.
+    path = ep.extension_vsix_path(Path(directory), "1.2.3")
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(entry, "{}")
     return path
@@ -121,7 +122,7 @@ class TestEveryUploadChecksContents(unittest.TestCase):
                 mock.patch.object(ep, "publish_extension_to_ovsx") as ovsx, \
                 mock.patch.object(ep, "print_error"):
             vsix = _vsix(td, "extension/out-test/a.js")
-            self.assertFalse(ep.publish_extension(Path(td), vsix, "1.2.3"))
+            self.assertFalse(ep.publish_extension(Path(td), vsix, prerelease=False))
             self.assertTrue(vsix.is_file())
         market.assert_not_called()
         ovsx.assert_not_called()

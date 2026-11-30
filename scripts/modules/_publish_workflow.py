@@ -88,6 +88,7 @@ from scripts.modules._extension_publish import (
     get_extension_identity,
     install_extension,
     package_extension,
+    read_vsix_identity,
     check_manifest_nls_keys,
     report_locale_catalog_findings,
     publish_extension,
@@ -596,10 +597,10 @@ def run_ci_fallback_mode(
 
 def _verify_marketplace_and_ovsx(
     project_dir: Path,
-    version: str,
+    extension_version: str,
     vsix_path: Path | None,
 ) -> None:
-    """Poll Marketplace and Open VSX until *version* propagates.
+    """Poll Marketplace and Open VSX until *extension_version* propagates.
 
     Shared between full-publish, extension-only, and publish-existing-vsix
     modes so every flow that touches the stores ends with a confirmation
@@ -608,10 +609,9 @@ def _verify_marketplace_and_ovsx(
     or missing scope), leaving the user thinking the publish worked when
     it never propagated.
 
-    *version* is the pub.dev-style version (may carry a prerelease suffix).
-    The stores themselves only ever report extension_version_for(version)
-    (package_extension() writes that value, not the raw pub.dev version,
-    into package.json), so the poll compares against that same derived form.
+    *extension_version* is what the stores report (the version inside the
+    .vsix), already converted. It is not converted here: the mapping is not
+    idempotent, and the existing-.vsix mode only has this form.
     """
     publisher, ext_name = get_extension_identity(project_dir)
     if not (publisher and ext_name):
@@ -625,7 +625,7 @@ def _verify_marketplace_and_ovsx(
     result = verify_extension_store_publication(
         publisher=publisher,
         extension_name=ext_name,
-        expected_version=extension_version_for(version),
+        expected_version=extension_version,
         vsix_path=vsix_path,
         interval_seconds=30,
         timeout_seconds=600,
@@ -645,17 +645,6 @@ def _verify_marketplace_and_ovsx(
             pass
 
 
-def _version_from_vsix_filename(vsix_path: Path) -> str | None:
-    """Extract version from a .vsix filename like 'saropa-lints-12.4.2.vsix'.
-
-    Used by the publish_existing_vsix mode where we can't trust
-    extension/package.json (it may have been auto-bumped after the last
-    publish). The filename is the source of truth for what was packaged.
-    """
-    match = re.search(r"-(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)\.vsix$", vsix_path.name)
-    return match.group(1) if match else None
-
-
 def run_extension_only_mode(
     mode: str,
     project_dir: Path,
@@ -669,16 +658,18 @@ def run_extension_only_mode(
             f"Extension directory not found: {project_dir / 'extension'}",
             ExitCode.PREREQUISITES_FAILED,
         )
-    ext_version = get_version_from_pubspec(pubspec_path)
+    # The Dart package version; packaging derives the extension version from it.
+    package_version = get_version_from_pubspec(pubspec_path)
     print_header("EXTENSION: PACKAGE .VSIX")
-    vsix = package_extension(project_dir, ext_version)
+    vsix = package_extension(project_dir, package_version)
     if not vsix:
         exit_with_error(
             "Extension package failed",
             ExitCode.VALIDATION_FAILED,
         )
     if _prompt_extension_install_and_publish(vsix):
-        if not publish_extension(project_dir, vsix, ext_version):
+        prerelease = is_prerelease_version(package_version)
+        if not publish_extension(project_dir, vsix, prerelease=prerelease):
             exit_with_error(
                 "Extension publish failed",
                 ExitCode.PUBLISH_FAILED,
@@ -686,7 +677,9 @@ def run_extension_only_mode(
         # Final step: confirm the marketplace actually serves the new
         # version. publish_extension() returning True only means vsce
         # exited 0 — it does NOT mean the Marketplace propagated.
-        _verify_marketplace_and_ovsx(project_dir, ext_version, vsix)
+        _verify_marketplace_and_ovsx(
+            project_dir, extension_version_for(package_version), vsix,
+        )
     return ExitCode.SUCCESS.value
 
 
@@ -731,13 +724,11 @@ def run_publish_existing_vsix_mode(
             print_colored(f"      {idx}) {candidate.name}{marker}", Color.CYAN)
     vsix = vsix_files[0]
     print_success(f"Selected: {vsix.name}")
-    # Derive version from the vsix filename rather than package.json:
-    # in this mode the user is intentionally publishing an older .vsix
-    # (e.g. one matching the live pub.dev release) while package.json
-    # may already point at the next pre-bumped version. Filename is
-    # the source of truth for what was actually published — including
-    # whether it's a prerelease, which gates the --pre-release flag.
-    vsix_version = _version_from_vsix_filename(vsix)
+    # Read version and channel from inside the archive, not from the checkout's
+    # package.json (it may already point at a later version) and not from the
+    # filename (it has no pre-release marker). The version read here is already
+    # the extension version, so it is never converted again.
+    identity = read_vsix_identity(vsix)
     # The content allowlist otherwise runs only at packaging time, so an old or
     # hand-built archive could ship test output. Checked before any prompt.
     problem = existing_vsix_problem(vsix)
@@ -757,16 +748,18 @@ def run_publish_existing_vsix_mode(
     # Warnings only, printed right above the publish prompt.
     report_locale_catalog_findings(project_dir)
     if _prompt_extension_install_and_publish(vsix):
-        if not publish_extension(project_dir, vsix, vsix_version or ""):
+        if not publish_extension(
+            project_dir, vsix, prerelease=identity.prerelease
+        ):
             exit_with_error(
                 "Extension publish failed",
                 ExitCode.PUBLISH_FAILED,
             )
-        if vsix_version:
-            _verify_marketplace_and_ovsx(project_dir, vsix_version, vsix)
+        if identity.version:
+            _verify_marketplace_and_ovsx(project_dir, identity.version, vsix)
         else:
             print_warning(
-                f"Could not parse version from {vsix.name}; "
+                f"Could not read the version inside {vsix.name}; "
                 "skipping store publication verification."
             )
     return ExitCode.SUCCESS.value
@@ -1291,7 +1284,10 @@ def run_version_bump(
 def run_extension_after_publish(
     project_dir: Path, version: str, timer: StepTimer,
 ) -> tuple[Path | None, bool]:
-    """Package extension/saropa-lints-{version}.vsix, optionally install and publish.
+    """Package the project-root .vsix, optionally install and publish.
+
+    *version* is the Dart package version; the filename carries the extension
+    version derived from it (see ``extension_vsix_path``).
 
     When ``extension/`` exists, full publish **must** leave that exact filename
     on disk before the workflow can succeed; otherwise this exits with an error.
@@ -1317,7 +1313,8 @@ def run_extension_after_publish(
             packaged = built is not None and expected_ext.is_file()
             if not packaged:
                 print_error(
-                    f"Full publish requires extension/{expected_ext.name}. "
+                    # The package is written to the project root.
+                    f"Full publish requires {expected_ext.name}. "
                     "Fix compile or packaging errors."
                 )
                 return False
@@ -1360,7 +1357,8 @@ def run_extension_after_publish(
             ),
         ):
             return expected, False
-        if publish_extension(project_dir, expected, version):
+        prerelease = is_prerelease_version(version)
+        if publish_extension(project_dir, expected, prerelease=prerelease):
             return expected, True
         print_warning(
             "Extension publish to Marketplace/Open VSX failed. "
@@ -1533,8 +1531,11 @@ def run_full_publish(
             with timer.step("Store verification"):
                 # Pass vsix_path so that, on Marketplace timeout, the
                 # verification step can show the exact file to upload.
+                # Stores report the extension version, not the package one.
                 _verify_marketplace_and_ovsx(
-                    ctx.project_dir, version, published_vsix,
+                    ctx.project_dir,
+                    extension_version_for(version),
+                    published_vsix,
                 )
 
         try:

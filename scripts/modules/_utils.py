@@ -76,10 +76,10 @@ def strip_prerelease_suffix(version: str) -> str:
     field to be a plain three-part semver — vsce hard-rejects a hyphenated
     version like "1.2.3-beta.1" outright, even with --pre-release (that
     flag marks the channel; the version field itself must stay plain).
-    pub.dev has no such restriction, so the .vsix filename and the
-    publish-flag decision keep using the full pub.dev version, while only
-    the value written into package.json is stripped down to its numeric
-    core before reaching vsce.
+    pub.dev has no such restriction, so the publish-flag decision keeps
+    using the full pub.dev version, while the extension version (written to
+    package.json and used in the .vsix filename) starts from this numeric
+    core.
     """
     return version.split("-", 1)[0]
 

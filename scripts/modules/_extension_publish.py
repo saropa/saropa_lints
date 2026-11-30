@@ -100,9 +100,57 @@ def extension_exists(project_dir: Path) -> bool:
     return ext.is_dir() and (ext / "package.json").is_file()
 
 
-def extension_vsix_path(project_dir: Path, version: str) -> Path:
-    """Path to the packaged VSIX for this version (saropa-lints-x.y.z.vsix)."""
-    return project_dir / f"saropa-lints-{version}.vsix"
+def extension_vsix_path(project_dir: Path, package_version: str) -> Path:
+    """Path to the VSIX packaged for Dart package version *package_version*.
+
+    The filename carries the EXTENSION version, the one inside the .vsix, never
+    the package version: package 17.11.1 -> saropa-lints-17.11.19.vsix. This is
+    the only place the name is built; pass the package version (the mapping is
+    not idempotent). Nothing reads a version back out of the name -- use
+    ``read_vsix_identity``.
+    """
+    ext_version = extension_version_for(package_version)
+    return project_dir / f"saropa-lints-{ext_version}.vsix"
+
+
+class VsixIdentity(NamedTuple):
+    """What a packaged .vsix says about itself."""
+
+    # Extension version (never the Dart package version); None if unreadable.
+    version: str | None
+    # True when the archive was packaged for the stores' pre-release channel.
+    prerelease: bool
+
+
+# vsce records --pre-release as this property in extension.vsixmanifest.
+_VSIX_PRERELEASE_RE = re.compile(
+    r'Id="Microsoft\.VisualStudio\.Code\.PreRelease"\s+Value="true"'
+)
+
+
+def read_vsix_identity(vsix_path: Path) -> VsixIdentity:
+    """Read the extension version and pre-release channel from inside a .vsix.
+
+    The archive, not its filename, is read: an extension version cannot be
+    reliably inverted to a package version, carries no pre-release suffix, and
+    older builds on disk are still named after the package version.
+    """
+    version: str | None = None
+    prerelease = False
+    try:
+        with zipfile.ZipFile(vsix_path) as archive:
+            names = set(archive.namelist())
+            if "extension.vsixmanifest" in names:
+                manifest = archive.read("extension.vsixmanifest").decode("utf-8")
+                prerelease = bool(_VSIX_PRERELEASE_RE.search(manifest))
+            if "extension/package.json" in names:
+                data = json.loads(archive.read("extension/package.json"))
+                found = data.get("version")
+                version = found if isinstance(found, str) else None
+    except (OSError, ValueError, zipfile.BadZipFile):
+        # Unreadable metadata: the caller warns and skips store verification.
+        pass
+    return VsixIdentity(version, prerelease)
 
 
 def copy_changelog_to_extension(project_dir: Path) -> bool:
@@ -647,7 +695,7 @@ def _has_stored_vsce_credential(publisher: str) -> bool:
 
 
 def publish_extension_to_marketplace(
-    project_dir: Path, vsix_path: Path, version: str
+    project_dir: Path, vsix_path: Path, *, prerelease: bool
 ) -> bool:
     """Publish .vsix to VS Code Marketplace via vsce. Returns True on success or skip."""
     # vsce authenticates from the VSCE_PAT env var OR a stored `vsce login`
@@ -676,7 +724,8 @@ def publish_extension_to_marketplace(
         "--packagePath",
         str(vsix_path),
     ]
-    if is_prerelease_version(version):
+    # A pre-release package must be uploaded to the pre-release channel.
+    if prerelease:
         publish_cmd.append("--pre-release")
     r = run_command(
         publish_cmd,
@@ -745,7 +794,9 @@ def _prompt_for_ovsx_pat() -> str:
     return token
 
 
-def publish_extension_to_ovsx(project_dir: Path, vsix_path: Path, version: str) -> bool:
+def publish_extension_to_ovsx(
+    project_dir: Path, vsix_path: Path, *, prerelease: bool
+) -> bool:
     """Publish .vsix to Open VSX. Prompts for PAT if not set. Returns True on success or skip."""
     ovsx_pat = os.environ.get("OVSX_PAT", "").strip()
     if not ovsx_pat:
@@ -756,7 +807,8 @@ def publish_extension_to_ovsx(project_dir: Path, vsix_path: Path, version: str) 
             return True
     ext_dir = _extension_dir(project_dir)
     ovsx_cmd = ["npx", "--yes", "ovsx", "publish", str(vsix_path), "-p", ovsx_pat]
-    if is_prerelease_version(version):
+    # Same channel routing as the Marketplace upload.
+    if prerelease:
         ovsx_cmd.append("--pre-release")
     r = run_command(
         ovsx_cmd,
@@ -782,9 +834,9 @@ def prepare_extension_package(project_dir: Path, version: str) -> bool:
     check or the coverage audit; the locale catalog report never causes False.
 
     *version* is the pub.dev-style version and may carry a prerelease
-    suffix (e.g. "1.2.3-beta.1"). The .vsix filename keeps that full
-    version for identification, but package.json's "version" field gets
-    set_extension_version() internally — vsce hard-rejects a hyphenated
+    suffix (e.g. "1.2.3-beta.1"). The .vsix filename and package.json's
+    "version" field both use the converted extension version;
+    set_extension_version() converts internally — vsce hard-rejects a hyphenated
     version string there even when --pre-release is passed, and successive
     beta iterations need distinct PATCH values or they collide at the
     Marketplace (see extension_version_for's docstring).
@@ -850,7 +902,9 @@ def package_extension(project_dir: Path, version: str) -> Path | None:
     return vsix
 
 
-def publish_extension(project_dir: Path, vsix_path: Path, version: str) -> bool:
+def publish_extension(
+    project_dir: Path, vsix_path: Path, *, prerelease: bool
+) -> bool:
     """Publish to the VS Code Marketplace, then to Open VSX.
 
     Open VSX is always attempted after the Marketplace step. A failed
@@ -858,8 +912,9 @@ def publish_extension(project_dir: Path, vsix_path: Path, version: str) -> bool:
     `npx ovsx publish`, so the registry at open-vsx.org can still receive
     the .vsix when OVSX_PAT is valid.
 
-    A *version* containing a prerelease suffix (e.g. "1.2.3-beta.1") is
-    routed to each store's prerelease channel via --pre-release.
+    *prerelease* routes the upload to each store's pre-release channel via
+    --pre-release. It is a flag, not a version string, because an extension
+    version carries no suffix to detect it from.
 
     Returns True when Marketplace succeeded and Open VSX either published
     or was skipped (user declined a PAT). Returns False if either required
@@ -872,14 +927,18 @@ def publish_extension(project_dir: Path, vsix_path: Path, version: str) -> bool:
     if problem:
         print_error(f"{problem}\nNothing was uploaded. The file was left in place.")
         return False
-    marketplace_ok = publish_extension_to_marketplace(project_dir, vsix_path, version)
+    marketplace_ok = publish_extension_to_marketplace(
+        project_dir, vsix_path, prerelease=prerelease
+    )
     if marketplace_ok:
         print_info(f"  Manage: {MARKETPLACE_MANAGE_URL}")
     else:
         print_warning(
             "VS Code Marketplace publish failed — still attempting Open VSX."
         )
-    ovsx_ok = publish_extension_to_ovsx(project_dir, vsix_path, version)
+    ovsx_ok = publish_extension_to_ovsx(
+        project_dir, vsix_path, prerelease=prerelease
+    )
     _print_manual_upload_help(vsix_path)
     return marketplace_ok and ovsx_ok
 
