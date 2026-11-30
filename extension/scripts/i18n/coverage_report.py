@@ -19,6 +19,8 @@ import re
 import sys
 from pathlib import Path
 
+from english_manifest import english_manifest_locales
+
 HERE = Path(__file__).resolve().parent
 EXT = HERE.parent.parent
 REPO = EXT.parent
@@ -64,9 +66,16 @@ def load(path: Path = COVERAGE_PATH) -> dict:
     return data
 
 
+def translation_targets(locales: dict[str, dict]) -> dict[str, dict]:
+    """Entries that count as translations: not the English source, and not a
+    locale whose manifest is intentionally English (it is never missing)."""
+    excluded = {"en", *english_manifest_locales()}
+    return {k: v for k, v in locales.items() if k not in excluded}
+
+
 def overall_pct(locales: dict[str, dict]) -> int:
-    """Mean coveragePct over translation targets (English is the source, excluded)."""
-    vals = [v["coveragePct"] for k, v in locales.items() if k != "en"]
+    """Mean coveragePct over translation targets (see translation_targets)."""
+    vals = [v["coveragePct"] for v in translation_targets(locales).values()]
     # Floored: rounding the mean showed 100% overall while a locale was incomplete.
     return sum(vals) // len(vals) if vals else 100
 
@@ -75,7 +84,7 @@ def render_markdown(data: dict) -> str:
     """README block: overall line + one row per locale, lowest coverage first."""
     locales = data["locales"]
     rows = sorted(
-        ((k, v) for k, v in locales.items() if k != "en"),
+        translation_targets(locales).items(),
         key=lambda kv: (kv[1]["coveragePct"], kv[0]),
     )
     date = str(data.get("generated", ""))[:10]

@@ -1,0 +1,10 @@
+{
+  "_comment": [
+    "Manifest locales that are intentionally English: package.nls.<code>.json is a copy of package.nls.json.",
+    "VS Code trims an unmatched locale at '-', so without a zh-tw file a Traditional Chinese display",
+    "language is served package.nls.zh.json (Simplified). Never machine translated, never counted as missing.",
+    "Read by english_manifest.py and by scripts/verify-manifest-nls-keys.mjs.",
+    "Update the copies: python extension/scripts/i18n/generate_locales.py --sync-english"
+  ],
+  "locales": ["zh-tw"]
+}

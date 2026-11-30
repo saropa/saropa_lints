@@ -223,6 +223,15 @@ describe('locale parity', () => {
     assert.ok(localeCodes.length >= 24, `found ${localeCodes.length} locales`);
   });
 
+  // Intentionally-English manifests (zh-tw) must stay outside the translation
+  // gates below, which would report every value as untranslated. Their equality
+  // with English is asserted in manifestNlsVerify.test.ts.
+  it('keeps intentionally-English manifests out of the translated locales', () => {
+    const list = path.join(ROOT, 'scripts', 'i18n', 'english_manifest_locales.json');
+    const english: string[] = JSON.parse(fs.readFileSync(list, 'utf8')).locales;
+    assert.deepStrictEqual(english.filter((l) => localeCodes.includes(l)), []);
+  });
+
   // The shipped catalogs are clean, so without this a broken pattern would pass unnoticed.
   it('flags Sindhi letters in ur only, and passes Urdu', () => {
     const sindhi = 'هٽايو';

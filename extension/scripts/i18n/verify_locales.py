@@ -38,6 +38,7 @@ CODICON = re.compile(r"\$\([^)]*\)")
 # bad_translations; strip_terms blanks every term MT must leave verbatim, so none
 # of them counts as an untranslated English word.
 from dnt_terms import PRODUCT_NAMES, strip_terms  # noqa: E402
+from english_manifest import SYNC_COMMAND, english_manifest_drift  # noqa: E402
 
 
 def flatten(obj, prefix=""):
@@ -228,12 +229,18 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     report = run(Path(args.ext), Path(args.allow))
     report["top_suspicious"] = top_suspicious(report)
+    # Intentionally-English manifests have no runtime catalog, so discover() never
+    # audits them as translations; the only possible defect is drift from English.
+    drift = english_manifest_drift(Path(args.ext))
+    report["english_manifest_drift"] = drift
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(summarize(report))
     failing = [c for c in CLASSES if not (c == "identical" and args.warn_identical)]
-    bad = sum(report["totals"][c] for c in failing)
+    bad = sum(report["totals"][c] for c in failing) + len(drift)
+    if drift:
+        print(f"\nEnglish manifest copies out of sync: {', '.join(drift)} (run: {SYNC_COMMAND})")
     print(f"\n{'FAIL' if bad else 'OK'}: {bad} problem(s)")
     return 1 if bad else 0
 

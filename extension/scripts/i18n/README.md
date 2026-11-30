@@ -12,6 +12,15 @@ sw, th, tr, uk, ur, vi, zh`.
 
 `zh` is Simplified Chinese. A Traditional Chinese display language (`zh-tw`,
 `zh-hk`, `zh-mo`, or any `zh-Hant` tag) shows the extension's panels in English.
+
+Manifest strings for `zh-tw` come from `package.nls.zh-tw.json`, an intentional
+English copy of `package.nls.json`; without it VS Code trims the locale to `zh`.
+Such locales are listed in `english_manifest_locales.json`. They are never
+machine translated or counted in coverage. After editing `package.nls.json`, run
+`python extension/scripts/i18n/generate_locales.py --sync-english` (a copy, no
+translation; every translation run does it too). The manifest check fails on
+drift. VS Code maps an OS language of `zh-HK`, `zh-MO` or `zh-Hant` to `zh-tw`,
+so no other copy is needed.
 New Portuguese machine translations are requested as Brazilian Portuguese.
 
 ## Rules (read first)
@@ -28,7 +37,8 @@ New Portuguese machine translations are requested as Brazilian Portuguese.
 1. Add the key to `src/i18n/locales/en.json` (runtime) or `package.nls.json`
    (manifest).
 2. Generate the translations (see Translating).
-3. Run the catalog check (see Checks) and fix what it reports.
+3. For a manifest string, run `--sync-english` (see above).
+4. Run the catalog check (see Checks) and fix what it reports.
 
 `{name}` tokens, `$(icon)` codicons, backticked code, markdown/command links and
 do-not-translate terms must match English exactly.
@@ -101,6 +111,7 @@ engine produced each, or `manual`) are git-ignored and local to one machine.
 `do_not_translate.json` is the one list of terms that stay verbatim (case
 sensitive). The MT shield, the Python checks and the TypeScript parity test all
 read it. `product_names` is the subset the parity test also hard-fails on.
+"Project Map" is not a do-not-translate term; it stays translatable.
 
 ## Checks
 
@@ -115,9 +126,9 @@ python extension/scripts/i18n/catalog_gate.py
 
 | Step | Reports |
 |---|---|
-| `verify-manifest-nls-keys.mjs` | unresolved `%key%`, literal manifest text, unused `package.nls.json` key |
+| `verify-manifest-nls-keys.mjs` | unresolved `%key%`, literal manifest text, unused `package.nls.json` key, drifted English copy |
 | `check_l10n_keys.py --check-params` | `l10n()` keys or parameters that do not match `en.json` |
-| `verify_locales.py` | missing, extra, empty, placeholder mismatch, identical to English, suspicious short label |
+| `verify_locales.py` | missing, extra, empty, placeholder mismatch, identical to English, suspicious short label, drifted English copy |
 | `bad_translations.py --check` | leaked prompt or sentinel, loop, run-on, wrong or foreign script, dropped term, blocklisted rendering |
 | `check_locale_garbage.py` | leaked prompt text, repeated characters, wrong script |
 | `catalog_gate.py --stale` | `dictionaries.py` entry whose English text no longer exists |

@@ -70,6 +70,34 @@ describe('verify-manifest-nls-keys', () => {
     assert.match(result.stderr, /not referenced by package\.json: orphan/);
   });
 
+  it('rejects a missing or drifted English manifest copy', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nls-verify-'));
+    try {
+      const listDir = path.join(dir, 'scripts', 'i18n');
+      fs.mkdirSync(listDir, { recursive: true });
+      fs.writeFileSync(path.join(listDir, 'english_manifest_locales.json'), '{"locales":["zh-tw"]}');
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ displayName: '%t%' }));
+      fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({ t: 'Title' }));
+      const copy = path.join(dir, 'package.nls.zh-tw.json');
+      assert.match(verify(dir).stderr, /out of sync.*package\.nls\.zh-tw\.json/);
+      fs.writeFileSync(copy, JSON.stringify({ t: 'Old title' }));
+      assert.strictEqual(verify(dir).status, 1);
+      fs.writeFileSync(copy, JSON.stringify({ t: 'Title' }));
+      const synced = verify(dir);
+      assert.strictEqual(synced.status, 0, synced.stderr);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Without its own file VS Code would serve zh-tw the Simplified Chinese strings.
+  it('ships zh-tw as a copy of the English manifest strings', () => {
+    const read = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(ROOT, name), 'utf8'));
+    assert.deepStrictEqual(read('package.nls.zh-tw.json'), read('package.nls.json'));
+    const list = read(path.join('scripts', 'i18n', 'english_manifest_locales.json'));
+    assert.ok((list as { locales: string[] }).locales.includes('zh-tw'));
+  });
+
   it('passes on the real extension manifest', () => {
     const result = verify(ROOT);
     assert.strictEqual(result.status, 0, result.stderr);

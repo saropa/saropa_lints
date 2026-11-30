@@ -27,6 +27,16 @@ CI job `extension-manifest-nls` gained a blocking step that runs `manifestNlsVer
 
 Behavior change: manual entries already in the cache now outrank dictionary entries.
 
+## Follow-up: owner rulings
+
+| Item | Change |
+|---|---|
+| `zh-tw` manifest strings | `package.nls.zh-tw.json` added as an English copy, listed in `english_manifest_locales.json`. The generator drops listed locales from translation and coverage, refuses `--set` for them, and copies them on every writing run or with `--sync-english`. The manifest verifier (blocking) and `verify_locales.py` report drift. |
+| "Project Map" | Not a do-not-translate term; it stays translatable. |
+| NLLB default model folder | Stays unchanged. |
+
+VS Code locale ids, read from the installed build: a missing `package.nls.<locale>.json` is retried with the last `-` part removed; an OS language starting `zh` becomes `zh-cn` for `hans`, `cn`, `sg`, `my` and `zh-tw` otherwise; a display language with no language pack resolves to `en`. No `zh-hk` or `zh-hant` file is needed.
+
 ## Finish Report (2026-11-29)
 
 ### Test evidence
@@ -40,17 +50,23 @@ Behavior change: manual entries already in the cache now outrank dictionary entr
 - `verify_locales.py` and `check_locale_garbage.py`: output identical before and after the whole-word change.
 - The new CI step has not run on GitHub.
 
+Follow-up run:
+
+- `scripts/modules/tests`: 315 tests, all pass.
+- `extension/scripts/i18n/tests`: 319 tests, one failure, the same `test_no_echo_flags_ship`.
+- `tsc -p tsconfig.test.json` and `tsc --noEmit -p .`: pass.
+- `manifestNlsVerify`, `runtimeLocale`, `baselineExplainSurface`, `uxLabels`: 29 pass.
+- `localeParity`: 14 pass, 41 fail on committed catalogs.
+- `vsce ls` lists `package.nls.zh-tw.json`.
+
 ### Bug files
 
-Archived as fixed: cache load error, VSIX build output, manifest literals, validator blind spots, i18n README.
+Archived as fixed: cache load error, VSIX build output, manifest literals, validator blind spots, i18n README, region variants, do-not-translate lists, hard-coded URL and paths.
 
 ### Open items
 
 - Lost provenance records are not recovered; the first cause is unknown.
-- The NLLB model folder default is unchanged.
-- `zh-tw` manifest strings are still Simplified Chinese.
 - Committed catalogs still hold defective values and lack keys. The catalog check is report-only by decision.
-- "Project Map" is not in the shared do-not-translate list.
 - `locale_coverage.json` is not regenerated and shows 100 for `ar`, `bn`, `he`, `id`, `it` despite missing strings.
 - A clean leftover `.vsix` from an earlier build is still offered after an ignored packaging failure, and the publish prompt defaults to yes.
 - The shipped-catalog checks do not know about manual overrides: one equal to English, or one dropping a listed term, can be reported there.
@@ -58,4 +74,8 @@ Archived as fixed: cache load error, VSIX build output, manifest literals, valid
 
 ### Not verified
 
-Extension UI changes from the reviewed commits are unverified: no Extension Development Host run took place.
+Extension UI changes from the reviewed commits and the `zh-tw` manifest strings are unverified: no Extension Development Host run took place.
+
+### Provenance record loss (follow-up)
+
+The provenance cache lost 240 test keys (352 to 112 entries); translations are unchanged. The search for an older copy covered D:, E:, F:, G: and the user folder and found none. Windows shadow copies were not checked because the check needs elevation. The lost records are not recovered. Tracked in `bugs/infra_mt_provenance_entries_lost.md`.

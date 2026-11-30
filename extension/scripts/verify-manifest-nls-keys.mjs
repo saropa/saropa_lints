@@ -6,7 +6,10 @@
  *  2. every user-facing manifest field is a `%key%`, not literal English (a
  *     literal never reaches the translation pipeline, so it ships untranslated);
  *  3. every package.nls.json key is referenced by package.json (an orphan costs
- *     translation work in every locale and is never shown).
+ *     translation work in every locale and is never shown);
+ *  4. every locale listed in scripts/i18n/english_manifest_locales.json has a
+ *     package.nls.<locale>.json equal to package.nls.json (those are intentionally
+ *     English, see scripts/i18n/english_manifest.py).
  *
  * Run from repo root: node extension/scripts/verify-manifest-nls-keys.mjs
  * An optional argument names another extension directory; tests use it to point
@@ -14,6 +17,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -93,6 +97,24 @@ function collectLiterals(val, field, location, found) {
   }
 }
 
+/**
+ * Names the intentionally-English manifest copies that are absent or differ from
+ * the English source. A directory without the list (test fixtures) has none.
+ */
+function englishCopyDrift(nls) {
+  const listPath = path.join(extRoot, 'scripts', 'i18n', 'english_manifest_locales.json');
+  if (!fs.existsSync(listPath)) return [];
+  const { locales } = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+  return locales
+    .map((code) => `package.nls.${code}.json`)
+    .filter((name) => {
+      const file = path.join(extRoot, name);
+      if (!fs.existsSync(file)) return true;
+      // Structural comparison: key order and line endings are not drift.
+      return !isDeepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), nls);
+    });
+}
+
 function main() {
   const nls = JSON.parse(fs.readFileSync(nlsPath, 'utf8'));
   const nlsKeys = new Set(Object.keys(nls));
@@ -115,6 +137,10 @@ function main() {
     ['missing package.nls.json entries', missing],
     ['literal user-facing strings in package.json (use %key%)', literals],
     ['package.nls.json keys not referenced by package.json', orphaned],
+    [
+      'English manifest copies out of sync (run: python extension/scripts/i18n/generate_locales.py --sync-english)',
+      englishCopyDrift(nls),
+    ],
   ].filter(([, items]) => items.length > 0);
 
   if (problems.length === 0) {

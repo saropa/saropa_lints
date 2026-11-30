@@ -19,6 +19,8 @@ _RUNTIME = [
     "extension/package.json",
     "extension/package.nls.json",
     "extension/package.nls.zh.json",
+    # Hyphenated locale: the English copy that keeps zh-tw off Simplified Chinese.
+    "extension/package.nls.zh-tw.json",
     "extension/readme.md",
     "extension/changelog.md",
     "extension/dist/extension.js",

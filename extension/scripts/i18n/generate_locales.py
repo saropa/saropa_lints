@@ -27,6 +27,7 @@ if sys.stderr.encoding != "utf-8":
 from dictionaries import COGNATES, DO_NOT_TRANSLATE, TRANSLATIONS
 from json_io import read_json, write_json
 import coverage_report
+from english_manifest import english_manifest_locales, sync_english_manifests
 from check_locale_garbage import flatten, scan_catalog
 from locale_catalog_check import (
     catalog_paths,
@@ -417,6 +418,13 @@ def parse_args() -> argparse.Namespace:
         help="Remove one cached translation so it is re-translated on the next run.",
     )
     parser.add_argument(
+        "--sync-english", action="store_true",
+        help=(
+            "Only rewrite the intentionally-English manifest copies "
+            "(english_manifest_locales.json) from package.nls.json. No translation."
+        ),
+    )
+    parser.add_argument(
         "--strict-dnt",
         action="store_true",
         help=(
@@ -430,6 +438,24 @@ def parse_args() -> argparse.Namespace:
 
 def split_locales(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _sync_english(root: Path) -> None:
+    """Refresh the intentionally-English manifest copies and name what changed."""
+    for name in sync_english_manifests(root):
+        print(f"[{c('blue', 'i18n')}] {c('green', 'wrote')} {name} (English copy)", flush=True)
+
+
+def _translation_locales(locales: list[str], root: Path) -> list[str]:
+    """*locales* without the intentionally-English manifest ones.
+
+    Naming one in --locales must not machine translate it or give it coverage
+    figures, so it is dropped here, before anything reads the list.
+    """
+    english = set(english_manifest_locales(root))
+    for code in [loc for loc in locales if loc in english]:
+        print(c("yellow", f"  {code}: manifest is intentionally English; not translated"))
+    return [loc for loc in locales if loc not in english]
 
 
 def compute_stats(
@@ -727,6 +753,9 @@ def write_coverage_json(stats_by_locale: dict[str, LocaleStats], root: Path) -> 
             existing = {}
     locales: dict[str, dict[str, int]] = dict(existing.get("locales", {}))  # type: ignore[arg-type]
     locales["en"] = {"coveragePct": 100, "missing": 0}
+    # An intentionally-English locale is not a translation target: drop any entry.
+    for code in english_manifest_locales(root):
+        locales.pop(code, None)
     for locale, s in stats_by_locale.items():
         needs = max(0, s.total - s.skipped)
         pct = coverage_report.coverage_pct(s.translated, needs, s.missing)
@@ -902,6 +931,10 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
 
     if args.set:
         locale, english, translation = args.set
+        # The copy is overwritten from English, so an override could never show.
+        if locale in english_manifest_locales(root):
+            print(c("red", f"  {locale}: manifest is intentionally English; nothing stored"))
+            return 1
         cache_set(cache, locale, english, translation)
         save_mt_cache(cache)
         save_provenance()
@@ -1371,6 +1404,11 @@ def main() -> int:
 
     root = Path(__file__).resolve().parents[2]
 
+    # Pure file copy: returns before the cache or any engine is touched.
+    if args.sync_english:
+        _sync_english(root)
+        return 0
+
     # Key-management subcommands operate on the cache only — no translation run.
     if args.show or args.set or args.unset:
         return _run_key_command(args, root)
@@ -1379,6 +1417,12 @@ def main() -> int:
     if not locales:
         print(c("red", "No locales provided."))
         return 1
+    locales = _translation_locales(locales, root)
+    if not locales:
+        # Only English-copy locales were named: refresh them (audit writes nothing).
+        if args.mode != "audit":
+            _sync_english(root)
+        return 0
 
     # Graceful Ctrl-C + persistent provenance for the translation run.
     _install_sigint()
@@ -1483,6 +1527,9 @@ def main() -> int:
             locales, sorted_unique, mt_cache, root,
             fail_on_missing=args.fail_on_missing, fail_on_stale=args.fail_on_stale,
         )
+
+    # Every writing run refreshes the English copies along with the catalogs.
+    _sync_english(root)
 
     # The engine-availability announcement is deferred to the first locale with
     # actual pending work (below) — describe_engine_availability() calls

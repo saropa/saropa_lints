@@ -6,6 +6,7 @@
     "terms: shielded with ASCII sentinels before MT, so the engine (and its prompt) never sees them,",
     "and checked on output: a value must contain each term at least as often as its English source.",
     "Matching is case-sensitive, so generic prose ('code health') still translates.",
+    "'Project Map' is not a do-not-translate term; it stays translatable.",
     "Code identifiers (file names, config keys, package names, CLI invocations) belong here too.",
     "Order does not matter: dnt_terms.py sorts longest first so 'Saropa Lints' masks before 'Saropa'.",
     "product_names: owner ruling, kept English in every locale; the subset the shipped-catalog gates",

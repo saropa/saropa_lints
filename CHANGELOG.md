@@ -73,7 +73,7 @@ This release makes the VS Code extension smaller, handles Traditional Chinese be
 ### Fixed (Extension)
 
 - The extension download no longer includes development test files, so it is much smaller; no action required.
-- A Traditional Chinese display language now shows the extension's own panels in English instead of Simplified Chinese; no action required.
+- A Traditional Chinese display language now shows the extension's panels, command titles and setting descriptions in English instead of Simplified Chinese; no action required.
 - Several command titles and setting descriptions can now be translated, and show in English until translations are added; no action required.
 - In a project pinned with FVM, the Version compatibility card now reads the Dart and Flutter versions from the pinned SDK instead of `.dart_tool/`, which records whichever SDK last ran `pub get`. When the pinned SDK is not installed, or packages were resolved with a different Flutter, the card warns, gives no upgrade advice and keeps Apply disabled.
 - The card no longer says a release "works with this project" when the lowest Dart allowed by `pubspec.yaml` cannot run it; it names the newest release that fits instead.
@@ -108,6 +108,7 @@ This release makes the VS Code extension smaller, handles Traditional Chinese be
 - `OLLAMA_HOST` accepts a bare IPv6 address and keeps a path prefix.
 - The identical-to-English and wrong-language checks remove do-not-translate terms as whole words only, and coverage no longer counts a defective skipped string twice.
 - CI runs the manifest verifier and locale resolution tests, and the Ollama process tests pass on Linux.
+- The Traditional Chinese manifest file is an English copy that is never machine translated; the manifest check fails when it differs from the English source, and `generate_locales.py --sync-english` updates it.
 
 ---
 

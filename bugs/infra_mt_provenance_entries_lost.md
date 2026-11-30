@@ -7,4 +7,4 @@ Stub only. The full report and its status live in the translation hub.
 - Severity: Critical
 - Found: 2026-11-29, translation configuration audit (S0-L2 (plan section 0 status))
 
-Open: the lost provenance records are not recovered and the first cause is unknown. Loads and saves are now guarded.
+Open: the lost provenance records are not recovered and the first cause is unknown. Loads and saves are now guarded. 240 test keys were removed (352 -> 112 entries; translations unchanged). No older copy was found on D:, E:, F:, G: or the user folder. Windows shadow copies were not checked (needs elevation).
