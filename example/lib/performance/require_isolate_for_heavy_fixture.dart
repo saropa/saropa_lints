@@ -104,9 +104,8 @@
 // Source: lib\src\rules\performance_rules.dart
 
 // Server-side (no lint) cases cannot share a Flutter-importing file. They are
-// asserted by test/rules/core/performance_rules_test.dart (inline server code)
-// and test/rules/core/require_isolate_for_heavy_resolved_test.dart (which also
-// runs require_isolate_for_heavy_server_fixture.dart).
+// asserted by test/rules/core/require_isolate_for_heavy_resolved_test.dart,
+// which also runs require_isolate_for_heavy_server_fixture.dart.
 // The Flutter import marks this file as UI code: without it the rule is
 // silent in a non-Flutter package such as this one.
 import 'package:flutter/foundation.dart' show Key;
@@ -149,11 +148,12 @@ Future<void> _bad818Parse(String body) async {
   Report.parse(body); // LINT
 }
 
-// GOOD (FP guard): primitive conversions are cheap, never isolate work.
+// GOOD (FP guard): dart:core conversions are cheap, never isolate work.
+// `Uri` is not used here: flutter_mocks shadows it with a non-core class.
 Future<void> _good818Primitive(String text) async {
   int.parse(text);
   DateTime.parse(text);
-  Uri.parse(text);
+  double.parse(text);
 }
 
 class Report {

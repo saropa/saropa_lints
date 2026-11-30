@@ -1,6 +1,6 @@
 # BUG: `prefer_utc_for_storage` — Misses local DateTime returned from block-bodied `toJson`/`toMap`
 
-**Status: Open**
+**Status: Fixed**
 
 Created: 2026-11-30
 Rule: `prefer_utc_for_storage`
@@ -126,13 +126,13 @@ The cases exist (`toJsonBad`, `toMapBad`) and their `expect_lint` markers do not
 
 ## Changes Made
 
-None.
+See the finish report below.
 
 ---
 
 ## Tests Added
 
-None.
+See the finish report below.
 
 ---
 
@@ -141,3 +141,15 @@ None.
 - saropa_lints version: 17.12.0 (working tree)
 - Dart SDK version: 3.14.0 (stable), windows_x64
 - Triggering project/file: `example/lib/async/prefer_utc_for_storage_fixture.dart`
+
+---
+
+## Finish Report (2026-11-30)
+
+**Root cause.** The storage-context walk stopped at the first `Statement`. For a block-bodied serializer that was the `ReturnStatement`, so the `toJson`/`toMap` name on the enclosing declaration was never examined.
+
+**Fix** (`lib/src/rules/core/async_rules.dart`, rule version v6). When the walk stops at a `return`, the name of the enclosing method, function or constructor is tested against `toJson`/`toMap`/`serialize`/`encode`; the member's source is not scanned. A `return` inside a closure counts only when the closure sits inside an expression that the member itself returns.
+
+**Tests.** `test/rules/core/async_remaining_fp_test.dart`, group `prefer_utc_for_storage declaration boundaries`, and `test/rules/core/prefer_utc_for_storage_test.dart`, group `block-bodied serialization members`. The fixture scan reports exactly the `expect_lint` lines.
+
+**Limitation.** A map or closure result stored in a local variable and returned afterwards is not detected.

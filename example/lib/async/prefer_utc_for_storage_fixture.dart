@@ -55,17 +55,23 @@ void testPreferUtcForStorage() async {
   // expect_lint: prefer_utc_for_storage
   cache.persist('saved', now.toIso8601String());
 
-  // Milliseconds epoch
-  // expect_lint: prefer_utc_for_storage
-  await db.insert({'epoch': DateTime.now().millisecondsSinceEpoch});
-
-  // Microseconds epoch
-  // expect_lint: prefer_utc_for_storage
-  await db.insert({'microEpoch': DateTime.now().microsecondsSinceEpoch});
-
   // =========================================================================
   // GOOD: DateTime converted to UTC before storage
   // =========================================================================
+
+  // Epoch values count from the UTC epoch, so a local DateTime stores the same
+  // number as its UTC form.
+  await db.insert({'epoch': DateTime.now().millisecondsSinceEpoch});
+  await db.insert({'microEpoch': DateTime.now().microsecondsSinceEpoch});
+
+  // Every value the expression can produce is UTC or null.
+  final DateTime? maybe = DateTime.tryParse('2024-01-15');
+  await db.insert({
+    'ternary': (maybe == null ? null : maybe.toUtc())?.toIso8601String(),
+  });
+  await db.insert({
+    'fallback': (maybe?.toUtc() ?? DateTime.timestamp()).toIso8601String(),
+  });
 
   // Database with UTC
   await db.insert({'timestamp': DateTime.now().toUtc().toIso8601String()});
@@ -78,9 +84,6 @@ void testPreferUtcForStorage() async {
 
   // Cache with UTC
   cache.put('timestamp', now.toUtc().toIso8601String());
-
-  // Epoch with UTC
-  await db.insert({'epoch': DateTime.now().toUtc().millisecondsSinceEpoch});
 
   // Already UTC DateTime
   final utcNow = DateTime.now().toUtc();
@@ -281,5 +284,56 @@ class MutableAsserted {
   Map<String, dynamic> toJson() => <String, dynamic>{
     // expect_lint: prefer_utc_for_storage
     'at': at.toIso8601String(),
+  };
+}
+
+// BAD: a subclass in this file replaces the UTC field with a local getter.
+class UtcBase {
+  UtcBase(DateTime now) : at = now.toUtc();
+
+  final DateTime at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    // expect_lint: prefer_utc_for_storage
+    'at': at.toIso8601String(),
+  };
+}
+
+class LocalOverride extends UtcBase {
+  LocalOverride() : super(DateTime.now());
+
+  @override
+  DateTime get at => DateTime.now();
+}
+
+// =============================================================================
+// Declaration boundaries: this file is full of storage calls, and none of them
+// may affect a declaration that has no storage context of its own.
+// =============================================================================
+
+// GOOD: display-only values with no enclosing statement.
+final String startedAt = DateTime.now().toIso8601String();
+
+String describeWhen(DateTime when) => when.toIso8601String();
+
+class EventView {
+  EventView(this.when) : title = when.toIso8601String();
+
+  final DateTime when;
+  final String title;
+  final String openedAt = DateTime.now().toIso8601String();
+
+  String get label => when.toIso8601String();
+
+  String subtitle() => when.toIso8601String();
+}
+
+// BAD: a closure's return that becomes part of a block-bodied toJson result.
+Map<String, dynamic> toJsonAll(List<DateTime> all) {
+  return {
+    'all': all.map((d) {
+      // expect_lint: prefer_utc_for_storage
+      return d.toIso8601String();
+    }).toList(),
   };
 }

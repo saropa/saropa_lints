@@ -9,6 +9,7 @@ import 'package:saropa_lints/saropa_lints.dart';
 import 'package:test/test.dart';
 
 import '../../support/resolved_rule_harness.dart';
+import '../../support/safe_delete.dart';
 
 /// Server handler from the bug report: a local (non-literal) value encoded and a
 /// request body decoded. SDK imports only, so it resolves in any temp project.
@@ -55,14 +56,8 @@ void main() {
   });
 
   tearDownAll(() {
-    // Best effort: Windows can keep a handle on a just-analyzed directory.
-    for (final dir in [server, app]) {
-      try {
-        dir.deleteSync(recursive: true);
-      } on FileSystemException {
-        // Leftover temp directory is harmless.
-      }
-    }
+    safeDeleteDir(server);
+    safeDeleteDir(app);
   });
 
   test('silent on server code in a non-Flutter project', () async {
@@ -134,4 +129,120 @@ Future<void> load(String text) async {
 ''';
     expect(await _lines(RequireIsolateForHeavyRule(), code, app), [10]);
   });
+
+  // Unreadable is not the same as non-Flutter: the rule must keep reporting.
+  test('lints when the pubspec cannot be read', () async {
+    final root = _project(flutter: false);
+    addTearDown(() => safeDeleteDir(root));
+    // Invalid UTF-8 makes the pubspec read throw.
+    File('${root.path}/pubspec.yaml').writeAsBytesSync([0xC3, 0x28]);
+    const code = '''
+import 'dart:convert';
+
+Future<void> load(String text) async {
+  jsonDecode(text);
+}
+''';
+    expect(await _lines(RequireIsolateForHeavyRule(), code, root), [4]);
+  });
+
+  // dart:core members are exempt by declaring library; a user-defined parser
+  // returning a primitive is not, however cheap its result type looks.
+  test('exempts only dart:core parse and hash', () async {
+    const code = '''
+class Validator {
+  bool parse(String source) => true;
+}
+
+Future<void> load(String text, Validator validator) async {
+  bool.parse(text);
+  Object.hash(text, text);
+  validator.parse(text);
+}
+''';
+    expect(await _lines(RequireIsolateForHeavyRule(), code, app), [8]);
+  });
+
+  // intl is the one non-SDK exemption. A stand-in package named `intl` is
+  // enough, because the rule decides by the declaring library's URI.
+  test('exempts parse declared by package:intl', () async {
+    final root = _project(flutter: true);
+    addTearDown(() => safeDeleteDir(root));
+    File('${root.path}/intl/lib/intl.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        'class DateFormat { DateTime parse(String s) => DateTime.now(); }',
+      );
+    File('${root.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        '{"configVersion": 2, "packages": ['
+        '{"name": "probe", "rootUri": "../", "packageUri": "lib/", '
+        '"languageVersion": "3.0"}, '
+        '{"name": "intl", "rootUri": "../intl/", "packageUri": "lib/", '
+        '"languageVersion": "3.0"}]}',
+      );
+    const code = '''
+import 'package:intl/intl.dart';
+
+Future<void> load(String text) async {
+  DateFormat().parse(text);
+}
+''';
+    expect(await _lines(RequireIsolateForHeavyRule(), code, root), isEmpty);
+  });
+
+  // avoid_expensive_build shares the cheap-parse predicate.
+  test('avoid_expensive_build shares the dart:core-only exemption', () async {
+    const code = '''
+class Validator {
+  bool parse(String source) => true;
+}
+
+class StatelessWidget {}
+
+class Page extends StatelessWidget {
+  Object build(Validator validator) {
+    int.tryParse('1');
+    DateTime.parse('2020-01-01');
+    return validator.parse('x');
+  }
+}
+''';
+    expect(await _lines(AvoidExpensiveBuildRule(), code, app), [11]);
+  });
+
+  // The decode sits beside the timer because the rule reads only the nearest
+  // function body, not the bodies enclosing a callback.
+  test('prefer_binary_format follows the same Flutter gate', () async {
+    const code = '''
+import 'dart:async';
+import 'dart:convert';
+
+void poll(String body) {
+  jsonDecode(body);
+  Timer.periodic(const Duration(seconds: 1), (_) {});
+}
+''';
+    expect(await _lines(PreferBinaryFormatRule(), code, server), isEmpty);
+    expect(await _lines(PreferBinaryFormatRule(), code, app), [5]);
+  });
+
+  // Guard the example fixtures: each must still trigger on its BAD cases. The
+  // comparison is with the markers, so added cases need no edit here.
+  for (final rule in <SaropaLintRule>[
+    RequireIsolateForHeavyRule(),
+    AvoidJsonInMainRule(),
+  ]) {
+    final name = rule.code.lowerCaseName;
+    test('$name reports the BAD cases in its example fixture', () async {
+      final fixture = File(
+        'example/lib/performance/${name}_fixture.dart',
+      ).readAsStringSync();
+      final diags = await runRuleResolved(rule, fixture);
+      final marked = '// expect_lint: $name'.allMatches(fixture).length;
+      expect(marked, greaterThan(0));
+      expect(diags, hasLength(marked));
+    });
+  }
 }

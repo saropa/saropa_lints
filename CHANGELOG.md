@@ -68,14 +68,21 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.13.0] — Unreleased
 
-The warning about cache stampedes now appears only where a shared cache is really looked up and then filled after waiting, so code that just builds a result map is left alone. A date field that a class asserts is in universal time can now be saved without a warning. Projects without a Flutter dependency are no longer told to move work off a user interface they do not have. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-13-0)
+The warning about cache stampedes now appears only where a shared cache is really looked up and then filled after waiting, so code that just builds a result map is left alone, and it also catches more ways of filling a cache. Your own parsing methods are no longer treated as cheap because of what they return, so some new warnings can appear. A date field that a class asserts is in universal time can now be saved without a warning. Dates returned by block-bodied serialization methods are now checked, so some new warnings can appear. Projects without a Flutter dependency are no longer told to move work off a user interface they do not have. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-13-0)
 
 ### Fixed
 
 - `prefer_utc_for_storage` now accepts a final date field that its constructors assert is UTC (a check that runs only when asserts are enabled, not in release builds), so such a field no longer needs a suppression. A caller's `.toUtc()` still warns until you add `assert(field.isUtc)`, or `assert(field == null || field.isUtc)` for a nullable field, to the initializer list of every non-redirecting generative constructor, removing `const` if the constructor is const.
+- `prefer_utc_for_storage` now reports local dates returned from `toJson`/`toMap` methods written with a block body, and no longer reports display-only text because an unrelated save or update exists elsewhere in the file, so review any new warnings and add `.toUtc()` where the value is stored.
+- `prefer_utc_for_storage` no longer reports a ternary, `??` or `!` expression whose every result is a UTC value or `null`, so workarounds added for it can be removed.
+- `prefer_utc_for_storage` now reports a final date field whose getter is overridden by a subclass or implementer in the same file, because the value read can be local; add `.toUtc()` where it is stored.
+- `prefer_utc_for_storage` documentation no longer claims to check `millisecondsSinceEpoch` or `microsecondsSinceEpoch`, which were not reported and are the same in every time zone; no action required.
+- The `prefer_utc_for_storage` quick fix now adds `.toUtc()` to the date instead of after `toIso8601String()`, which produced code that did not compile; no action required.
 - `avoid_cache_stampede` no longer reports async methods that have no cache, such as ones that only assemble a local result map, so its warnings point at real duplicate fetches; no action required.
-- `require_isolate_for_heavy` and `avoid_json_in_main` no longer warn in projects without a Flutter dependency (unless the file imports Flutter), so those projects can drop the ignore comments added for them; no action required.
-- `require_isolate_for_heavy` no longer reports a `parse` call that returns a primitive value such as a number, date or `Uri`, including in Flutter apps; no action required.
+- `require_isolate_for_heavy` and `avoid_json_in_main` no longer warn in projects without a Flutter dependency (unless the file imports Flutter or `pubspec.yaml` cannot be read), so those projects can drop the ignore comments added for them; no action required.
+- `require_isolate_for_heavy` and `avoid_expensive_build` now skip `parse` calls only when they come from `dart:core` or `intl` (and `require_isolate_for_heavy` also skips `Object.hash`), so your own parsers are reported whatever they return; review any new warnings.
+- `avoid_cache_stampede` now reports caches filled through `??=`, `addAll`, `update`, `await for` or a local alias, and classes with an unrelated pending field, and no longer counts waits inside closures, in another `if`, `switch` or ternary branch, or in branches that return or throw before the write. It also skips maps on local or parameter objects and `bool` busy flags, and catches nullable maps and fallback writes in `catch`; review any new warnings.
+- `prefer_binary_format` no longer warns in projects without a Flutter dependency unless the file imports Flutter or `pubspec.yaml` cannot be read; no action required.
 
 ### Internal
 

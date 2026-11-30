@@ -525,6 +525,146 @@ void persist(Db db) {
     );
   });
 
+  // Where the storage-context walk starts and ends. A chain with no Statement
+  // (`=>` body, field or top-level initializer) must stop at its own
+  // declaration; a block-bodied serializer must be found by its name.
+  group('prefer_utc_for_storage declaration boundaries', () {
+    // Each source is analyzed next to an unrelated storage call and an
+    // unrelated storage-named method, so a walk that reaches the class or the
+    // file reports the display-only cases.
+    const Map<String, String> displayOnly = <String, String>{
+      'expression-bodied getter': '''
+class View {
+  View(this.when);
+  final DateTime when;
+
+  String get label => when.toIso8601String();
+
+  void save() {}
+}''',
+      'expression-bodied method': '''
+class View {
+  String title(DateTime when) => when.toIso8601String();
+}''',
+      'expression-bodied top-level function':
+          'String describe(DateTime when) => when.toIso8601String();',
+      'field initializer': '''
+class View {
+  final String openedAt = DateTime.now().toIso8601String();
+
+  void save() {}
+}''',
+      'top-level variable initializer':
+          'final String startedAt = DateTime.now().toIso8601String();',
+      'constructor initializer list': '''
+class View {
+  View(DateTime when) : label = when.toIso8601String() {
+    save();
+  }
+  final String label;
+
+  void save() {}
+}''',
+      'expression-bodied closure in a field initializer': '''
+class View {
+  final String Function(DateTime) format = (d) => d.toIso8601String();
+
+  void save() {}
+}''',
+      'return from a closure whose result is not returned': '''
+Map<String, Object?> toJson(DateTime now) {
+  final label = () {
+    return now.toIso8601String();
+  };
+  return {};
+}''',
+      'return from a local function inside a serializer': '''
+Map<String, Object?> toJson(DateTime now) {
+  String label() {
+    return now.toIso8601String();
+  }
+  return {};
+}''',
+    };
+
+    const Map<String, String> stored = <String, String>{
+      'expression-bodied toJson': '''
+Map<String, Object?> toJson(DateTime now) => {'at': now.toIso8601String()};''',
+      'block-bodied toMap': '''
+Map<String, Object?> toMap(DateTime now) {
+  return {'at': now.toIso8601String()};
+}''',
+      'storage call in an expression body': '''
+void persist(Db db, DateTime now) => db.save(now.toIso8601String());''',
+      'top-level initializer that calls a serializer': '''
+String encode(String value) => value;
+
+final String payload = encode(DateTime.now().toIso8601String());''',
+      'named serializing constructor': '''
+class Dto {
+  Dto.toMap(DateTime when) : at = when.toIso8601String();
+  final String at;
+}''',
+      'closure return inside a returned collection': '''
+Map<String, Object?> toJson(List<DateTime> all) {
+  return {
+    'all': all.map((d) {
+      return {'at': d.toIso8601String()};
+    }).toList(),
+  };
+}''',
+      'closure return inside an expression-bodied toJson': '''
+Map<String, Object?> toJson(List<DateTime> all) => {
+  'all': all.map((d) {
+    return d.toIso8601String();
+  }).toList(),
+};''',
+      'immediately invoked closure in a returned map': '''
+Map<String, Object?> toJson(DateTime now) {
+  return {
+    'at': () {
+      return now.toIso8601String();
+    }(),
+  };
+}''',
+    };
+
+    /// Surrounds [source] with storage-like code it never touches.
+    String withUnrelatedStorage(String source) =>
+        '''
+class Db {
+  void save(Object? value) {}
+}
+
+$source
+
+void unrelated(Db db, Map<String, int> m) {
+  db.save('payload');
+  m.update('a', (v) => v + 1);
+}
+''';
+
+    displayOnly.forEach((String label, String source) {
+      test('does NOT fire: $label', () async {
+        final codes = await reportedRuleCodes(
+          PreferUtcForStorageRule(),
+          withUnrelatedStorage(source),
+        );
+        expect(codes, isNot(contains('prefer_utc_for_storage')));
+      });
+    });
+
+    stored.forEach((String label, String source) {
+      test('fires: $label', () async {
+        final codes = await reportedRuleCodes(
+          PreferUtcForStorageRule(),
+          withUnrelatedStorage(source),
+        );
+        expect(codes, contains('prefer_utc_for_storage'));
+      });
+    });
+  });
+
   group('require_stream_error_handling', () {
     // Real positive: a genuine Stream.listen() without onError must fire.
     test('fires on Stream.listen() without onError', () async {

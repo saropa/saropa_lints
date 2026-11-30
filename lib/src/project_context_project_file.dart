@@ -644,6 +644,7 @@ class _ProjectInfo {
     // Defaults true so the unknown-pubspec fallback constructors need no
     // change: unknown project => assume iOS may be a target (rules still fire).
     this.hasIosPlatform = true,
+    this.isPubspecUnreadable = false,
   });
 
   factory _ProjectInfo._fromProjectRoot(String projectRoot) {
@@ -816,6 +817,7 @@ class _ProjectInfo {
         targetPlatforms: const <String>{},
         // Unknown → false: don't suppress rules when we can't read pubspec.
         isCliOrToolPackage: false,
+        isPubspecUnreadable: true,
       );
     } on IOException {
       return _ProjectInfo._(
@@ -832,9 +834,14 @@ class _ProjectInfo {
         targetPlatforms: const <String>{},
         // Unknown → false: don't suppress rules when we can't read pubspec.
         isCliOrToolPackage: false,
+        isPubspecUnreadable: true,
       );
     }
   }
+
+  /// True when a pubspec exists but reading it failed, so a false
+  /// [isFlutterProject] means "unknown" rather than "not Flutter".
+  final bool isPubspecUnreadable;
 
   /// Whether the project can build for iOS. See [ProjectContext.hasIosPlatform].
   final bool hasIosPlatform;

@@ -144,26 +144,246 @@ void main() {
 ''');
   });
 
-  group('deduplicated', () {
-    const String body = '''
-  final Map<String, String> _cache = {};
-  Future<void> get(String id) async {
-    if (_cache.containsKey(id)) return;
-    _cache[id] = await fetch(id);
+  // A write reached only past an unrelated await is not a stampede.
+  group('await does not reach the write', () {
+    _allows('await in an early-return branch', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id, bool f) async {
+    if (_c.containsKey(id)) return;
+    if (f) {
+      await fetch(id);
+      return;
+    }
+    _c[id] = 'x';
   }
-''';
-    _allows(
-      'inferred Future map field',
-      '  final _inFlight = <String, Future<String>>{};\n$body',
-    );
-    _allows(
-      'Completer map field',
-      '  final Map<String, Completer<String>> _waiting = {};\n$body',
-    );
-    _allows(
-      'single pending load of the whole map',
-      '  Future<Map<String, String>>? _loading;\n$body',
-    );
+''');
+    _allows('await inside a closure, then a synchronous write', '''
+  final Map<String, String> _c = {};
+  void later(Future<void> Function() job) {}
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    later(() async {
+      await fetch(id);
+    });
+    _c[id] = 'x';
+  }
+''');
+  });
+
+  group('exclusive arms and flags', () {
+    _allows('await in the other if/else branch', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id, bool f) async {
+    if (_c.containsKey(id)) return;
+    if (f) {
+      await fetch(id);
+    } else {
+      _c[id] = id;
+    }
+  }
+''');
+    _allows('await in another switch case', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id, int i) async {
+    if (_c.containsKey(id)) return;
+    switch (i) {
+      case 0:
+        await fetch(id);
+      case 1:
+        _c[id] = id;
+    }
+  }
+''');
+    _allows('await in the other ternary arm', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id, bool f) async {
+    if (_c.containsKey(id)) return;
+    f ? await fetch(id) : _c[id] = id;
+  }
+''');
+    _allows('bool busy flag claimed before the await', '''
+  final Map<String, bool> _busy = {};
+  Future<void> get(String id) async {
+    if (_busy[id] ?? false) return;
+    _busy[id] = true;
+    try {
+      await fetch(id);
+    } finally {
+      _busy[id] = false;
+    }
+  }
+''');
+    _flags('bool cache filled only after the await', '''
+  final Map<String, bool> _known = {};
+  Future<void> get(String id) async {
+    if (_known.containsKey(id)) return;
+    _known[id] = (await fetch(id)).isEmpty;
+  }
+''');
+  });
+
+  group('map owner', () {
+    const request = 'class Request { final headers = <String, String>{}; }';
+    _allows('map on a parameter object', '''
+  Future<void> sign(Request request) async {
+    if (request.headers.containsKey('a')) return;
+    request.headers['a'] = await fetch('a');
+  }
+''', top: request);
+    _allows('map on a local object', '''
+  Future<void> sign() async {
+    final request = Request();
+    if (request.headers['a'] != null) return;
+    request.headers['a'] = await fetch('a');
+  }
+''', top: request);
+    _flags('map on an object held in a field', '''
+  final Request _shared = Request();
+  Future<void> sign() async {
+    if (_shared.headers.containsKey('a')) return;
+    _shared.headers['a'] = await fetch('a');
+  }
+''', top: request);
+    _flags('nullable map reached with !', '''
+  Map<String, String>? _c;
+  Future<void> get(String id) async {
+    if (_c![id] != null) return;
+    _c![id] = await fetch(id);
+  }
+''');
+    _flags('cascade write', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    final data = await fetch(id);
+    _c..[id] = data;
+  }
+''');
+  });
+
+  group('loops and handlers', () {
+    _flags('loop that continues on a hit', '''
+  final Map<String, String> _c = {};
+  Future<void> get(List<String> ids) async {
+    for (final id in ids) {
+      if (_c.containsKey(id)) continue;
+      _c[id] = await fetch(id);
+    }
+  }
+''');
+    _flags('fallback written in catch after return await', '''
+  final Map<String, String> _c = {};
+  Future<String> get(String id) async {
+    if (_c.containsKey(id)) return _c[id]!;
+    try {
+      return await fetch(id);
+    } catch (_) {
+      return _c[id] = '';
+    }
+  }
+''');
+  });
+
+  group('further stampede shapes', () {
+    _flags('??= with an awaited value', '''
+  final Map<String, String> _c = {};
+  Future<String> get(String id) async {
+    return _c[id] ??= await fetch(id);
+  }
+''');
+    _flags('addAll after await', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    final data = await fetch(id);
+    _c.addAll({id: data});
+  }
+''');
+    _flags('update after await', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id) async {
+    if (_c[id] != null) return;
+    final data = await fetch(id);
+    _c.update(id, (_) => data, ifAbsent: () => data);
+  }
+''');
+    _flags('await for between lookup and write', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id, Stream<String> values) async {
+    if (_c.containsKey(id)) return;
+    await for (final value in values) {
+      _c[id] = value;
+    }
+  }
+''');
+    _flags('cache reached through a final alias', '''
+  final Map<String, String> _c = {};
+  Future<void> get(String id) async {
+    final c = _c;
+    if (c.containsKey(id)) return;
+    c[id] = await fetch(id);
+  }
+''');
+    _flags('await in a returning try whose finally writes', '''
+  final Map<String, String> _c = {};
+  Future<String> get(String id) async {
+    if (_c.containsKey(id)) return id;
+    try {
+      return await fetch(id);
+    } finally {
+      _c[id] = id;
+    }
+  }
+''');
+    // Declaring a pending field deduplicates nothing unless it is used.
+    _flags('unused pending-map field in the class', '''
+  Future<Map<String, int>>? config;
+  final Map<String, String> _c = {};
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    _c[id] = await fetch(id);
+  }
+''');
+  });
+
+  group('deduplicated', () {
+    _allows('pending futures joined through a map', '''
+  final Map<String, String> _c = {};
+  final _inFlight = <String, Future<String>>{};
+  Future<String> get(String id) async {
+    if (_c.containsKey(id)) return _c[id]!;
+    final data = await (_inFlight[id] ??= fetch(id));
+    return _c[id] = data;
+  }
+''');
+    _allows('Completer map used by the method', '''
+  final Map<String, String> _c = {};
+  final Map<String, Completer<String>> _waiting = {};
+  Future<String> get(String id) async {
+    if (_c.containsKey(id)) return _c[id]!;
+    final pending = _waiting[id];
+    if (pending != null) return pending.future;
+    return _c[id] = await fetch(id);
+  }
+''');
+    _allows('single pending load assigned with ??=', '''
+  final Map<String, String> _c = {};
+  Future<Map<String, String>>? _loading;
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    _c.addAll(await (_loading ??= load()));
+  }
+  Future<Map<String, String>> load() async => {};
+''');
+    _allows('tracker used by a called helper', '''
+  final Map<String, String> _c = {};
+  final _inFlight = <String, Future<String>>{};
+  Future<void> get(String id) async {
+    if (_c.containsKey(id)) return;
+    _c[id] = await joined(id);
+  }
+  Future<String> joined(String id) => _inFlight[id] ??= fetch(id);
+''');
     _allows('cache that stores the futures themselves', '''
   final Map<String, Future<String>> _cache = {};
   Future<String> get(String id) async {

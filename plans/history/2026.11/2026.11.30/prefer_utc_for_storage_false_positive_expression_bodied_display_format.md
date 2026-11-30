@@ -1,6 +1,6 @@
 # BUG: `prefer_utc_for_storage` — display-only format in an expression body is reported when a storage-like name appears anywhere in the file
 
-**Status: Open**
+**Status: Fixed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -138,13 +138,13 @@ Also stop the walk after scanning the enclosing declaration (`MethodDeclaration`
 
 ## Changes Made
 
-None.
+See the finish report below.
 
 ---
 
 ## Tests Added
 
-None.
+See the finish report below.
 
 ---
 
@@ -160,3 +160,15 @@ None.
 - Dart SDK version: 3.14.0 (stable), windows_x64
 - custom_lint version: not used (scan CLI)
 - Triggering project/file: temporary probe package, removed after the run
+
+---
+
+## Finish Report (2026-11-30)
+
+**Root cause.** The storage-context walk stopped only at a `Statement`. Expression bodies, field and top-level initializers, and constructor initializer lists have none, so the storage patterns ran against class and compilation-unit source.
+
+**Fix** (`lib/src/rules/core/async_rules.dart`, rule version v6). The walk stops after scanning the enclosing declaration. The suggested fix was confirmed by tests that failed before the change. Constructors are an exception to scanning: a constructor's source includes its body, so only the constructor's name is tested.
+
+**Tests.** `test/rules/core/async_remaining_fp_test.dart`, group `prefer_utc_for_storage declaration boundaries`, covers each shape next to an unrelated storage call. The fixture scan reports exactly the `expect_lint` lines.
+
+**Limitation.** A declaration whose own name matches a storage pattern (for example `void save(DateTime d) => print(d.toIso8601String());`) is still reported.

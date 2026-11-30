@@ -1,6 +1,6 @@
 # BUG: `avoid_cache_stampede` — False positive on async method with no cache field
 
-**Status: Open**
+**Status: Fixed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -144,19 +144,26 @@ The fixture at `example/lib/performance/avoid_cache_stampede_fixture.dart` is a 
 
 ## Changes Made
 
-<!-- Fill in when a fix is written. -->
+- `lib/src/rules/core/performance_rules.dart`, `AvoidCacheStampedeRule` (v3): detection uses resolved elements. A field or top-level `Map` (or a `final` local alias of one) must be looked up and then written, with an `await` or `await for` that can reach the write.
+- Writes covered: `[]=`, `??=`, `putIfAbsent`, `update`, `addAll`, `addEntries`.
+- An `await` inside a closure, or in a branch that returns or throws, no longer counts.
+- `??=` suppresses only through a pending-work tracker; a tracker suppresses only when the method, or a sibling method it calls, uses it.
+- Limits recorded in the DartDoc: methods only; local maps and map parameters are not reported; order across loop iterations is not modeled; one level of helper calls.
 
 ---
 
 ## Tests Added
 
-<!-- List new or updated fixture/test files and what they verify. -->
+- `test/rules/core/avoid_cache_stampede_resolved_test.dart`: reported and silent shapes against resolved source, plus the example fixture.
+- `example/lib/performance/avoid_cache_stampede_fixture.dart`: marked BAD case, deduplicated case, and no-cache case.
 
 ---
 
 ## Commits
 
-<!-- Add commit hashes as fixes land. -->
+- 5c3fb0a83
+- 36aefa847
+- The follow-up changes described in the finish report were not committed when it was written.
 
 ---
 
@@ -166,3 +173,21 @@ The fixture at `example/lib/performance/avoid_cache_stampede_fixture.dart` is a 
 - Dart SDK version: not recorded
 - custom_lint version: not recorded
 - Triggering project/file: saropa_drift_advisor, `d:\src\saropa_drift_advisor\lib\src\server\analytics_handler.dart` line 224, `getIssuesList`
+
+---
+
+## Finish Report (2026-11-30)
+
+The original false positive was fixed by 5c3fb0a83 and 36aefa847: the textual heuristic was replaced with element-based detection of a shared `Map` that is read, awaited past, and written.
+
+A later review found further defects, which this pass corrected. Offset-only ordering reported awaits that could not reach the write. Any `??=` in the body, and any unused pending-map field in the class, silenced the rule. `addAll`, `update`, `await for`, and `final` aliases of the cache were missed. The DartDoc examples were top-level functions, which the rule never visits.
+
+The same review covered neighboring rules. `require_isolate_for_heavy` (v4) and `avoid_expensive_build` (v4) now exempt a `parse` call by its declaring library (`dart:core` or `package:intl`) instead of its result type, and `Object.hash` is exempt. `prefer_binary_format` (v2) is silent in projects without Flutter. Duplicate behavior tests were removed, and the `avoid_json_in_main` fixture is now executed by a test.
+
+Observed and not changed: `prefer_binary_format` reads only the nearest function body, so a decode inside a `Timer.periodic` or `listen` callback is not reported.
+
+Verification: the touched rule tests and the fixture integrity test passed. `dart analyze` was not run because free physical memory was under 4 GB.
+
+A hardening pass probed the control-flow logic with further shapes. It stopped reports for an `await` in another `if`, `switch` or ternary arm, for maps on local or parameter objects, and for `Map<K, bool>` busy flags; it added detection of `!`-accessed nullable maps and of `catch` writes after `return await`. An unreadable pubspec no longer exempts a project from the isolate, JSON-in-main and binary-format rules.
+
+Hardening pass verification: the seven changed rule test files and the fixture integrity test passed, and `dart analyze --fatal-infos` on the eleven changed `lib/` and `test/` Dart files reported no issues.

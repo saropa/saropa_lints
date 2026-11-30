@@ -1,9 +1,9 @@
 // Regression test for avoid_expensive_build: `parse`/`tryParse` were matched by
 // bare method name, so cheap built-in conversions (int.parse, Uri.parse,
 // DateTime.parse, double.tryParse) inside build() were flagged as "expensive" —
-// a high-volume false positive. The fix skips parse/tryParse whose resolved
-// result type is a cheap core primitive, while still flagging heavy parsing
-// (e.g. jsonDecode). Run against resolved source via the oracle.
+// a high-volume false positive. The fix skips parse/tryParse declared by
+// dart:core (or intl), while still flagging heavy parsing (e.g. jsonDecode).
+// Run against resolved source via the oracle.
 library;
 
 import 'package:saropa_lints/src/rules/core/performance_rules.dart';

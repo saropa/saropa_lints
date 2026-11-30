@@ -1,6 +1,6 @@
 # BUG: `prefer_utc_for_storage` — documented epoch getter detection never fires
 
-**Status: Open**
+**Status: Fixed**
 
 Created: 2026-11-30
 Rule: `prefer_utc_for_storage`
@@ -115,7 +115,9 @@ The stale markers survived because nothing compared them with scan output. Lines
 
 ## Changes Made
 
-None.
+- `lib/src/rules/core/async_rules.dart`: the DartDoc claim for the epoch getters is replaced by a statement that they are not reported; `_dateTimeStorageMethodPatterns` is deleted and the visitor checks `toIso8601String` only. Rule version v6.
+- `example/lib/async/prefer_utc_for_storage_fixture.dart`: both epoch markers removed, the statements moved to the GOOD section, and the "Epoch with UTC" statement removed.
+- `test/rules/core/prefer_utc_for_storage_test.dart`: group `epoch getters are time-zone independent`.
 
 ---
 
@@ -124,3 +126,13 @@ None.
 - saropa_lints version: 17.12.0 (working tree, 17.13.0 unreleased)
 - Dart SDK version: 3.14.0 (windows_x64)
 - Triggering project/file: `example/lib/async/prefer_utc_for_storage_fixture.dart`
+
+---
+
+## Finish Report (2026-11-30)
+
+**Root cause.** The documented epoch getter detection never existed: the visitor saw method invocations only, and the two patterns meant for the getters could not match their names. Epoch values do not depend on the time zone, so the documentation was wrong and the silence correct.
+
+**Fix.** The claim and the dead patterns are removed; no getter detection is added.
+
+**Verification.** `dart test` on `prefer_utc_for_storage_test.dart` passed, and a resolved scan of the fixture reports exactly the `expect_lint` lines.

@@ -1,6 +1,6 @@
 # BUG: `prefer_utc_for_storage` — False Positive When a DateTime Field Was Assigned a UTC Value at Construction
 
-**Status: Open**
+**Status: Fixed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -141,19 +141,19 @@ The fixture at `example/lib/async/prefer_utc_for_storage_fixture.dart` should in
 
 ## Changes Made
 
-None for this report. See the related report for the v5 change.
+Option D, delivered by the v5 change recorded in the related report (commit `87b3a6384`): `assert(field.isUtc)` in the constructor's initializer list is accepted. No caller tracing was added.
 
 ---
 
 ## Tests Added
 
-None for this report.
+None specific to this report. Fixture cases `AssertedStatement`, `HostStatement`, `UtcEntry` and `HalfAsserted` cover Fixture Gap items 1 to 4. Item 5 has no separate form: an initializer list cannot read a caller's local variable, so that site is an initializing formal (item 2).
 
 ---
 
 ## Commits
 
-<!-- Add commit hashes as fixes land. -->
+- `87b3a6384` fix: accept constructor-asserted UTC fields in prefer_utc_for_storage
 
 ---
 
@@ -163,3 +163,15 @@ None for this report.
 - Dart SDK version: 3.14.0 (stable), windows_x64
 - custom_lint version: not declared in `D:\src\saropa_lints\pubspec.yaml` (grep for `custom_lint` returned no match); analyzer plugin API used instead
 - Triggering project/files: `D:\src\saropa_drift_advisor` — `lib/src/server/server_types.dart:38`, `server_types.dart:303`, `lib/src/server/table_activity_tracker.dart:46`
+
+---
+
+## Finish Report (2026-11-30)
+
+**Root cause.** The UTC conversion happens in the constructor's caller, which the rule does not trace by design, and before v5 the declaring class had no accepted way to state the invariant.
+
+**Resolution.** A `final`, non-`late` field is accepted when every generative, non-redirecting constructor assigns it UTC or `null`, or asserts UTC in its initializer list.
+
+**Verification.** A resolved scan of the fixture reports exactly the `expect_lint` lines: the asserted and initializer-list classes are silent, while the unasserted and half-asserted classes are reported.
+
+**Consumer action.** The three `saropa_drift_advisor` sites still lint until each constructor adds `assert(field.isUtc)`; a `const` constructor must also drop `const`. This is intended behavior.

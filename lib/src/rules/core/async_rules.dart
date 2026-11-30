@@ -2000,7 +2000,7 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 
 /// Warns when DateTime is stored or serialized without converting to UTC.
 ///
-/// Since: v2.0.0 | Updated: v17.13.0 | Rule version: v5
+/// Since: v2.0.0 | Updated: v17.13.0 | Rule version: v6
 ///
 /// Local DateTime values contain timezone offset information that becomes
 /// invalid when restored in a different timezone. A timestamp saved as
@@ -2009,9 +2009,20 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 /// database storage, JSON serialization, SharedPreferences, and any
 /// persistence mechanism.
 ///
-/// The rule detects DateTime serialization methods (`toIso8601String()`,
-/// `millisecondsSinceEpoch`, `microsecondsSinceEpoch`) when used inside
-/// storage contexts (database operations, JSON serialization, caching).
+/// The rule detects `DateTime.toIso8601String()` when used inside storage
+/// contexts (database operations, JSON serialization, caching), including a
+/// value returned from a block-bodied `toJson`/`toMap`/`serialize`/`encode`
+/// member, also through a closure inside the returned expression. The context
+/// search never goes past the enclosing statement or declaration.
+/// `millisecondsSinceEpoch` and `microsecondsSinceEpoch` are not
+/// reported: they count from the UTC epoch, so they are the same number for a
+/// local DateTime and its UTC form.
+///
+/// A ternary, `??` or `!` expression counts as UTC when every value it can
+/// produce is a UTC expression or `null`.
+///
+/// Limitation: a block body that builds a map or closure result in a local
+/// variable and returns that variable is not detected.
 ///
 /// A `final`, non-`late` field is accepted as UTC in two cases. Its
 /// declaration initializer is a UTC expression; or, with no such initializer,
@@ -2026,9 +2037,11 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 /// `const` constructor. Constructor callers are never traced, so a caller's
 /// `.toUtc()` still warns until the class adds the assert.
 ///
-/// Limitation: only the declaring class is checked. A subclass or implementer
-/// that overrides the field's getter with a non-UTC value is not detected, so
-/// serializing such a read is wrongly accepted.
+/// A field is not accepted when a subclass or implementer in the same file
+/// overrides its getter, whatever the override returns.
+///
+/// Limitation: overrides declared in other files (including `part` files) are
+/// not detected, so serializing such a read is wrongly accepted.
 ///
 /// **Quick fix available:** Inserts `.toUtc()` before the serialization call.
 ///
@@ -2092,7 +2105,7 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'prefer_utc_for_storage',
     '[prefer_utc_for_storage] Local time stored without UTC conversion '
-        'causes incorrect values when restored in different timezones. {v5}',
+        'causes incorrect values when restored in different timezones. {v6}',
     // The second sentence names the only escape hatch for a field whose UTC
     // value comes from the constructor's caller, which is never traced.
     correctionMessage:
@@ -2134,10 +2147,13 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     // Requires dot prefix to avoid matching setState, setRange, etc.
     RegExp(r'\.set\w*\s*\(', caseSensitive: false),
   ];
-  static final List<RegExp> _dateTimeStorageMethodPatterns = [
-    RegExp(r'\bmilliseconds\b'),
-    RegExp(r'\bmicroseconds\b'),
-  ];
+  // Member names whose returned value is the serialized output. Matched
+  // against the declaration's NAME only, never its body source, so unrelated
+  // calls elsewhere in the member cannot mark a value as stored.
+  static final RegExp _serializerName = RegExp(
+    r'^(toJson|toMap|serialize|encode)',
+    caseSensitive: false,
+  );
 
   @override
   void runWithReporter(
@@ -2145,11 +2161,8 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     context.addMethodInvocation((MethodInvocation node) {
-      final String methodName = node.methodName.name;
-      if (methodName != 'toIso8601String' &&
-          !_dateTimeStorageMethodPatterns.any((p) => p.hasMatch(methodName))) {
-        return;
-      }
+      // Only the ISO string loses the time zone; epoch getters do not.
+      if (node.methodName.name != 'toIso8601String') return;
 
       final Expression? target = node.target;
       if (target == null) return;
@@ -2157,70 +2170,109 @@ class PreferUtcForStorageRule extends SaropaLintRule {
       // Check if called on DateTime
       final DartType? type = target.staticType;
       if (type == null) return;
-
-      final String typeName = type.getDisplayString();
-      if (!typeName.startsWith('DateTime')) return;
+      if (!type.getDisplayString().startsWith('DateTime')) return;
 
       // Check if already UTC. Structural (not text-based), so
-      // `DateTime.now().toUtc().toLocal()` is correctly NOT treated as
-      // UTC even though the substring `.toUtc()` appears earlier in the
-      // expression — only the OUTERMOST form (a bare `.toUtc()` call, or a
-      // `DateTime.utc(...)` constructor) counts.
-      if (_expressionIsUtc(target)) {
-        return;
-      }
+      // `DateTime.now().toUtc().toLocal()` is correctly NOT treated as UTC.
+      if (_expressionIsUtc(target)) return;
+      if (!_isInStorageContext(node)) return;
 
-      // Check if inside a storage-related context.
-      //
-      // Scope the scan to the IMMEDIATE enclosing statement only. Walking every
-      // ancestor ran the storage regexes against each ancestor's full
-      // toSource(), which grows to the whole method/class as we ascend — so any
-      // unrelated `save(` / `insert(` / `.set...(` elsewhere in the enclosing
-      // scope marked a toIso8601String() used for a UI label as "storage
-      // context" (also quadratic). The storage call that actually receives this
-      // serialized DateTime is always within the same enclosing statement.
-      AstNode? current = node.parent;
-      while (current != null) {
-        final String source = current.toSource();
-        for (final pattern in _storagePatterns) {
-          if (pattern.hasMatch(source)) {
-            // The receiver's own source never mentions UTC for a bare
-            // identifier (e.g. `utcNow`) even when the value was normalized
-            // upstream, at a local variable's initializer. Resolve one hop
-            // back before reporting. This resolution walks the compilation
-            // unit, so it only runs once a storage-context match makes
-            // reporting otherwise imminent, not on every toIso8601String()
-            // call.
-            if (target is SimpleIdentifier && _isUpstreamUtc(target)) {
-              return;
-            }
-            // Field reads (`at`, `this.at`, `e.at`) whose every
-            // initialization site lives inside the declaring class and is UTC
-            // (field initializer or constructor initializer list). Fixes the
-            // false positive on `Entry(DateTime now) : at = now.toUtc();`.
-            if (_fieldIsAlwaysUtc(target)) {
-              return;
-            }
-            reporter.atNode(node);
-            return;
-          }
-        }
-        // Stop once we have scanned the enclosing statement; ancestors beyond it
-        // belong to sibling statements and are not this value's storage target.
-        if (current is Statement) return;
-        current = current.parent;
-      }
+      // These two walk the compilation unit, so they run only once a
+      // storage-context match makes reporting otherwise imminent.
+      // A bare identifier (`utcNow`) may have been normalized at its
+      // declaration; a field read may be UTC by construction.
+      if (target is SimpleIdentifier && _isUpstreamUtc(target)) return;
+      if (_fieldIsAlwaysUtc(target)) return;
+
+      reporter.atNode(node);
     });
   }
+
+  /// Whether the value produced at [node] reaches a storage or serialization
+  /// context.
+  ///
+  /// The scan stops at the enclosing statement or declaration, whichever comes
+  /// first. Beyond it lie sibling statements or members, so an unrelated
+  /// `save(` would otherwise mark a UI label as stored.
+  static bool _isInStorageContext(AstNode node) {
+    AstNode? current = node.parent;
+    while (current != null) {
+      // A constructor's source includes its whole body, which an initializer
+      // never feeds, so only its name is considered.
+      if (current is ConstructorDeclaration) {
+        return _isSerializerName(current.name?.lexeme);
+      }
+      final String source = current.toSource();
+      if (_storagePatterns.any((RegExp p) => p.hasMatch(source))) return true;
+      // A returned value leaves the member, so the member's name decides.
+      if (current is ReturnStatement) return _returnsFromSerializer(current);
+      // `=>` bodies and field or top-level initializers have no Statement.
+      // Their declaration is scanned (keeping a name such as `toJson`) and is
+      // the last node scanned, never the enclosing class or file.
+      if (current is Statement ||
+          current is ClassMember ||
+          current is CompilationUnitMember) {
+        return false;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// Whether the value of [statement] becomes the result of a method, function
+  /// or constructor whose name marks it as a serializer.
+  ///
+  /// A closure has no name, so its returned value counts only when the closure
+  /// sits inside something the enclosing member itself returns (for example
+  /// `return {'all': xs.map((x) { return ...; }).toList()};`). A closure kept
+  /// in a local or passed to a plain statement ends the search.
+  static bool _returnsFromSerializer(ReturnStatement statement) {
+    // True after leaving a closure, until its value is seen to be returned.
+    bool leftClosure = false;
+    AstNode? current = statement.parent;
+    while (current != null) {
+      if (current is MethodDeclaration) {
+        return _isSerializerName(current.name.lexeme);
+      }
+      if (current is FunctionDeclaration) {
+        return _isSerializerName(current.name.lexeme);
+      }
+      if (current is ConstructorDeclaration) {
+        return _isSerializerName(current.name?.lexeme);
+      }
+      // A field or top-level variable returns nothing by name.
+      if (current is ClassMember || current is CompilationUnitMember) {
+        return false;
+      }
+      if (current is FunctionExpression &&
+          current.parent is! FunctionDeclaration) {
+        // A FunctionExpression owned by a declaration is that function's own
+        // body; any other one is a closure.
+        leftClosure = true;
+      } else if (leftClosure && current is Statement) {
+        // Only a `return` passes the closure's value onward.
+        if (current is! ReturnStatement) return false;
+        leftClosure = false;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// Whether [name] (null for an unnamed constructor) marks a serializer.
+  static bool _isSerializerName(String? name) =>
+      name != null && _serializerName.hasMatch(name);
 
   /// Whether [expr]'s OUTERMOST form is itself a UTC conversion — a bare
   /// `.toUtc()` call, or a UTC-producing `DateTime` constructor
   /// (see [_isUtcConstructor]) — or UTC-preserving arithmetic (`.add(...)`/`.subtract(...)`) applied to
-  /// one. Structural (not text-based) so `DateTime.now().toUtc().toLocal()`
-  /// correctly reads as NOT UTC: the outermost call is `.toLocal()`, even
-  /// though the substring `.toUtc()` appears earlier in the expression.
+  /// one, or a compound expression accepted by [_compoundIsUtc]. Structural
+  /// (not text-based) so `DateTime.now().toUtc().toLocal()` correctly reads as
+  /// NOT UTC: the outermost call is `.toLocal()`, even though the substring
+  /// `.toUtc()` appears earlier in the expression.
   static bool _expressionIsUtc(Expression expr) {
     final Expression unwrapped = expr.unParenthesized;
+    if (_compoundIsUtc(unwrapped)) return true;
     if (unwrapped is MethodInvocation &&
         unwrapped.methodName.name == 'toUtc' &&
         unwrapped.argumentList.arguments.isEmpty) {
@@ -2247,6 +2299,30 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     }
     return false;
   }
+
+  /// Whether [expr] combines other expressions (`!`, ternary, `??`) such that
+  /// every value it can produce is UTC or `null`. Without this,
+  /// `x == null ? null : x.toUtc()` was reported although it is never local.
+  static bool _compoundIsUtc(Expression expr) {
+    // A null-check changes nullability only, never the time zone.
+    if (expr is PostfixExpression && expr.operator.type == TokenType.BANG) {
+      return _expressionIsUtc(expr.operand);
+    }
+    if (expr is ConditionalExpression) {
+      return _isUtcOrNull(expr.thenExpression) &&
+          _isUtcOrNull(expr.elseExpression);
+    }
+    // Both sides: a non-null left value is the result, else the right one.
+    if (expr is BinaryExpression &&
+        expr.operator.type == TokenType.QUESTION_QUESTION) {
+      return _isUtcOrNull(expr.leftOperand) && _isUtcOrNull(expr.rightOperand);
+    }
+    return false;
+  }
+
+  /// Whether [expr] is UTC or the `null` literal, which stores no timestamp.
+  static bool _isUtcOrNull(Expression expr) =>
+      expr.unParenthesized is NullLiteral || _expressionIsUtc(expr);
 
   /// Whether [creation], already known to build a `dart:core` `DateTime`,
   /// always yields a UTC value: `utc(...)`, `timestamp()`, or a from-epoch
@@ -2318,8 +2394,8 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   /// other files can only reach those same constructors, never assign the
   /// field themselves. So inspecting the class's own constructors covers
   /// every write to the field. It does not cover every read: a subclass (or
-  /// implementer) can override the field's getter with a non-UTC one, and this
-  /// check does not look for overrides, so such a read is wrongly accepted.
+  /// implementer) can override the field's getter with a non-UTC one. Only
+  /// overrides in this compilation unit are seen ([_isOverriddenInUnit]).
   /// A value supplied by the caller (`this.at`) counts only when
   /// that constructor asserts it is UTC. Anything unverifiable (no assert,
   /// `late`, non-final, class declared elsewhere) returns false => reported.
@@ -2344,6 +2420,8 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     final ClassDeclaration? owner = sites.owner;
     // Declared in another file/part or inherited: cannot verify.
     if (declaration == null || owner == null) return false;
+    // An override replaces the value read, whatever the field itself holds.
+    if (_isOverriddenInUnit(root, owner, variable)) return false;
 
     // (a) `final DateTime at = x.toUtc();` — the only possible assignment.
     final Expression? init = declaration.initializer;
@@ -2367,6 +2445,35 @@ class PreferUtcForStorageRule extends SaropaLintRule {
       if (!_constructorGuaranteesUtc(member, variable.name)) return false;
     }
     return sawConstructor;
+  }
+
+  /// Whether any type in [unit] that extends or implements [owner] resolves
+  /// the getter for [field] to something other than that field: its own getter
+  /// or field, or one supplied by a mixin.
+  static bool _isOverriddenInUnit(
+    CompilationUnit unit,
+    ClassDeclaration owner,
+    FieldElement field,
+  ) {
+    final Element? base = owner.declaredFragment?.element;
+    final String? name = field.name;
+    if (base == null || name == null) return false;
+
+    return unit.declarations.any((CompilationUnitMember member) {
+      final Element? type = member.declaredFragment?.element;
+      // Only subtypes can stand in for the owner at the read site.
+      if (type is! InterfaceElement ||
+          !type.allSupertypes.any((InterfaceType t) => t.element == base)) {
+        return false;
+      }
+      final GetterElement? getter = type.thisType.lookUpGetter(
+        name,
+        type.library,
+        concrete: true,
+      );
+      // `baseElement` strips generic substitution before comparing.
+      return getter != null && getter.baseElement.variable != field.baseElement;
+    });
   }
 
   /// The identifier naming what [target] reads (`at`, `e.at`, `this.at`), or
@@ -2539,9 +2646,6 @@ class _FindMatchingDeclaration extends RecursiveAstVisitor<void> {
     super.visitVariableDeclaration(node);
   }
 }
-
-/// Quick fix for [PreferUtcForStorageRule] that inserts `.toUtc()` before
-/// the serialization method call.
 
 /// Warns when location request is made without a timeout.
 ///
