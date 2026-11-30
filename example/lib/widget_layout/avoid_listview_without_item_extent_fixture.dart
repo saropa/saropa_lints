@@ -231,3 +231,24 @@ Widget badFixedHeightRowsNoExtent(List<String> rows) {
         SizedBox(height: 56, child: Text(rows[i])),
   );
 }
+
+// OK: the self-sizing tile is built by a helper, not directly in itemBuilder.
+Widget _buildTileRow(String text) => ListTile(title: Text(text));
+
+Widget goodHelperBuiltListTile(List<String> rows) {
+  return ListView.builder(
+    itemCount: rows.length,
+    itemBuilder: (BuildContext c, int i) => _buildTileRow(rows[i]),
+  );
+}
+
+// BAD: the helper builds a fixed-height row, so an extent is still correct.
+Widget _buildFixedRow(String text) => SizedBox(height: 56, child: Text(text));
+
+Widget badHelperBuiltFixedRow(List<String> rows) {
+  // expect_lint: avoid_listview_without_item_extent
+  return ListView.builder(
+    itemCount: rows.length,
+    itemBuilder: (BuildContext c, int i) => _buildFixedRow(rows[i]),
+  );
+}

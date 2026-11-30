@@ -18,6 +18,7 @@ import 'package:meta/meta.dart';
 import '../../flutter_widget_utils.dart';
 import '../../saropa_lint_rule.dart';
 import '../../widget_ancestor_utils.dart';
+import 'listview_item_helper_lookup.dart';
 import '../../fixes/widget_layout/add_automatic_keep_alive_client_mixin_fix.dart';
 import '../../fixes/widget_layout/add_clamping_scroll_physics_fix.dart';
 import '../../fixes/widget_layout/add_item_extent_placeholder_fix.dart';
@@ -572,7 +573,7 @@ class PreferUsingListViewRule extends SaropaLintRule {
 
 /// Warns when ListView.builder omits scroll extent hints.
 ///
-/// Since: v0.1.4 | Updated: v13.11.6 | Rule version: v7
+/// Since: v0.1.4 | Updated: v17.13.0 | Rule version: v8
 ///
 /// Prefer `itemExtent` when every row has the same height, `prototypeItem`
 /// when a single widget represents typical sizing, or `itemExtentBuilder`
@@ -584,6 +585,22 @@ class PreferUsingListViewRule extends SaropaLintRule {
 /// separators, which never share a uniform extent), so any diagnostic on
 /// `.separated` would be unfixable. See archived bug
 /// `avoid_listview_without_item_extent_false_positive_listview_separated_unfixable.md`.
+///
+/// Not reported: `shrinkWrap: true`, and lists whose rows size themselves
+/// (`*ListTile`, `Expansion*`, `*Expandable`, including named constructors such
+/// as `SwitchListTile.adaptive`). The row may be built directly, held in a local
+/// variable, or returned by a method, function, or tear-off declared in the same
+/// file (own, inherited, or static on another in-file type), or by any
+/// expression whose static type is such a widget.
+///
+/// Still reported although the row may be self-sizing: rows from getters;
+/// instance methods on another object (without a self-sizing static type);
+/// closures held in fields or top-level variables; locals assigned after their
+/// declaration; `??` and other operators; members reached through mixin
+/// application classes, extension `on` types, or other files (including `part`
+/// files) whose static return type is only `Widget`. Conversely, a top-level
+/// function is matched even if a supertype from another file declares the same
+/// name.
 ///
 /// **BAD:**
 /// ```dart
@@ -613,7 +630,7 @@ class AvoidListViewWithoutItemExtentRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_listview_without_item_extent',
-    '[avoid_listview_without_item_extent] ListView.builder should specify itemExtent, prototypeItem, or itemExtentBuilder for predictable scroll layout. Omitting all three forces per-child layout measurement, which hurts jump/scrollbar accuracy and large-list performance (Flutter 3.16+ adds itemExtentBuilder for varying per-index heights). ListView.separated is excluded because its constructor does not accept these parameters. {v7}',
+    '[avoid_listview_without_item_extent] ListView.builder should specify itemExtent, prototypeItem, or itemExtentBuilder for predictable scroll layout. Omitting all three forces per-child layout measurement, which hurts jump/scrollbar accuracy and large-list performance (Flutter 3.16+ adds itemExtentBuilder for varying per-index heights). ListView.separated is excluded because its constructor does not accept these parameters. {v8}',
     correctionMessage:
         'Add itemExtent for uniform height, prototypeItem for a single representative size, or itemExtentBuilder when each index can have a different extent. Test on multiple screen sizes.',
     severity: DiagnosticSeverity.INFO,
@@ -709,6 +726,10 @@ class AvoidListViewWithoutItemExtentRule extends SaropaLintRule {
       }
     }
 
+    // Any extent hint satisfies the rule, so skip the row inspection (and its
+    // helper walk) entirely.
+    if (hasItemExtent || hasPrototypeItem || hasItemExtentBuilder) return false;
+
     // shrinkWrap forces eager layout of every child REGARDLESS of physics, so
     // itemExtent's lazy-extent benefit is unobtainable. The earlier
     // `&& neverScrollablePhysics` over-narrowed this — a shrink-wrapped list
@@ -719,50 +740,147 @@ class AvoidListViewWithoutItemExtentRule extends SaropaLintRule {
     // The item widget is self-sizing (ListTile with optional subtitle,
     // ExpansionTile, a Common*ListTile/PanelExpandable wrapper, …): there is no
     // correct constant extent, so the diagnostic would be unactionable.
-    if (_buildsSelfSizingItem(itemBuilder)) return false;
-
-    return !hasItemExtent && !hasPrototypeItem && !hasItemExtentBuilder;
+    return !_buildsSelfSizingItem(itemBuilder);
   }
 
-  /// True when [itemBuilder] returns (or trivially branches to) a self-sizing
-  /// item widget, for which no constant `itemExtent` is correct.
+  /// True when [itemBuilder] returns (or branches to) a self-sizing item
+  /// widget, for which no constant `itemExtent` is correct. Handles both an
+  /// inline closure and a tear-off (`itemBuilder: _buildRow`).
   static bool _buildsSelfSizingItem(Expression? itemBuilder) {
-    if (itemBuilder is! FunctionExpression) return false;
-    final FunctionBody body = itemBuilder.body;
+    if (itemBuilder == null) return false;
+    // Shared across the whole walk so recursive helpers cannot loop forever.
+    final Set<AstNode> visited = <AstNode>{};
+    if (itemBuilder is FunctionExpression) {
+      return _bodyBuildsSelfSizing(itemBuilder.body, visited);
+    }
+    // A tear-off has no closure to inspect, so follow it to its declaration.
+    final SameFileHelper? helper = _tearOffTarget(itemBuilder);
+    return helper != null && _helperBuildsSelfSizing(helper, visited);
+  }
+
+  /// The same-file declaration behind `row`, `this.row`, or `Type.row`.
+  static SameFileHelper? _tearOffTarget(Expression expr) {
+    if (expr is SimpleIdentifier) {
+      return SameFileHelper.lookUp(expr, expr.name)?.helper;
+    }
+    if (expr is PrefixedIdentifier) {
+      return SameFileHelper.member(expr.prefix, expr.identifier.name);
+    }
+    if (expr is PropertyAccess) {
+      return SameFileHelper.member(expr.realTarget, expr.propertyName.name);
+    }
+    return null;
+  }
+
+  /// True when any value returned by [body] is self-sizing. `any` (not `every`)
+  /// because one variable-height row already rules out a constant extent.
+  static bool _bodyBuildsSelfSizing(FunctionBody body, Set<AstNode> visited) {
     if (body is ExpressionFunctionBody) {
-      return _expressionBuildsSelfSizing(body.expression);
+      return _expressionBuildsSelfSizing(body.expression, visited);
     }
     if (body is BlockFunctionBody) {
       final _ReturnExpressionFinder finder = _ReturnExpressionFinder();
       body.block.accept(finder);
-      return finder.returnedExpressions.any(_expressionBuildsSelfSizing);
+      return finder.returnedExpressions.any(
+        (Expression e) => _expressionBuildsSelfSizing(e, visited),
+      );
     }
     return false;
   }
 
-  static bool _expressionBuildsSelfSizing(Expression expr) {
+  /// A helper is self-sizing when it declares such a return type, or when its
+  /// body returns such a widget (the usual `Widget _buildRow()` signature).
+  static bool _helperBuildsSelfSizing(
+    SameFileHelper helper,
+    Set<AstNode> visited,
+  ) {
+    final TypeAnnotation? returnType = helper.returnType;
+    if (returnType is NamedType &&
+        _isSelfSizingTypeName(returnType.name.lexeme)) {
+      return true;
+    }
+    // `add` is false for an already-inspected body: breaks recursion cycles.
+    return visited.add(helper.body) &&
+        _bodyBuildsSelfSizing(helper.body, visited);
+  }
+
+  /// True when the value [expr] produces is a self-sizing widget, judged by its
+  /// static type (resolved ASTs) or by following its syntax (any AST).
+  static bool _expressionBuildsSelfSizing(
+    Expression expr,
+    Set<AstNode> visited,
+  ) {
+    // Covers variables, function-typed values and helpers in other files; null
+    // on unresolved ASTs.
+    final String? typeName = expr.staticType?.element?.name;
+    if (typeName != null && _isSelfSizingTypeName(typeName)) return true;
+
     if (expr is InstanceCreationExpression) {
       return _isSelfSizingTypeName(expr.constructorName.type.name.lexeme);
     }
-    // Unresolved ASTs parse a constructor call `ListTile(...)` as a
-    // MethodInvocation. A leading-uppercase, un-targeted callee is a
-    // constructor-style widget build (not a helper like `buildRow()`), so apply
-    // the same self-sizing test.
-    if (expr is MethodInvocation && expr.realTarget == null) {
-      final String n = expr.methodName.name;
-      if (n.isNotEmpty &&
-          n[0] == n[0].toUpperCase() &&
-          n[0] != n[0].toLowerCase()) {
-        return _isSelfSizingTypeName(n);
-      }
+    if (expr is MethodInvocation) {
+      return _invocationBuildsSelfSizing(expr, visited);
+    }
+    // `final tile = ListTile(); return tile;` — follow the local's value.
+    if (expr is SimpleIdentifier) {
+      final Expression? value = SameFileHelper.lookUp(
+        expr,
+        expr.name,
+      )?.initializer;
+      return value != null &&
+          visited.add(value) &&
+          _expressionBuildsSelfSizing(value, visited);
     }
     // `r.subtitle == null ? OneLine(...) : TwoLine(...)` — either branch.
     if (expr is ConditionalExpression) {
-      return _expressionBuildsSelfSizing(expr.thenExpression) ||
-          _expressionBuildsSelfSizing(expr.elseExpression);
+      return _expressionBuildsSelfSizing(expr.thenExpression, visited) ||
+          _expressionBuildsSelfSizing(expr.elseExpression, visited);
+    }
+    // Parentheses and switch expressions only wrap or select the real widget.
+    if (expr is ParenthesizedExpression) {
+      return _expressionBuildsSelfSizing(expr.expression, visited);
+    }
+    if (expr is SwitchExpression) {
+      return expr.cases.any(
+        (SwitchExpressionCase c) =>
+            _expressionBuildsSelfSizing(c.expression, visited),
+      );
     }
     return false;
   }
+
+  /// Decides a call in return position: constructor-style build, same-file
+  /// helper, or named constructor of a self-sizing widget.
+  static bool _invocationBuildsSelfSizing(
+    MethodInvocation call,
+    Set<AstNode> visited,
+  ) {
+    // Unresolved ASTs parse a constructor call `ListTile(...)` as a
+    // MethodInvocation, so a capitalized un-targeted callee is tested by name.
+    final Expression? target = call.realTarget;
+    final String name = call.methodName.name;
+    if (target == null && _isCapitalized(name)) {
+      return _isSelfSizingTypeName(name);
+    }
+    // `Widget _buildRow()` hides the tile behind a broad type: read the body.
+    // A shadowing parameter or variable yields no helper.
+    final SameFileHelper? helper = target == null
+        ? SameFileHelper.lookUp(call, name)?.helper
+        : SameFileHelper.member(target, name);
+    if (helper != null) return _helperBuildsSelfSizing(helper, visited);
+
+    // Unresolved `SwitchListTile.adaptive(...)` looks like a method call on the
+    // type name.
+    return target is SimpleIdentifier &&
+        _isCapitalized(target.name) &&
+        _isSelfSizingTypeName(target.name);
+  }
+
+  /// True for type-style names (leading uppercase letter).
+  static bool _isCapitalized(String name) =>
+      name.isNotEmpty &&
+      name[0] == name[0].toUpperCase() &&
+      name[0] != name[0].toLowerCase();
 
   static bool _isSelfSizingTypeName(String name) {
     if (_selfSizingItemWidgets.contains(name)) return true;
