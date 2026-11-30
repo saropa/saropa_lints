@@ -78,4 +78,4 @@ Extension UI changes from the reviewed commits and the `zh-tw` manifest strings 
 
 ### Provenance record loss (follow-up)
 
-The provenance cache lost 240 test keys (352 to 112 entries); translations are unchanged. The search for an older copy covered D:, E:, F:, G: and the user folder and found none. Windows shadow copies were not checked because the check needs elevation. The lost records are not recovered. Tracked in `bugs/infra_mt_provenance_entries_lost.md`.
+The provenance cache lost 240 test keys (352 to 112 entries); translations are unchanged. The search for an older copy covered D:, E:, F:, G: and the user folder and found none. Windows shadow copies were not checked because the check needs elevation. The lost records are not recovered. Tracked in `bugs/l10n/infra_mt_provenance_entries_lost.md`.

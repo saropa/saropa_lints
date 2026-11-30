@@ -6,7 +6,7 @@ Run from repository root::
 
 These pin ``check_changelog_overview``: every released ``## [X.Y.Z]``
 section must open with a user-facing Overview paragraph that ends in a
-``[log](.../vX.Y.Z/CHANGELOG.md)`` link pinned to THAT version's git tag
+``[log](url)`` link to THAT version's row on the saropa.com changelog pages
 (see CHANGELOG.md MAINTENANCE NOTES). The gate defaults to retry so the
 author can fix the section in place; these tests cover the detection
 logic the prompt loop sits on top of.
@@ -38,9 +38,13 @@ class TestCheckChangelogOverview(unittest.TestCase):
         return Path(fh.name)
 
     def _log(self, version: str) -> str:
+        # Spelled out here (not via changelog_page_url) so the tests pin the
+        # real URL shape instead of echoing the implementation.
+        major = version.split(".")[0]
+        anchor = "v" + version.replace(".", "-")
         return (
-            f"[log](https://github.com/saropa/saropa_lints/blob/"
-            f"v{version}/CHANGELOG.md)"
+            f"[log](https://saropa.com/developers/saropa-lints/changelog/"
+            f"{major}.x/#{anchor})"
         )
 
     def test_valid_section_has_no_problems(self) -> None:
@@ -88,8 +92,8 @@ class TestCheckChangelogOverview(unittest.TestCase):
         self.assertIn("no [log](...) link", problems[0])
 
     def test_link_present_but_wrong_version(self) -> None:
-        # The canonical failure: a copy-pasted /main/ link, or a stale tag,
-        # left in the section being published.
+        # The retired GitHub form, copy-pasted into the section being
+        # published, must be rejected.
         path = self._write(
             "## [13.12.2]\n\nFixes stuff. "
             "[log](https://github.com/saropa/saropa_lints/blob/"
@@ -97,17 +101,32 @@ class TestCheckChangelogOverview(unittest.TestCase):
         )
         problems = self._check(path, "13.12.2")
         self.assertEqual(len(problems), 1)
-        self.assertIn("does not point at tag v13.12.2", problems[0])
+        self.assertIn("not the v13.12.2 changelog URL", problems[0])
 
     def test_link_pinned_to_prior_tag_is_reported(self) -> None:
-        # Forgetting to bump the tag in the link from the previous release.
+        # Forgetting to bump the anchor in the link from the previous release.
         path = self._write(
             f"## [13.13.0]\n\nNew release. {self._log('13.12.9')}\n\n"
             "### Added\n\n- bullet.\n"
         )
         problems = self._check(path, "13.13.0")
         self.assertEqual(len(problems), 1)
-        self.assertIn("does not point at tag v13.13.0", problems[0])
+        self.assertIn("not the v13.13.0 changelog URL", problems[0])
+
+    def test_anchor_prefix_of_longer_version_is_reported(self) -> None:
+        # "#v1-2-10" contains "#v1-2-1"; only an exact match may pass.
+        path = self._write(f"## [1.2.1]\n\nFix. {self._log('1.2.10')}\n")
+        self.assertEqual(len(self._check(path, "1.2.1")), 1)
+
+    def test_anchor_rule_for_prerelease_and_build(self) -> None:
+        from scripts.modules._version_changelog import changelog_page_url
+
+        self.assertTrue(
+            changelog_page_url("17.0.1-beta.9").endswith("17.x/#v17-0-1-beta-9")
+        )
+        self.assertTrue(
+            changelog_page_url("1.0.0+5").endswith("1.x/#v1-0-0-build-5")
+        )
 
     def test_missing_file_is_reported(self) -> None:
         problems = self._check(Path("does_not_exist_xyz.md"), "1.0.0")
@@ -129,7 +148,7 @@ class TestCheckChangelogOverview(unittest.TestCase):
         )
         self.assertIsNotNone(match, "No published section found in CHANGELOG")
         version = match.group(1)  # type: ignore[union-attr]
-        # A real published section with a correct v-tag link passes clean.
+        # A real published section with a correct changelog link passes clean.
         self.assertEqual(self._check(changelog, version), [])
 
 

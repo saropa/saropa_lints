@@ -68,7 +68,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.12.0] — Unreleased
 
-Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-11-2)
+Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-12-0)
 
 ### Added (Extension)
 
@@ -89,7 +89,7 @@ Findings from the localization rules now reach Saropa Translate, the translation
 - Each release's `[log]` link in the changelogs now opens that release on the saropa.com developer changelog pages instead of a GitHub file snapshot, and the publish check requires that exact link.
 - The extension package file is now always named after the extension version rather than the package version, and publishing an existing package reads its version and pre-release channel from inside the file.
 - Regenerating the locale catalogs no longer restores a shipped value that is defective or breaks the do-not-translate list when the correct result is English.
-- Saving the translation cache or provenance is refused if another process changed the file after it was loaded, and backup rotation always keeps the largest backup.
+- Saving the translation cache or provenance is refused if another process changed the file after it was loaded, and backup rotation also keeps older backups that hold entries the newer ones lack.
 - A refused translation cache save now writes rescue files instead of crashing.
 - Translation cache and provenance loads and saves now hold an inter-process file lock, so two concurrent runs cannot interleave a save; a lock not freed within two minutes refuses the save and writes rescue files.
 - A blank shipped translation value no longer aborts regeneration of its locale.

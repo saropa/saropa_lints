@@ -37,6 +37,23 @@ from scripts.modules._git_ops import tag_exists_on_remote
 # it inside a larger regex.
 _UNRELEASED_SUFFIX_PAT = r"\s*(?:-|—)\s*unreleas\w*"
 
+# Public changelog pages on saropa.com. Single source of the base URL for the
+# per-release [log] link, so a site move is a one-line change.
+CHANGELOG_PAGES_BASE_URL = "https://saropa.com/developers/saropa-lints/changelog"
+
+
+def changelog_page_url(version: str) -> str:
+    """URL of one release's row: the major's page plus the release anchor.
+
+    The anchor mirrors ``anchor_id`` in the saropa.com page builder
+    (``scripts/modules/dev_changelogs/parse.py``); any drift between the two
+    produces links that open the page but not the release.
+    """
+    major = version.split(".", 1)[0]
+    # "+" is spelled out so build "1.0.0+5" cannot collide with "1.0.0-5".
+    slug = re.sub(r"[^0-9A-Za-z]+", "-", version.replace("+", "-build-"))
+    return f"{CHANGELOG_PAGES_BASE_URL}/{major}.x/#v{slug.strip('-')}"
+
 
 def strip_unreleased_suffix(content: str) -> str:
     """Remove ' - Unreleased' (and typo variants) from versioned headings.
@@ -314,15 +331,15 @@ def check_changelog_overview(
     """Validate the ``[version]`` section's Overview intro and ``[log]`` link.
 
     Every released section opens with a user-facing Overview paragraph that
-    ends in a ``[log](.../vX.Y.Z/CHANGELOG.md)`` link pinned to THIS version's
-    git tag (see CHANGELOG.md MAINTENANCE NOTES). A missing intro ships a
-    release with no human-readable summary; a stale/wrong version in the link
-    points readers at the wrong tag snapshot.
+    ends in a ``[log](url)`` link to THIS version's row on the saropa.com
+    changelog pages (see CHANGELOG.md MAINTENANCE NOTES). A missing intro
+    ships a release with no human-readable summary; a stale/wrong version in
+    the link sends readers to another release.
 
     Returns:
         A list of human-readable problems; an empty list means the section is
         valid. ``version`` is the proposed publish version — the link must
-        carry ``v{version}``, not ``main`` or any prior tag.
+        equal ``changelog_page_url(version)`` exactly.
     """
     if not changelog_path.exists():
         return ["CHANGELOG.md not found."]
@@ -336,10 +353,8 @@ def check_changelog_overview(
     intro = body.split("\n###", 1)[0]
     intro = re.sub(r"^\s*-{3,}\s*$", "", intro, flags=re.MULTILINE).strip()
 
-    expected_link = (
-        f"[log](https://github.com/saropa/saropa_lints/blob/"
-        f"v{version}/CHANGELOG.md)"
-    )
+    expected_url = changelog_page_url(version)
+    expected_link = f"[log]({expected_url})"
     log_match = re.search(r"\[log\]\(([^)]+)\)", intro)
     # Prose remaining once the link is removed — distinguishes "intro missing"
     # from "link present but no summary text".
@@ -356,9 +371,11 @@ def check_changelog_overview(
             f"The [{version}] Overview has no [log](...) link. "
             f"End it with: {expected_link}"
         )
-    elif f"/blob/v{version}/" not in log_match.group(1):
+    # Exact comparison: a substring test would let "#v1-2-1" pass for a link
+    # to "#v1-2-10", or accept the wrong major's page.
+    elif log_match.group(1) != expected_url:
         problems.append(
-            f"The [{version}] [log] link does not point at tag v{version}. "
+            f"The [{version}] [log] link is not the v{version} changelog URL. "
             f"Found: {log_match.group(0)} -- expected: {expected_link}"
         )
     return problems
