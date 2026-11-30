@@ -66,9 +66,9 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.12.0] — Unreleased
+## [17.11.1] — Unreleased
 
-This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.12.0/CHANGELOG.md)
+This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
 
 ### Fixed (Extension)
 
