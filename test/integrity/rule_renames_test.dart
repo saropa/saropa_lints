@@ -26,6 +26,8 @@ void main() {
   final renames = (decoded['renames'] as List<dynamic>)
       .cast<Map<String, dynamic>>();
   final live = getAllDefinedRules();
+  // Root changelog only: the version check needs the current release headers,
+  // not those of archived releases.
   final changelog = File('CHANGELOG.md').readAsStringSync();
 
   test('registry has version 1 and entries', () {
@@ -83,11 +85,28 @@ void main() {
     }
   });
 
-  test('each old name appears in CHANGELOG.md', () {
+  test('each old name appears in the changelog or its archives', () {
+    // Old release sections get moved to changelog/<major>.x.md, so a rename
+    // recorded long enough ago is no longer in the root CHANGELOG.md.
+    final archives = Directory(
+      'changelog',
+    ).listSync().whereType<File>().where((f) => f.path.endsWith('.md'));
+    final history = [
+      changelog,
+      for (final f in archives) f.readAsStringSync(),
+    ].join('\n');
     final bad = [
       for (final r in renames)
-        if (!changelog.contains(r['old'] as String)) r['old'],
+        // Whole-identifier match: a mention of a longer rule name that merely
+        // starts or ends with the old name (e.g. `<old>_extended`) must not
+        // count as documenting the old one.
+        if (!RegExp(
+          '(?<![A-Za-z0-9_])'
+          '${RegExp.escape(r['old'] as String)}'
+          '(?![A-Za-z0-9_])',
+        ).hasMatch(history))
+          r['old'],
     ];
-    expect(bad, isEmpty);
+    expect(bad, isEmpty, reason: 'old names missing from changelog history');
   });
 }

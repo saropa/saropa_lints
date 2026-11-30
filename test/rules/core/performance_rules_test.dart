@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:saropa_lints/src/rules/core/performance_rules.dart';
 import 'package:test/test.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/resolved_rule_harness.dart';
+import '../../support/safe_delete.dart';
 
 /// Tests for 49 Performance lint rules.
 ///
@@ -288,6 +290,7 @@ void main() {
       () => PreferPoolPatternRule(),
     );
   });
+  _requireIsolateForHeavyBehaviorTests();
   group('Performance Rules - Fixture Verification', () {
     final fixtureDir = Directory('example/lib/performance');
     final fixtures = discoverFixtures(fixtureDir);
@@ -302,5 +305,114 @@ void main() {
         expect(file.existsSync(), isTrue);
       });
     }
+  });
+}
+
+/// Runs `require_isolate_for_heavy` for real against resolved source, inside a
+/// throwaway project, because its gate depends on the project's pubspec.
+void _requireIsolateForHeavyBehaviorTests() {
+  const pureDartPubspec = 'name: server_app\n';
+  const flutterPubspec =
+      'name: ui_app\ndependencies:\n  flutter:\n    sdk: flutter\n';
+
+  // Returns the 1-based lines the rule reports for [code] in such a project.
+  Future<List<int>> lines(String pubspec, String code) async {
+    final root = Directory.systemTemp.createTempSync('isolate_heavy_');
+    addTearDown(() => safeDeleteDir(root));
+    File('${root.path}/pubspec.yaml').writeAsStringSync(pubspec);
+    final diags = await runRuleResolved(
+      RequireIsolateForHeavyRule(),
+      code,
+      projectRoot: root,
+    );
+    return diags.map((d) => d.line).toList();
+  }
+
+  // Server handler: jsonEncode of a local variable (not an exempt literal).
+  const serverEncode = '''
+import 'dart:convert';
+import 'dart:io';
+
+Future<void> handleRequest(HttpResponse response) async {
+  final result = {'status': 'ok', 'count': 42};
+  response.write(jsonEncode(result));
+  await response.close();
+}
+''';
+
+  // Server handler: jsonDecode of the request body.
+  const serverDecode = '''
+import 'dart:convert';
+import 'dart:io';
+
+Future<void> handleRequest(HttpRequest request) async {
+  final body = await utf8.decoder.bind(request).join();
+  jsonDecode(body);
+}
+''';
+
+  // Pure-Dart repository: no Flutter import, plain dart:io file access.
+  const repository = '''
+import 'dart:convert';
+import 'dart:io';
+
+Future<Object?> load(File file) async {
+  final text = await file.readAsString();
+  return jsonDecode(text);
+}
+''';
+
+  // UI file: the unresolved Flutter import is what marks it as UI code.
+  const flutterUi = '''
+import 'dart:convert';
+import 'package:flutter/material.dart';
+
+Future<Object?> parse(String largeString) async {
+  return jsonDecode(largeString);
+}
+''';
+
+  group('require_isolate_for_heavy behavior', () {
+    test('no lint: server jsonEncode in a pure Dart project', () async {
+      expect(await lines(pureDartPubspec, serverEncode), isEmpty);
+    });
+
+    test('no lint: server jsonDecode of body in a pure Dart project', () async {
+      expect(await lines(pureDartPubspec, serverDecode), isEmpty);
+    });
+
+    test('no lint: non-UI file in a pure Dart project', () async {
+      expect(await lines(pureDartPubspec, repository), isEmpty);
+    });
+
+    test('lints: non-UI file in a Flutter project', () async {
+      expect(await lines(flutterPubspec, repository), [6]);
+    });
+
+    test('lints: Flutter UI file', () async {
+      expect(await lines(flutterPubspec, flutterUi), [5]);
+    });
+
+    // The file's own import is enough, whatever the pubspec says.
+    test('lints: Flutter import in an undeclared project', () async {
+      expect(await lines(pureDartPubspec, flutterUi), [5]);
+    });
+
+    // Guards the example fixture: it must still trigger on its BAD cases.
+    test('lints the BAD cases in the example fixture', () async {
+      final fixture = File(
+        'example/lib/performance/require_isolate_for_heavy_fixture.dart',
+      ).readAsStringSync();
+      final diags = await runRuleResolved(
+        RequireIsolateForHeavyRule(),
+        fixture,
+      );
+      // Compare with the markers so added fixture cases need no edit here.
+      final marked = '// expect_lint: require_isolate_for_heavy'
+          .allMatches(fixture)
+          .length;
+      expect(marked, greaterThan(0));
+      expect(diags, hasLength(marked));
+    });
   });
 }

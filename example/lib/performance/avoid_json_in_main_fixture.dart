@@ -103,6 +103,9 @@
 // Test fixture for: avoid_json_in_main
 // Source: lib\src\rules\performance_rules.dart
 
+// The Flutter import marks this file as UI code: without it the rule is
+// silent in a non-Flutter package such as this one.
+import 'package:flutter/foundation.dart' show Key;
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
 dynamic body;

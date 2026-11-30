@@ -16,6 +16,7 @@ import 'package:analyzer/dart/element/type.dart';
 import '../../async_context_utils.dart';
 import '../../fixes/performance/prefer_const_widgets_fix.dart';
 import '../../fixes/performance/replace_sync_file_io_fix.dart';
+import '../../import_utils.dart';
 import '../../saropa_lint_rule.dart';
 
 /// Warns when AnimatedList or AnimatedGrid items don't have keys.
@@ -263,37 +264,53 @@ class AvoidExpensiveBuildRule extends SaropaLintRule {
   }
 }
 
+// dart:core conversions whose `parse`/`tryParse` are cheap O(n) scans, not
+// the heavy JSON/format/IO parsing the performance rules target. Identified by
+// the RESOLVED result type (canonical display, reliable) so a genuinely heavy
+// `Foo.parse(...)` that returns a domain object still flags.
+const Set<String> _cheapParseResultTypes = <String>{
+  'int',
+  'double',
+  'num',
+  'bool',
+  'BigInt',
+  'DateTime',
+  'Uri',
+  'Duration',
+};
+
+/// True when [node] resolves to one of [_cheapParseResultTypes]. Unresolved
+/// nodes return false, so they still lint.
+bool _isCheapPrimitiveParse(MethodInvocation node) {
+  final DartType? type = node.staticType;
+  if (type == null) return false;
+  var name = type.getDisplayString();
+  // `int.tryParse` yields `int?`; nullability does not change the cost.
+  if (name.endsWith('?')) {
+    name = name.substring(0, name.length - 1);
+  }
+  return _cheapParseResultTypes.contains(name);
+}
+
+/// True when [node] is in code with no Flutter UI thread to block (server, CLI,
+/// pure Dart package), so "move this to an isolate to avoid jank" cannot apply.
+///
+/// Gated on the PROJECT, not on the file's imports: a Flutter app's repository
+/// and service files often import only `dart:io` or `package:http` yet still run
+/// on the UI isolate. An explicit Flutter import overrides the pubspec answer.
+/// An unknown project (no pubspec found) is not exempt.
+bool _hasNoUiThread(String filePath, AstNode node) {
+  final projectInfo = ProjectContext.getProjectInfo(filePath);
+  if (projectInfo == null || projectInfo.isFlutterProject) return false;
+  return !fileImportsPackage(node, const <String>{'package:flutter/'});
+}
+
 class _ExpensiveOperationVisitor extends RecursiveAstVisitor<void> {
   _ExpensiveOperationVisitor(this.reporter, this.code, this.expensiveOps);
 
   final SaropaDiagnosticReporter reporter;
   final LintCode code;
   final Set<String> expensiveOps;
-
-  // dart:core conversions whose `parse`/`tryParse` are cheap O(n) scans, not
-  // the heavy JSON/format/IO parsing this rule targets. Identified by the
-  // RESOLVED result type (canonical display, reliable) so a genuinely heavy
-  // `Foo.parse(...)` that returns a domain object still flags.
-  static const Set<String> _cheapParseResultTypes = <String>{
-    'int',
-    'double',
-    'num',
-    'bool',
-    'BigInt',
-    'DateTime',
-    'Uri',
-    'Duration',
-  };
-
-  bool _isCheapPrimitiveParse(MethodInvocation node) {
-    final DartType? type = node.staticType;
-    if (type == null) return false;
-    var name = type.getDisplayString();
-    if (name.endsWith('?')) {
-      name = name.substring(0, name.length - 1);
-    }
-    return _cheapParseResultTypes.contains(name);
-  }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
@@ -5055,11 +5072,23 @@ class PreferElementRebuildRule extends SaropaLintRule {
 
 /// Warns when heavy computation is done on the main isolate.
 ///
-/// Since: v4.1.8 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.1.8 | Updated: v17.13.0 | Rule version: v3
 ///
 /// Heavy computation on main isolate blocks UI (16ms budget per frame).
 /// Use `compute()` or `Isolate.run()` for JSON parsing, image processing,
 /// or data transforms.
+///
+/// Silent in projects without Flutter (server, CLI, pure Dart) unless the file
+/// imports `package:flutter/`: there is no frame budget to miss there.
+///
+/// Limitation: the nearest pubspec decides. A pure-Dart package (e.g. a shared
+/// monorepo package) consumed by a Flutter app is not reported, although it can
+/// run on the UI isolate. Conversely, `dart:io` server code inside a Flutter
+/// project still lints.
+///
+/// A `parse` call returning `int`, `double`, `num`, `bool`, `BigInt`,
+/// `DateTime`, `Uri` or `Duration` is exempt everywhere, including in Flutter
+/// apps: those conversions are too cheap to justify an isolate.
 ///
 /// **BAD:**
 /// ```dart
@@ -5095,7 +5124,7 @@ class RequireIsolateForHeavyRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_isolate_for_heavy',
-    '[require_isolate_for_heavy] Heavy computation such as JSON decoding, image processing, or data parsing runs on the main thread, blocking the UI event loop. This prevents frame rendering, freezes animations, and makes the app unresponsive to user input. On lower-end devices, operations exceeding 16ms per frame cause visible stutter and dropped frames that degrade the user experience. {v2}',
+    '[require_isolate_for_heavy] Heavy computation such as JSON decoding, image processing, or data parsing runs on the main thread, blocking the UI event loop. This prevents frame rendering, freezes animations, and makes the app unresponsive to user input. On lower-end devices, operations exceeding 16ms per frame cause visible stutter and dropped frames that degrade the user experience. {v3}',
     correctionMessage:
         'Use compute(_parse, data) or Isolate.run(() => _parse(data)) to run in background.',
     severity: DiagnosticSeverity.WARNING,
@@ -5126,13 +5155,19 @@ class RequireIsolateForHeavyRule extends SaropaLintRule {
       // spawn overhead exceeds the work, so it is never "heavy".
       if (_isBoundedJsonLiteralCall(node, methodName)) return;
 
+      // FP fix: matching `parse` by name alone also caught `int.parse`,
+      // `DateTime.parse`, `Uri.parse`, which are never worth an isolate.
+      if (methodName == 'parse' && _isCheapPrimitiveParse(node)) return;
+
+      // FP fix: server/CLI/pure-Dart code has no UI event loop to block.
+      if (_hasNoUiThread(context.filePath, node)) return;
+
       // Check if already inside compute() or Isolate.run()
       if (isInsideIsolate(node)) return;
 
       // Check if in async context (likely handling network response)
-      if (isInAsyncContext(node)) {
-        reporter.atNode(node);
-      }
+      if (!isInAsyncContext(node)) return;
+      reporter.atNode(node);
     });
   }
 
@@ -5253,12 +5288,20 @@ class AvoidFinalizerMisuseRule extends SaropaLintRule {
 
 /// Warns when jsonDecode is called on main thread without isolate.
 ///
-/// Since: v4.1.8 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.1.8 | Updated: v17.13.0 | Rule version: v3
 ///
 /// `[HEURISTIC]` - Detects jsonDecode without compute/isolate wrapper.
 ///
 /// `jsonDecode()` for large payloads (>100KB) blocks the main thread.
 /// Use `compute()` to parse JSON in a background isolate.
+///
+/// Silent in projects without Flutter (server, CLI, pure Dart) unless the file
+/// imports `package:flutter/`.
+///
+/// Limitation: the nearest pubspec decides. A pure-Dart package (e.g. a shared
+/// monorepo package) consumed by a Flutter app is not reported, although it can
+/// run on the UI isolate. Conversely, `dart:io` server code inside a Flutter
+/// project still lints.
 ///
 /// **BAD:**
 /// ```dart
@@ -5294,7 +5337,7 @@ class AvoidJsonInMainRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_json_in_main',
-    '[avoid_json_in_main] jsonDecode on main thread blocks UI for large payloads (100KB+). jsonDecode() for large payloads (>100KB) blocks the main thread. Use compute() to parse JSON in a background isolate. {v2}',
+    '[avoid_json_in_main] jsonDecode on main thread blocks UI for large payloads (100KB+). jsonDecode() for large payloads (>100KB) blocks the main thread. Use compute() to parse JSON in a background isolate. {v3}',
     correctionMessage:
         'Use compute(jsonDecode, data) or Isolate.run(() => jsonDecode(data)). Profile the affected code path to confirm the improvement under realistic workloads.',
     severity: DiagnosticSeverity.INFO,
@@ -5307,6 +5350,9 @@ class AvoidJsonInMainRule extends SaropaLintRule {
   ) {
     context.addMethodInvocation((MethodInvocation node) {
       if (node.methodName.name != 'jsonDecode') return;
+
+      // FP fix: server/CLI/pure-Dart code has no main UI thread to block.
+      if (_hasNoUiThread(context.filePath, node)) return;
 
       // Check if already inside compute() or Isolate.run()
       if (isInsideIsolate(node)) return;
@@ -5539,12 +5585,16 @@ class AvoidFullSyncOnEveryLaunchRule extends SaropaLintRule {
 
 /// Warns when an async method uses a Map cache without in-flight dedup.
 ///
-/// Since: v5.1.0 | Rule version: v1
+/// Since: v5.1.0 | Updated: v17.13.0 | Rule version: v2
 ///
 /// A **cache stampede** (thundering herd) occurs when multiple concurrent
 /// callers all miss the cache simultaneously and each triggers a separate
 /// expensive fetch. In Dart's async event loop, this is real: two `await`
 /// calls can both see an empty cache before either completes.
+///
+/// Reports only when one field or top-level `Map` is looked up and then
+/// written, with an `await` in between. Needs resolved types: local maps,
+/// parameters, and unresolved code are never reported.
 ///
 /// **BAD:**
 /// ```dart
@@ -5601,7 +5651,7 @@ class AvoidCacheStampedeRule extends SaropaLintRule {
         'awaits can interleave and all see the empty cache before any write '
         'completes. This causes redundant API calls, wasted bandwidth, '
         'potential server overload, and possible data corruption from race '
-        'conditions. {v1}',
+        'conditions. {v2}',
     correctionMessage:
         'Add an in-flight deduplication Map<String, Future<T>> and use the '
         '??= pattern: _inFlight[key] ??= fetch(key).then((data) { ... }). '
@@ -5609,94 +5659,175 @@ class AvoidCacheStampedeRule extends SaropaLintRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  static final List<RegExp> _cacheBodyRegex = [
-    RegExp(r'\bcontainsKey\b'),
-    RegExp(r'\['),
-    RegExp(r'\bputIfAbsent\b'),
-  ];
-
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
   ) {
     context.addMethodDeclaration((MethodDeclaration node) {
-      // Must be an async method returning Future
-      if (!node.isAbstract && node.body is! BlockFunctionBody) return;
       final FunctionBody body = node.body;
-      if (body is! BlockFunctionBody) return;
+      // A stampede needs an await between lookup and write, so only async
+      // block bodies can contain one (this also skips abstract methods).
+      if (body is! BlockFunctionBody || !body.isAsynchronous) return;
+      // A lock or `??=` is an explicit coalescing mechanism.
+      if (_dedupSourceRegex.hasMatch(body.toSource())) return;
 
-      final String bodySource = body.toSource();
+      // Collect lookups, awaits, and writes by resolved element, not by text:
+      // matching `[`, `!= null`, or any `x[y] =` flagged methods that merely
+      // assembled a local result map and had no cache at all.
+      final _CacheAccessCollector access = _CacheAccessCollector();
+      body.accept(access);
+      if (!access.populatesCacheAcrossAwait) return;
 
-      if (!_cacheBodyRegex.any((re) => re.hasMatch(bodySource))) return;
-      if (!RegExp(r'\bawait\b').hasMatch(bodySource)) return;
+      // Already deduplicated: concurrent callers share one pending future.
+      if (access.usesInFlightTracker || _declaresInFlightTracker(node)) return;
 
-      // Check for in-flight dedup or lock patterns (suppression)
-      if (_hasDeduplication(bodySource, node)) return;
-
-      // Look for the cache-miss-then-await pattern
-      if (_hasCacheMissThenAwait(body.block)) {
-        reporter.atToken(node.name, code);
-      }
+      reporter.atToken(node.name, code);
     });
   }
 
-  /// Checks if the method or enclosing class has in-flight dedup or a lock.
-  static bool _hasDeduplication(String bodySource, MethodDeclaration node) {
-    if (RegExp(r'\?\?=').hasMatch(bodySource)) return true;
-    if (RegExp(r'\bsynchronized\b').hasMatch(bodySource) ||
-        RegExp(r'\bLock\s*\(').hasMatch(bodySource)) {
-      return true;
-    }
+  static final RegExp _dedupSourceRegex = RegExp(
+    r'\?\?=|\bsynchronized\b|\bLock\s*\(',
+  );
 
-    // Check enclosing class for Map<String, Future<...>> field
+  /// Whether the type enclosing [node] has a field that tracks pending work.
+  ///
+  /// Reads the element model rather than the written type annotation, so an
+  /// inferred field (`final _inFlight = <String, Future<int>>{};`) counts.
+  static bool _declaresInFlightTracker(MethodDeclaration node) {
+    final Element? owner = node.declaredFragment?.element.enclosingElement;
+    if (owner is! InstanceElement) return false;
+    return owner.fields.any((field) => _isInFlightTracker(field.type));
+  }
+}
+
+/// Records how a method body touches class-level or top-level `Map` variables.
+///
+/// Local maps and parameters are ignored on purpose: they are not the shared
+/// cache that this rule is about.
+class _CacheAccessCollector extends RecursiveAstVisitor<void> {
+  /// Offset of the earliest lookup, per cache variable.
+  final Map<Element, int> _firstReads = <Element, int>{};
+
+  /// End offsets of the writes, per cache variable. The end (not the start) is
+  /// kept so `cache[k] = await fetch(k)` counts as writing after the await.
+  final Map<Element, List<int>> _writeEnds = <Element, List<int>>{};
+
+  final List<int> _awaitOffsets = <int>[];
+
+  /// Set when the body touches a pending-work tracker, including a top-level
+  /// one that the enclosing-type field check cannot see.
+  bool usesInFlightTracker = false;
+
+  /// True when one variable is read, then awaited past, then written.
+  bool get populatesCacheAcrossAwait => _writeEnds.entries.any((entry) {
+    final int? read = _firstReads[entry.key];
+    if (read == null) return false;
+    return entry.value.any(
+      (end) => _awaitOffsets.any((at) => at > read && at < end),
+    );
+  });
+
+  @override
+  void visitAwaitExpression(AwaitExpression node) {
+    _awaitOffsets.add(node.offset);
+    super.visitAwaitExpression(node);
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final VariableElement? variable = _sharedVariable(node);
+    if (variable != null && _isInFlightTracker(variable.type)) {
+      usesInFlightTracker = true;
+    }
+    super.visitSimpleIdentifier(node);
+  }
+
+  @override
+  void visitIndexExpression(IndexExpression node) {
+    final VariableElement? cache = _cacheOf(node.realTarget);
     final AstNode? parent = node.parent;
-    if (parent is ClassDeclaration) {
-      for (final ClassMember member in parent.bodyMembers) {
-        if (member is FieldDeclaration) {
-          final String? typeSource = member.fields.type?.toSource();
-          if (typeSource != null &&
-              typeSource.contains('Map') &&
-              typeSource.contains('Future')) {
-            return true;
-          }
-        }
+    if (cache != null) {
+      // `cache[k] = v` stores; every other index use is a lookup.
+      if (parent is AssignmentExpression && parent.leftHandSide == node) {
+        _addWrite(cache, parent.end);
+      } else {
+        _addRead(cache, node.offset);
       }
     }
-    return false;
+    super.visitIndexExpression(node);
   }
 
-  /// Detects: if (map.containsKey(x)) ... await ... map[x] = ...
-  static bool _hasCacheMissThenAwait(Block block) {
-    bool sawContainsKey = false;
-    bool sawAwait = false;
-    final containsKeyRegex = RegExp(r'\bcontainsKey\s*\(');
-    final notNullRegex = RegExp(r'!=\s*null\b');
-    final awaitRegex = RegExp(r'\bawait\s+');
-
-    for (final Statement stmt in block.statements) {
-      final String source = stmt.toSource();
-
-      if (containsKeyRegex.hasMatch(source) || notNullRegex.hasMatch(source)) {
-        sawContainsKey = true;
-      }
-      if (sawContainsKey && awaitRegex.hasMatch(source)) {
-        sawAwait = true;
-      }
-      // Pattern: cache[key] = value (cache write after await)
-      if (sawAwait && _isCacheWrite(source)) {
-        return true;
-      }
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final String name = node.methodName.name;
+    if (name == 'containsKey' || name == 'putIfAbsent') {
+      final VariableElement? cache = _cacheOf(node.realTarget);
+      if (cache != null) _addRead(cache, node.offset);
+      // putIfAbsent also stores the value, so it is a write as well.
+      if (cache != null && name == 'putIfAbsent') _addWrite(cache, node.end);
     }
-    return false;
+    super.visitMethodInvocation(node);
   }
 
-  /// Simple heuristic: assignment to a map index `xxx[yyy] = zzz`.
-  static bool _isCacheWrite(String source) {
-    // Look for pattern: identifier[...] = (not ==)
-    final RegExp pattern = RegExp(r'\w+\[.+\]\s*=(?!=)');
-    return pattern.hasMatch(source);
+  void _addRead(Element cache, int offset) {
+    // Traversal is in source order, so the first insert is the earliest read.
+    _firstReads.putIfAbsent(cache, () => offset);
   }
+
+  void _addWrite(Element cache, int end) {
+    _writeEnds.putIfAbsent(cache, () => <int>[]).add(end);
+  }
+
+  /// The shared `Map` variable that [target] refers to, or null.
+  static VariableElement? _cacheOf(Expression? target) {
+    // Accept `cache`, `this.cache`, and `Owner.cache` spellings.
+    final SimpleIdentifier? name = switch (target) {
+      SimpleIdentifier() => target,
+      PrefixedIdentifier() => target.identifier,
+      PropertyAccess() => target.propertyName,
+      _ => null,
+    };
+    if (name == null) return null;
+    final VariableElement? variable = _sharedVariable(name);
+    if (variable == null || _mapTypeOf(variable.type) == null) return null;
+    return variable;
+  }
+
+  /// The field or top-level variable behind [node]; null for locals, which
+  /// resolve to a variable element rather than an accessor.
+  static VariableElement? _sharedVariable(SimpleIdentifier node) {
+    final Element? element = node.element;
+    return element is PropertyAccessorElement ? element.variable : null;
+  }
+}
+
+/// The `Map<K, V>` view of [type] (itself or a supertype), or null.
+InterfaceType? _mapTypeOf(DartType type) {
+  if (type is! InterfaceType) return null;
+  if (type.isDartCoreMap) return type;
+  // LinkedHashMap, SplayTreeMap, and custom maps are caches too.
+  for (final InterfaceType supertype in type.allSupertypes) {
+    if (supertype.isDartCoreMap) return supertype;
+  }
+  return null;
+}
+
+/// Whether [type] can hold a pending computation for other callers to join:
+/// `Map<K, Future<V>>`, `Map<K, Completer<V>>`, `Future<Map>`, `Completer<Map>`.
+bool _isInFlightTracker(DartType type) {
+  final InterfaceType? map = _mapTypeOf(type);
+  if (map != null) return _isPending(map.typeArguments.last);
+  // A single pending load of the whole map also coalesces callers.
+  if (type is! InterfaceType || !_isPending(type)) return false;
+  return type.typeArguments.any((arg) => _mapTypeOf(arg) != null);
+}
+
+/// Whether [type] is a `Future`, `FutureOr`, or `Completer`.
+bool _isPending(DartType type) {
+  if (type.isDartAsyncFuture || type.isDartAsyncFutureOr) return true;
+  final Element? element = type.element;
+  return element?.name == 'Completer' && element?.library?.name == 'dart.async';
 }
 
 // =============================================================================

@@ -103,6 +103,13 @@
 // Test fixture for: require_isolate_for_heavy
 // Source: lib\src\rules\performance_rules.dart
 
+// Server-side (no lint) cases cannot share a Flutter-importing file. They are
+// asserted by test/rules/core/performance_rules_test.dart (inline server code)
+// and test/rules/core/require_isolate_for_heavy_resolved_test.dart (which also
+// runs require_isolate_for_heavy_server_fixture.dart).
+// The Flutter import marks this file as UI code: without it the rule is
+// silent in a non-Flutter package such as this one.
+import 'package:flutter/foundation.dart' show Key;
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
 dynamic json;
@@ -134,4 +141,21 @@ Future<void> _good818Literal(String message) async {
 // expect_lint: require_isolate_for_heavy
 Future<void> _bad818NonLiteral(String body) async {
   jsonDecode(body);
+}
+
+// BAD: a `parse` that returns a domain object still lints.
+// expect_lint: require_isolate_for_heavy
+Future<void> _bad818Parse(String body) async {
+  Report.parse(body); // LINT
+}
+
+// GOOD (FP guard): primitive conversions are cheap, never isolate work.
+Future<void> _good818Primitive(String text) async {
+  int.parse(text);
+  DateTime.parse(text);
+  Uri.parse(text);
+}
+
+class Report {
+  static Report parse(String source) => Report();
 }
