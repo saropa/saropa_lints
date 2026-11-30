@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: เปิด/ปิดการวินิจฉัยระดับคำเตือน",
   "command.toggleSeverityInfo.title": "Saropa Lints: ปิด-เปิด ข้อมูลการวินิจฉัย",
   "command.toggleSeverityHint.title": "Saropa Lints: เปิด/ปิดการวินิจฉัยระดับคำใบ้",
-  "command.toggleSeverityInline.title": "สลับ",
   "command.pickUiLanguage.title": "Saropa Lints: ภาษา / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: จัดการชุดกฎ",
   "command.openAnalysisOptimizer.title": "Saropa Lints: ตัวปรับแต่งการวิเคราะห์",

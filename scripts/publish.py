@@ -40,7 +40,11 @@ See scripts/README.md for the full architecture and module map.
 
 Extension localization: US English is the canonical maintainable source
 (``extension/package.nls.json``, ``extension/src/i18n/locales/en.json``).
-Publish only AUDITS locale coverage (``generate_locales.py --mode audit``);
+Publish blocks on the manifest key check
+(``extension/scripts/verify-manifest-nls-keys.mjs``), reports problems in the
+committed locale catalogs without blocking
+(``extension/scripts/i18n/catalog_gate.py``) and AUDITS locale coverage
+(``generate_locales.py --mode audit``, prompts Retry / Ignore / Abort);
 it never machine-translates. Closing gaps is an explicit, separate step —
 edit ``dictionaries.py`` or run the translator yourself with
 ``python extension/scripts/i18n/generate_locales.py`` (from repo root,

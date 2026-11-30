@@ -26,6 +26,7 @@ import platform
 import re
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -234,6 +235,65 @@ def extension_version_sync_error(
     return None
 
 
+def check_manifest_nls_keys(project_dir: Path) -> bool:
+    """Blocking manifest key check; True when publishing may continue.
+
+    Runs verify-manifest-nls-keys.mjs on its own because a broken manifest ships
+    a literal %key% in the VS Code UI. It must not be folded into the locale
+    catalog report below, which only warns. No "ignore" choice: Retry or Abort.
+    """
+    ext_dir = _extension_dir(project_dir)
+    script = ext_dir / "scripts" / "verify-manifest-nls-keys.mjs"
+    while True:
+        # A missing script or node fails the check: skipping would pass silently.
+        r = run_command(
+            ["node", str(script)],
+            ext_dir,
+            "Check extension manifest NLS keys",
+            allow_failure=True,
+        )
+        if r.returncode == 0:
+            return True
+        print_warning("Manifest NLS key check FAILED; the problems are listed above.")
+        try:
+            # Empty input aborts, so unattended input cannot loop forever.
+            raw = safe_input("  Retry after fixing? [r/A]: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return False
+        if not raw.startswith("r"):
+            return False
+
+
+def report_locale_catalog_findings(project_dir: Path) -> None:
+    """Report problems in the committed locale catalogs; never blocks.
+
+    Runs the same extension/scripts/i18n/catalog_gate.py as CI: committed files
+    only, no MT cache, nothing translated. Report only by owner decision, so
+    there is no prompt and no return value for a caller to act on. A checker
+    that crashes, times out or cannot start is warned about and also passes.
+    """
+    ext_dir = _extension_dir(project_dir)
+    gate = ext_dir / "scripts" / "i18n" / "catalog_gate.py"
+    try:
+        # allow_failure: a non-zero exit is a finding to print, not an error.
+        r = run_command(
+            [sys.executable, str(gate)],
+            ext_dir,
+            "Check committed locale catalogs (report only)",
+            allow_failure=True,
+            timeout=1800,
+        )
+    except Exception as exc:  # noqa: BLE001 - a broken checker must not block
+        print_warning(f"Locale catalog check could not run: {exc!r}. Publishing continues.")
+        return
+    if r.returncode != 0:
+        # The exit code also covers a crash or a missing script (output above).
+        print_warning(
+            f"Locale catalog check reported findings or did not finish (exit {r.returncode}); "
+            "see the output above. Report only: publishing continues."
+        )
+
+
 def audit_extension_locales(project_dir: Path) -> bool | None:
     """Audit (never translate) extension locale coverage before packaging.
 
@@ -252,12 +312,16 @@ def audit_extension_locales(project_dir: Path) -> bool | None:
     gen = i18n_dir / "generate_locales.py"
     if not gen.is_file():
         return None
+    # The audit reads dictionaries and the local MT cache; what actually ships is
+    # reported separately by report_locale_catalog_findings.
     r = run_command(
         # --mode audit => no translation, no locale-file rewrite, just the report.
         # --fail-on-missing turns a residual gap into a non-zero exit so the caller
         # treats False as a gate failure and prompts rather than shipping English.
         # --fail-on-drift catches curated/cognate keys that drifted from en.json.
         # --check-cognates validates COGNATES entries (conflicts, redundancies).
+        # No --fail-on-stale: stale dictionary entries are report-only, and the
+        # catalog check already prints them.
         [sys.executable, str(gen), "--mode", "audit", "--fail-on-missing",
          "--fail-on-drift", "--check-cognates"],
         i18n_dir,
@@ -379,6 +443,46 @@ def vsce_package_cmd(project_dir: Path, version: str) -> list[str]:
     return package_cmd
 
 
+# Everything the .vsix is allowed to contain. An allowlist, not a deny list: a
+# new build or test output folder then fails the publish instead of shipping
+# until someone notices (out-test/ and out-ux/ once made up most of the package).
+_VSIX_ALLOWED_ENTRIES = re.compile(
+    r"\[Content_Types\]\.xml"
+    r"|extension\.vsixmanifest"
+    # vsce lower-cases readme/changelog inside the archive.
+    r"|extension/(?i:readme\.md|changelog\.md|license(\.txt|\.md)?)"
+    r"|extension/package(\.nls(\.[a-z]+(-[a-z]+)?)?)?\.json"
+    r"|extension/(icon[^/]*\.png|sidebar-icon\.svg)"
+    r"|extension/dist/[^/]+\.js"
+    r"|extension/media/.+"
+)
+
+
+def unexpected_vsix_entries(vsix_path: Path) -> list[str]:
+    """Return the archive entries of *vsix_path* that must not ship."""
+    with zipfile.ZipFile(vsix_path) as archive:
+        names = archive.namelist()
+    return sorted(n for n in names if not _VSIX_ALLOWED_ENTRIES.fullmatch(n))
+
+
+def check_vsix_contents(vsix_path: Path) -> bool:
+    """Reject a packaged .vsix that carries files outside the allowlist.
+
+    A rejected archive is deleted: later publish steps treat the file's mere
+    presence as a successful package and would upload it.
+    """
+    extra = unexpected_vsix_entries(vsix_path)
+    if not extra:
+        return True
+    print_error(f"{vsix_path.name} contains {len(extra)} unexpected file(s):")
+    # Cap the listing; a leaked output folder can hold a thousand entries.
+    for name in extra[:20]:
+        print_error(f"  {name}")
+    print_error("Exclude them in extension/.vscodeignore, then package again.")
+    vsix_path.unlink()
+    return False
+
+
 def run_extension_package(project_dir: Path, version: str) -> Path | None:
     """Package .vsix with vsce. Returns path to .vsix or None on failure.
 
@@ -401,10 +505,11 @@ def run_extension_package(project_dir: Path, version: str) -> Path | None:
             print_error(r.stdout.strip())
         return None
 
-    if out_path.is_file():
-        return out_path
-
-    return next(project_dir.glob("*.vsix"), None)
+    vsix = out_path if out_path.is_file() else next(project_dir.glob("*.vsix"), None)
+    # vsce succeeding says nothing about what it packed; check the listing.
+    if vsix and not check_vsix_contents(vsix):
+        return None
+    return vsix
 
 
 def install_extension(vsix_path: Path) -> bool:
@@ -649,10 +754,11 @@ def publish_extension_to_ovsx(project_dir: Path, vsix_path: Path, version: str) 
 
 
 def prepare_extension_package(project_dir: Path, version: str) -> bool:
-    """Write the files the .vsix needs and run the locale coverage gate.
+    """Run the locale checks and write the files the .vsix needs.
 
     Everything here rewrites files or may prompt, so it runs on its own before
-    any build step. Returns False if the developer aborts at the locale gate.
+    any build step. Returns False if the developer aborts at the manifest key
+    check or the coverage audit; the locale catalog report never causes False.
 
     *version* is the pub.dev-style version and may carry a prerelease
     suffix (e.g. "1.2.3-beta.1"). The .vsix filename keeps that full
@@ -662,6 +768,11 @@ def prepare_extension_package(project_dir: Path, version: str) -> bool:
     beta iterations need distinct PATCH values or they collide at the
     Marketplace (see extension_version_for's docstring).
     """
+    # First, so an abort leaves package.json, changelog and README untouched.
+    if not check_manifest_nls_keys(project_dir):
+        return False
+    # Warnings only, so there is no result to check.
+    report_locale_catalog_findings(project_dir)
     if not set_extension_version(project_dir, version):
         print_warning("Could not set extension version in package.json")
     if not copy_changelog_to_extension(project_dir):

@@ -20,7 +20,7 @@ This guide is intentionally implementation-ready. Optional alignment with an ext
 |-------|--------|--------|
 | **L10N-01** Manifest NLS | **Done** | `extension/package.json` uses `%key%`; `extension/package.nls.json` is the English source; `extension/package.nls.<locale>.json` shipped for the default locale set; local guard `npm run verify-nls-keys` (runs `extension/scripts/verify-manifest-nls-keys.mjs`). |
 | **L10N-02** Runtime webviews | **Done** | All webview/dashboard surfaces now resolve user-facing text through `l10n()` + `en.json`: Findings, triage, command catalog, Package Vibrancy, wide-report host, **Code Health**, **Config Dashboard suppressions strip**, **Lints Config mirrors**, **Related Rule Telemetry**, **sidebar layout panel**, and **Security Posture tree**. Non-English catalogs regenerated via `generate_locales.py`. **Shipped runtime + manifest locales (24):** `ar, bn, de, es, fa, fil, fr, he, hi, id, it, ja, ko, nl, pl, pt, ru, sw, th, tr, uk, ur, vi, zh`. |
-| **L10N-03** CI quality gates | **Partial** | **CI runs manifest key coverage** (`node extension/scripts/verify-manifest-nls-keys.mjs` on every push/PR). Locale key parity, placeholder parity, and “no inline literals” lint are **not** automated yet; use `python extension/scripts/i18n/audit_coverage.py` locally for coverage reports. |
+| **L10N-03** CI quality gates | **Partial** | **CI blocks on manifest key coverage** (`node extension/scripts/verify-manifest-nls-keys.mjs`) and `l10n()` key resolution. Locale key and placeholder parity are reported, not blocking (`extension/scripts/i18n/catalog_gate.py`). A “no inline literals” lint for runtime strings is not automated; use `python extension/scripts/i18n/audit_coverage.py` locally for coverage reports. |
 
 ### Next work (ordered)
 
@@ -48,7 +48,8 @@ This guide is intentionally implementation-ready. Optional alignment with an ext
 ## CI and contributor workflow
 
 - After editing `extension/package.json` contributed labels or `extension/package.nls.json`, run under `extension/`: **`npm run verify-nls-keys`** (or from repo root: **`node extension/scripts/verify-manifest-nls-keys.mjs`**).
-- **GitHub Actions** (`ci.yml`, job `extension-manifest-nls`) runs the same manifest check so missing keys fail CI before merge.
+- **Blocking:** this manifest check runs in GitHub Actions (`ci.yml`, job `extension-manifest-nls`) and in the publish script. CI also blocks on `extension/scripts/check_l10n_keys.py --check-params`.
+- **Report only:** both also run `extension/scripts/i18n/catalog_gate.py` on the committed locale catalogs. Its findings are warnings; they never block a publish or fail CI.
 
 ---
 

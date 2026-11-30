@@ -29,6 +29,7 @@ from pathlib import Path
 
 from scripts.modules._extension_publish import (
     extension_exists,
+    check_vsix_contents,
     extension_vsix_path,
     prepare_extension_package,
     vsce_package_cmd,
@@ -260,5 +261,8 @@ def run_release_checks(
         return False
     if package and not extension_vsix_path(project_dir, version).is_file():
         print_warning("vsce reported success but the .vsix is missing.")
+        return False
+    # Same listing check as the sequential path; this lane runs vsce directly.
+    if package and not check_vsix_contents(extension_vsix_path(project_dir, version)):
         return False
     return True

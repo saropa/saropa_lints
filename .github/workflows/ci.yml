@@ -280,8 +280,8 @@ jobs:
 
   extension-manifest-nls:
     runs-on: ubuntu-latest
-    # Skip the redundant main-push run on release commits; see the analyze job.
-    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Release v') }}
+    # No release-commit skip, unlike the other jobs: publish.yml does not run
+    # these checks, so skipping here would leave the release commit unchecked.
     steps:
       - uses: actions/checkout@v5
         with:
@@ -290,13 +290,23 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      # Blocking: a broken key renders as a raw %key% in the VS Code UI.
       - name: Verify extension manifest NLS keys
         run: node extension/scripts/verify-manifest-nls-keys.mjs
-      # Fails when any literal l10n('key') in extension/src is missing from en.json
-      # or its call-site params do not match the catalog placeholders. Stops a raw
-      # key from rendering in the UI. Unused-key output is a warning only.
+      # Blocking. Fails when a literal l10n('key') in extension/src is missing
+      # from en.json or its params do not match the catalog placeholders.
       - name: Verify l10n keys resolve against en.json
         run: python3 extension/scripts/check_l10n_keys.py --check-params
+      # Everything below only reports: "|| echo" turns a failure or crash into a
+      # warning annotation, so the job stays green.
+      # The locale report compiles and runs the mocha locale parity test.
+      - name: Install extension dependencies
+        run: npm ci || echo "::warning title=Extension locale catalogs::npm ci failed, so the compile and parity checks cannot run."
+        working-directory: extension
+      # Same script as scripts/publish.py: every committed locale catalog and the
+      # Python i18n tests. It never translates.
+      - name: Report extension locale catalog findings (never fails)
+        run: python3 extension/scripts/i18n/catalog_gate.py || echo "::warning title=Extension locale catalogs::The locale catalog check reported findings or did not finish. See this step's log."
 
   # `baseline: date:` runs git against the working tree and compares paths, and
   # macOS has symlinked temp dirs (/var -> /private/var) that Linux lacks. The

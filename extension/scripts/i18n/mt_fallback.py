@@ -15,11 +15,15 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from dnt_terms import TERM_PATTERNS as _DNT_PATTERNS
+from dnt_terms import TERMS as _DNT_TERMS
 
 # Match `{token}` segments so machine translation cannot rename interpolation keys.
 _PLACEHOLDER_FULL = re.compile(r"\{[A-Za-z0-9_]+\}")
@@ -51,38 +55,10 @@ _SHIELD_CLOSE = "ZZ"
 # ALSO included: MT had transliterated/translated them too — "violations.json" ->
 # "الانتهاكات.json", "saropa_lints" -> "सरोपा_लिंट्स", "dart analyze" -> "تحليل الأسهم"
 # ("dart" read as the projectile). A code identifier is literal in every language.
-_DO_NOT_TRANSLATE = (
-    # Longest / most specific first.
-    "workspace.textDocuments",
-    "analysis_options",
-    "dev_dependencies",
-    "violations.json",
-    "pubspec.yaml",
-    "pubspec.lock",
-    "build_runner",
-    "saropa_lints",
-    "dart analyze",
-    "dart format",
-    "Drift Advisor",
-    "Saropa Lints",
-    # Product names: owner ruling, kept in English in every locale. Matching is
-    # case-sensitive, so the generic phrases "code health" / "package vibrancy"
-    # are still translated. bad_translations.PRODUCT_NAMES enforces the result.
-    "Package Vibrancy",
-    "Code Health",
-    "VS Code",
-    "pub.dev",
-    "GitHub",
-    "Flutter",
-    "OWASP",
-    "Daemon",
-    "SPDX",
-    "Dart",
-    "RSS",
-    "PID",
-    "OSV",
-    "Saropa",
-)
+# The list itself lives in do_not_translate.json (one copy for the shield, the
+# cached-value check and every output check); dnt_terms already sorts it longest
+# first. The Qwen prompt never sees these terms: they reach it as sentinels.
+_DO_NOT_TRANSLATE = _DNT_TERMS
 # Detects leftover sentinel residue from this or any past shield scheme so cached
 # values poisoned by the old noncharacter/PUA shields get re-fetched: ASCII core
 # "ZZ<n>ZZ", PUA "q<n>q", and the raw marker code points.
@@ -145,14 +121,131 @@ def _mt_env_enabled() -> bool:
     }
 
 
-def load_mt_cache() -> dict[str, str]:
-    if not _CACHE_PATH.is_file():
+class CacheLoadError(RuntimeError):
+    """An existing cache or provenance file could not be read as a JSON object.
+
+    Raised instead of returning an empty dict. The old loads treated "file not
+    read" the same as "no file yet", returned empty, and the next save replaced
+    the file on disk with that empty dict -- destroying cached translations or
+    the provenance records that protect ``manual`` values.
+    """
+
+
+class CacheSaveRefused(RuntimeError):
+    """A save would overwrite a cache or provenance file it must not replace.
+
+    Raised when the file on disk was never loaded by this process (a save without
+    a load, which is how an unisolated test replaced the real provenance file with
+    dummy keys) or when the save would shrink the file sharply.
+    """
+
+
+# Rotated pre-save backups kept per data file. More than one, so a second save
+# (or a second purge) can never overwrite the only good copy.
+_BACKUP_KEEP = 5
+# A save that leaves fewer than this share of the entries the file held when it
+# was last loaded or saved is refused unless the caller passes allow_shrink=True.
+# Every legitimate prune in this pipeline removes a small share of the entries.
+_SHRINK_FLOOR = 0.5
+# Entry count of each data file as last read from or written to disk by this
+# process. Absent means this process never loaded the file, so it has no
+# business overwriting it.
+_known_counts: dict[Path, int] = {}
+# Data files this process has already backed up, so a run backs a file up once
+# (before its first save) instead of copying 17 MB on every checkpoint.
+_backed_up: set[Path] = set()
+
+
+def _load_json_object(path: Path) -> dict:
+    """Read *path* as a JSON object. Only a missing file counts as empty.
+
+    A read error, invalid UTF-8, invalid JSON, or a non-object value raises
+    CacheLoadError naming the file, so no later save can run over it.
+    """
+    if not path.exists():
+        # First run: genuinely nothing cached yet. Recorded as known-empty so the
+        # first save may create the file.
+        _known_counts[path] = 0
         return {}
     try:
-        raw = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, dict) else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CacheLoadError(
+            f"{path} exists but could not be read ({exc}). It was left untouched. "
+            "Fix or restore it (rotated copies live in "
+            f"{path.parent / 'backups'}) before running again."
+        ) from exc
+    if not isinstance(raw, dict):
+        # Valid JSON of the wrong shape is just as unusable as invalid JSON and
+        # was previously ignored the same silent way.
+        raise CacheLoadError(
+            f"{path} holds JSON of type {type(raw).__name__}, not an object. "
+            "It was left untouched; fix or restore it before running again."
+        )
+    _known_counts[path] = len(raw)
+    return raw
+
+
+def _backup_once(path: Path) -> None:
+    """Copy *path* to a timestamped file under ``backups/`` before its first save.
+
+    Keeps the newest ``_BACKUP_KEEP`` copies per data file. The atomic writer only
+    guards against a half-written file, not against writing the wrong content, so
+    this copy is what makes a bad save recoverable.
+    """
+    if path in _backed_up or not path.is_file():
+        return
+    backup_dir = path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    target = backup_dir / f"{path.stem}.{stamp}{path.suffix}"
+    # Two runs in the same second must not overwrite each other's backup.
+    n = 1
+    while target.exists():
+        target = backup_dir / f"{path.stem}.{stamp}_{n}{path.suffix}"
+        n += 1
+    shutil.copy2(path, target)
+    _backed_up.add(path)
+    # Names sort chronologically (zero-padded stamp), so the oldest come first.
+    old = sorted(backup_dir.glob(f"{path.stem}.*{path.suffix}"))
+    for stale in old[:-_BACKUP_KEEP]:
+        try:
+            stale.unlink()
+        except OSError:
+            # A locked old backup is harmless; keeping one extra copy is fine.
+            pass
+
+
+def _save_guarded(path: Path, data: dict[str, str], *, allow_shrink: bool) -> None:
+    """Write *data* to *path* only when that cannot destroy what is on disk.
+
+    Refuses (CacheSaveRefused) when the file exists but this process never loaded
+    it, or when *data* would drop below ``_SHRINK_FLOOR`` of the known entry count
+    and the caller did not ask for a prune. Backs the file up once per process
+    before the first overwrite.
+    """
+    if path.exists():
+        known = _known_counts.get(path)
+        if known is None:
+            raise CacheSaveRefused(
+                f"refusing to overwrite {path}: this process never loaded it, so "
+                "saving would replace its contents. Load it first."
+            )
+        if not allow_shrink and known and len(data) < known * _SHRINK_FLOOR:
+            raise CacheSaveRefused(
+                f"refusing to overwrite {path}: the save would shrink it from "
+                f"{known} to {len(data)} entries. The file was left untouched."
+            )
+        _backup_once(path)
+    _stream_dict_to_json(path, data)
+    # The new on-disk size becomes the baseline, so a later sharp drop within the
+    # same run is still caught.
+    _known_counts[path] = len(data)
+
+
+def load_mt_cache() -> dict[str, str]:
+    """Load the translation cache. Missing file = empty; unreadable = CacheLoadError."""
+    return _load_json_object(_CACHE_PATH)
 
 
 def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
@@ -200,9 +293,12 @@ def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
         raise
 
 
-def save_mt_cache(cache: dict[str, str]) -> None:
-    """Persist the translation cache to disk (atomic, streaming)."""
-    _stream_dict_to_json(_CACHE_PATH, cache)
+def save_mt_cache(cache: dict[str, str], *, allow_shrink: bool = False) -> None:
+    """Persist the translation cache to disk (atomic, streaming, guarded).
+
+    *allow_shrink* lets a deliberate large prune through the shrink guard.
+    """
+    _save_guarded(_CACHE_PATH, cache, allow_shrink=allow_shrink)
 
 
 # ---------------------------------------------------------------------------
@@ -227,20 +323,31 @@ _CHECKPOINT_EVERY = 25
 
 
 def load_provenance() -> None:
-    """Load the provenance sidecar into the module dict. Call once per run."""
+    """Load the provenance sidecar into the module dict. Call once per run.
+
+    Missing file = empty. An unreadable file raises CacheLoadError BEFORE the
+    module dict is touched, so a failed load can neither leave the dict empty nor
+    let a later save replace the file (the previous version cleared first and
+    swallowed the error).
+    """
+    raw = _load_json_object(_PROVENANCE_PATH)
     _provenance.clear()
-    if _PROVENANCE_PATH.is_file():
-        try:
-            raw = json.loads(_PROVENANCE_PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                _provenance.update({str(k): str(v) for k, v in raw.items()})
-        except (json.JSONDecodeError, OSError):
-            pass
+    _provenance.update({str(k): str(v) for k, v in raw.items()})
 
 
-def save_provenance() -> None:
-    """Persist the engine-provenance sidecar to disk (atomic, streaming)."""
-    _stream_dict_to_json(_PROVENANCE_PATH, _provenance)
+def save_provenance(
+    data: dict[str, str] | None = None, *, allow_shrink: bool = False,
+) -> None:
+    """Persist the engine-provenance sidecar to disk (atomic, streaming, guarded).
+
+    *data* defaults to the live module dict; the parallel checkpoint passes a
+    snapshot because workers are still writing to the live one. Routing that
+    checkpoint through here (it used to call the raw writer directly) puts every
+    provenance write behind the same load/shrink guard and backup.
+    """
+    _save_guarded(
+        _PROVENANCE_PATH, _provenance if data is None else data, allow_shrink=allow_shrink,
+    )
 
 
 def provenance_of(locale: str, text: str) -> str | None:
@@ -400,11 +507,10 @@ def _cache_key(locale: str, text: str, engine: str = "google") -> str:
 
 
 # Word-boundary patterns for brand terms (no letter on either side) so "Saropa"
-# is shielded but a hypothetical "Saropas" would not be half-shielded.
-_BRAND_PATTERNS: dict[str, re.Pattern[str]] = {
-    term: re.compile(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])")
-    for term in _DO_NOT_TRANSLATE
-}
+# is shielded but a hypothetical "Saropas" would not be half-shielded. Shared
+# with dnt_terms.missing_terms, so the output check counts exactly what the
+# shield masked.
+_BRAND_PATTERNS: dict[str, re.Pattern[str]] = _DNT_PATTERNS
 
 
 def _sentinel(index: int) -> str:
@@ -527,19 +633,13 @@ def _translate_masked_with_timeout(
     return out[0]
 
 
-_SKIP_EXACT: frozenset[str] = frozenset({
-    "Daemon",
-    "PID",
-    "RSS",
-})
-
-
 def should_skip_machine_translate(text: str) -> bool:
     s = text.strip()
     if not s:
         return True
-    if s in _SKIP_EXACT:
-        return True
+    # A whole-string do-not-translate term ("Daemon", "PID", "RSS") is caught by
+    # the pure-brand check below; the separate _SKIP_EXACT copy of three terms it
+    # once had here was one of the divergent lists.
     # Letter-grade badges (vibrancy summary); MT would turn "A" into words.
     if len(s) == 1 and s.isalpha() and s.isupper():
         return True
@@ -1014,7 +1114,7 @@ def _prefetch_parallel(
                 # during iteration" crashed a run). dict(d) is a single atomic
                 # C-level copy under the GIL, so write from a snapshot.
                 save_mt_cache(dict(cache))
-                _stream_dict_to_json(_PROVENANCE_PATH, dict(_provenance))
+                save_provenance(dict(_provenance))
     except BaseException:
         # Hard abort (second Ctrl-C): drop queued work instead of waiting for
         # every remaining string to run to completion.

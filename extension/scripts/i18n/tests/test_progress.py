@@ -69,7 +69,9 @@ class TestPrefetchProgressCallback(unittest.TestCase):
         # One call per string, monotonically increasing done, constant total.
         self.assertEqual([d for d, _, _ in calls], [1, 2, 3])
         self.assertTrue(all(t == 3 for _, t, _ in calls))
-        self.assertEqual([s for _, _, s in calls], texts)
+        # Qwen requests run in parallel, so completion order is not input order;
+        # comparing in order made this fail at random.
+        self.assertEqual(sorted(s for _, _, s in calls), sorted(texts))
 
     def test_no_callback_when_progress_is_none(self) -> None:
         # Backward-compatible: the parameter is optional and defaults to no-op.

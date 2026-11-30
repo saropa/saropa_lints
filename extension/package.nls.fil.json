@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: I-toggle ang mga Diagnostic na Babala",
   "command.toggleSeverityInfo.title": "Saropa Lints: I-toggle ang mga Diagnostic na Info",
   "command.toggleSeverityHint.title": "Saropa Lints: I-toggle ang mga Diagnostic na Hint",
-  "command.toggleSeverityInline.title": "Iugot",
   "command.pickUiLanguage.title": "Saropa Lints: Wika / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: Pamahalaan ang mga Rule Pack",
   "command.openAnalysisOptimizer.title": "Saropa Lints: Optimizer ng Pagsusuri",

@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_locales as v  # noqa: E402
 
-ALLOW = {"values": {"ok"}, "words": {"dart"}, "keys": ["brand.*"], "reviewed_ok": {}}
+ALLOW = {"values": {"ok"}, "words": {"dart"}, "keys": ["brand.n"], "reviewed_ok": {}}
 
 
 class VerifyTests(unittest.TestCase):
@@ -41,6 +41,28 @@ class VerifyTests(unittest.TestCase):
         # Locale identical to English: only the untranslated, non-allowlisted value is reported.
         r = self.audit(en, en)
         self.assertEqual([x["key"] for x in r["identical"]], ["a"])
+
+    def test_keys_are_exact_names(self):
+        # A wildcard exempted strings added later; it must no longer match.
+        self.assertTrue(v.key_allowed("brand.n", ["brand.n"]))
+        self.assertFalse(v.key_allowed("brand.n", ["brand.*"]))
+
+    def test_exemptions_are_separate(self):
+        # Each list switches off its own check only, never the other one.
+        en = v.flatten({"a": "Dismiss", "b": "Open the file"})
+        loc = v.flatten({"a": "Tu es viré, tout de suite!", "b": "Open the file"})
+        identical_only = dict(ALLOW, reviewed_ok={"fr": {"a", "b"}})
+        r = v.audit_pair(en, loc, identical_only, "fr")
+        self.assertEqual(r["identical"], [])
+        self.assertEqual([x["key"] for x in r["suspicious"]], ["a"])
+        label_only = dict(ALLOW, reviewed_label_ok={"fr": {"a", "b"}})
+        r = v.audit_pair(en, loc, label_only, "fr")
+        self.assertEqual(r["suspicious"], [])
+        self.assertEqual([x["key"] for x in r["identical"]], ["b"])
+
+    def test_shipped_allowlist_has_no_wildcards(self):
+        allow = v.load_allow(v.HERE / "english_allowed.json")
+        self.assertEqual([k for k in allow["keys"] if "*" in k], [])
 
     def test_suspicious_dismiss(self):
         r = self.audit({"a": "Dismiss"}, {"a": "Tu es viré, tout de suite!"})

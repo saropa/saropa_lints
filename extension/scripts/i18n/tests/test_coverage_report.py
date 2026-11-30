@@ -36,6 +36,24 @@ class TestRender(unittest.TestCase):
         self.assertIn("Overall: 69%", md)
 
 
+class TestNeverRoundsUpTo100(unittest.TestCase):
+    """99.5% and above used to round to 100 and hide the picker badge."""
+
+    def test_coverage_pct(self) -> None:
+        self.assertEqual(cr.coverage_pct(2000, 2000, 0), 100)
+        self.assertEqual(cr.coverage_pct(1999, 2000, 1), 99)
+        self.assertEqual(cr.coverage_pct(1997, 2000, 3), 99)
+        # Missing strings win even if the translated count says otherwise.
+        self.assertEqual(cr.coverage_pct(2000, 2000, 1), 99)
+        self.assertEqual(cr.coverage_pct(0, 0, 0), 100)
+        self.assertEqual(cr.coverage_pct(50, 100, 50), 50)
+
+    def test_overall_and_bar_floor(self) -> None:
+        locales = {"de": {"coveragePct": 100}, "ar": {"coveragePct": 99}}
+        self.assertEqual(cr.overall_pct(locales), 99)
+        self.assertEqual(cr.bar(99), "█" * 9 + "░")
+
+
 class TestUpdateReadme(unittest.TestCase):
     def _tmp(self, text: str) -> Path:
         d = tempfile.mkdtemp()

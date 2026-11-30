@@ -148,7 +148,7 @@
       },
       {
         "command": "saropaLints.scan.configurePerformance",
-        "title": "Saropa Lints: Scan Performance and Memory Settings…"
+        "title": "%command.scan.configurePerformance.title%"
       },
       {
         "command": "saropaLints.enableRulePack",
@@ -225,12 +225,12 @@
       },
       {
         "command": "saropaLints.openProjectHealthDashboard",
-        "title": "Saropa Lints: Open Saropa Project Map Dashboard",
+        "title": "%command.openProjectHealthDashboard.title%",
         "icon": "$(flame)"
       },
       {
         "command": "saropaLints.toggleProjectMapCodeLensHeat",
-        "title": "Saropa Lints: Toggle Saropa Project Map Heat CodeLens (in-editor)",
+        "title": "%command.toggleProjectMapCodeLensHeat.title%",
         "icon": "$(flame)"
       },
       {
@@ -1426,7 +1426,7 @@
           "saropaLints.projectMap.codeLensHeat": {
             "type": "boolean",
             "default": false,
-            "description": "Show per-function complexity 'heat' as in-editor CodeLens above functions (from the last Saropa Project Map scan). Off by default to avoid clutter; toggle with 'Saropa Lints: Toggle Saropa Project Map Heat CodeLens'."
+            "description": "%config.property.projectMap.codeLensHeat.description%"
           },
           "saropaLints.tier": {
             "type": "string",
@@ -1464,11 +1464,11 @@
               "deep"
             ],
             "enumDescriptions": [
-              "Parallel syntactic scan: a large project in about a minute, modest memory. Type-based rules are skipped; you are offered the deep scan afterwards.",
-              "Type-aware scan through the analysis daemon: finds more, but takes roughly 3 files/second and several GB of memory."
+              "%config.property.scanOnSave.baselineMode.enum.fast%",
+              "%config.property.scanOnSave.baselineMode.enum.deep%"
             ],
             "default": "fast",
-            "markdownDescription": "How **Scan Whole Project for Issues** runs. **fast** (default) uses parallel workers and finishes a large project in about a minute; **deep** resolves types for every file and can take tens of minutes and ~4 GB of memory. Both check free memory first and offer the lighter option when the machine is tight."
+            "markdownDescription": "%config.property.scanOnSave.baselineMode.markdownDescription%"
           },
           "saropaLints.scan.performanceProfile": {
             "type": "string",
@@ -1478,41 +1478,41 @@
               "fast"
             ],
             "enumDescriptions": [
-              "At most 2 workers and a quarter of free memory. Best for laptops and small machines; the editor stays responsive.",
-              "Leaves one core free and uses up to half of free memory. Recommended for most machines.",
-              "Uses every core and up to 70% of free memory. Finishes sooner but can slow the rest of your computer while it runs."
+              "%config.property.scan.performanceProfile.enum.gentle%",
+              "%config.property.scan.performanceProfile.enum.balanced%",
+              "%config.property.scan.performanceProfile.enum.fast%"
             ],
             "default": "balanced",
-            "markdownDescription": "How much of this computer whole-project scans may use. Run **Saropa Lints: Scan Performance and Memory Settings…** to see what each profile means on your machine. Scans always slow themselves down if free memory runs low."
+            "markdownDescription": "%config.property.scan.performanceProfile.markdownDescription%"
           },
           "saropaLints.scan.maxWorkers": {
             "type": "number",
             "default": 0,
             "minimum": 0,
             "maximum": 32,
-            "markdownDescription": "Maximum parallel scan workers. **0** (default) chooses automatically from the performance profile, your CPU count and free memory."
+            "markdownDescription": "%config.property.scan.maxWorkers.markdownDescription%"
           },
           "saropaLints.scan.maxMemoryMb": {
             "type": "number",
             "default": 0,
             "minimum": 0,
-            "markdownDescription": "Memory budget in MB for a scan. **0** (default) derives it from the performance profile and free memory. A scan sheds workers when it nears this, and stops early with partial results if one worker still exceeds it. Also bounds the type-aware daemon (it restarts itself above this)."
+            "markdownDescription": "%config.property.scan.maxMemoryMb.markdownDescription%"
           },
           "saropaLints.scan.lowPriority": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Run scan processes at reduced CPU priority so the editor stays responsive. Turn off only if scans take too long on a machine you are not using."
+            "markdownDescription": "%config.property.scan.lowPriority.markdownDescription%"
           },
           "saropaLints.scan.maxIssues": {
             "type": "number",
             "default": 0,
             "minimum": 0,
-            "markdownDescription": "Maximum non-error issues a scan reports. **0** (default) reports everything; errors are never capped. Set a number only if the Problems panel becomes slow on a very large project. Does not affect the analyzer plugin's own `max_issues` limit (set that in `analysis_options_custom.yaml`)."
+            "markdownDescription": "%config.property.scan.maxIssues.markdownDescription%"
           },
           "saropaLints.scan.notifyOnPressure": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Show a notification, with one-click fixes, when a scan slows itself down or a heavy scan is skipped because the computer is low on memory."
+            "markdownDescription": "%config.property.scan.notifyOnPressure.markdownDescription%"
           },
           "saropaLints.runAnalysisAfterConfigChange": {
             "type": "boolean",
@@ -1971,14 +1971,14 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "description": "Display name for this registry"
+                  "description": "%config.property.packageVibrancy.registries.name.description%"
                 },
                 "packages": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "description": "Package names hosted on this registry"
+                  "description": "%config.property.packageVibrancy.registries.packages.description%"
                 }
               }
             }

@@ -140,6 +140,8 @@ class TestPackageExtensionWritesSafeVersion(unittest.TestCase):
         with mock.patch.object(self._mod, "copy_changelog_to_extension", return_value=True), \
              mock.patch.object(self._mod, "copy_readme_to_extension", return_value=True), \
              mock.patch.object(self._mod, "audit_extension_locales", return_value=None), \
+             mock.patch.object(self._mod, "check_manifest_nls_keys", return_value=True), \
+             mock.patch.object(self._mod, "report_locale_catalog_findings"), \
              mock.patch.object(self._mod, "regenerate_rule_catalog", return_value=True), \
              mock.patch.object(self._mod, "run_extension_compile", return_value=True), \
              mock.patch.object(self._mod, "run_extension_package", return_value=None):

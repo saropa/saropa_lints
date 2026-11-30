@@ -35,8 +35,10 @@ function loadAllow(): Allow {
   };
 }
 
-function keyAllowed(key: string, patterns: string[]): boolean {
-  return patterns.some((p) => key === p || (p.endsWith('*') && key.startsWith(p.slice(0, -1))));
+// Exact names only, matching key_allowed in verify_locales.py: a "namespace.*"
+// wildcard exempted strings added later that nobody had reviewed.
+function keyAllowed(key: string, keys: string[]): boolean {
+  return keys.includes(key);
 }
 
 /** True when an English value has real (non-allowlisted) words, so staying English is a defect. */
@@ -46,15 +48,31 @@ function hasRealWords(ev: string, words: Set<string>): boolean {
     .replace(/(?:https?|command|file):\/\/\S+|command:[\w.\-?=%&/,]+/g, ' ')
     .replace(/\{[A-Za-z_][\w.]*\}/g, ' ')
     .replace(/\[[^\]]*\]\(([^)]*)\)/g, ' ');
-  // Product names stay English by ruling, so they never count as untranslated words.
-  const prose = PRODUCT_NAMES.reduce((s, name) => s.split(name).join(' '), stripped);
+  // Do-not-translate terms stay English by design, so they never count as
+  // untranslated words. Longest first, so "Saropa Lints" is removed as one unit.
+  const prose = DNT.terms.reduce((s, term) => s.split(term).join(' '), stripped);
   return (prose.match(/[A-Za-z]{3,}/g) ?? []).some((w) => !words.has(w.toLowerCase()));
 }
 
+interface DoNotTranslate { terms: string[]; productNames: string[] }
+
+/**
+ * scripts/i18n/do_not_translate.json is the one list the MT shield and the Python
+ * checks read too; this test used to keep its own copy of the product names.
+ * Terms are sorted longest first to match dnt_terms.py.
+ */
+function loadDoNotTranslate(): DoNotTranslate {
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'i18n', 'do_not_translate.json'), 'utf8'));
+  const terms = [...(d.terms ?? [])].sort((a: string, b: string) => b.length - a.length);
+  return { terms, productNames: d.product_names ?? [] };
+}
+
+const DNT = loadDoNotTranslate();
+
 // Product names that stay English in every locale (owner ruling). Case-sensitive:
-// lowercase "code health" is ordinary prose and is translated. Mirrors
-// PRODUCT_NAMES in bad_translations.py.
-const PRODUCT_NAMES = ['Package Vibrancy', 'Code Health'];
+// lowercase "code health" is ordinary prose and is translated. Only these are
+// hard-gated on the shipped catalogs here; bad_translations.py checks every term.
+const PRODUCT_NAMES = DNT.productNames;
 
 const ALLOW = loadAllow();
 
@@ -206,6 +224,14 @@ describe('locale parity', () => {
     assert.ok(!mtEchoProblems('Type ٻ', 'ٻ لکھیں', 'ur').includes('sindhi'));
     // An excused letter must not hide a second one that English lacks.
     assert.ok(mtEchoProblems('Type ٻ', 'ٻ ٽ', 'ur').includes('sindhi'));
+  });
+
+  // Guards the shared file itself: an empty or unreadable list would silently
+  // disable both the product-name gate and the identical-value exemption.
+  it('loads the shared do-not-translate list', () => {
+    assert.ok(DNT.terms.length > 0, 'do_not_translate.json has no terms');
+    assert.deepStrictEqual(PRODUCT_NAMES.filter((n) => !DNT.terms.includes(n)), []);
+    assert.ok(PRODUCT_NAMES.includes('Code Health'));
   });
 
   it('requires product names in English and codicons intact', () => {

@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: Uyarı Tanılama Aç/Kapat",
   "command.toggleSeverityInfo.title": "Saropa Lints: Bilgi Tanılama Aç/Kapat",
   "command.toggleSeverityHint.title": "Saropa Lints: İpucu Tanılama Aç/Kapat",
-  "command.toggleSeverityInline.title": "Döndür",
   "command.pickUiLanguage.title": "Saropa Lints: Dil / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: Kural Paketlerini Yönetin",
   "command.openAnalysisOptimizer.title": "Saropa Lints: Analiz Optimizasyonu",

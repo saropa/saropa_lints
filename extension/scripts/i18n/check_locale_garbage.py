@@ -24,6 +24,9 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 EXT = HERE.parent.parent
+# Sibling import must work whether this runs as a script or is imported.
+sys.path.insert(0, str(HERE))
+from dnt_terms import TERMS as DNT_TERMS  # noqa: E402
 
 # Single source of truth for leaked MT/LLM prompt fragments. Matched
 # case-insensitively, and ONLY in prompt-header position (see _MARKER_RE): at the
@@ -90,7 +93,9 @@ _HAN_RUN_RE = re.compile("[一-鿿㐀-䶿]{%d,}" % _KO_MIN_HAN_RUN)
 
 # CJK locales: an untranslated Latin sentence is suspect, but technical tokens
 # are legitimately Latin. Words in this set (lowercase) are ignored when
-# counting Latin words in a ja/zh/ko value.
+# counting Latin words in a ja/zh/ko value. Generic technical words only:
+# brand and product terms come from do_not_translate.json (see
+# _looks_like_untranslated_sentence), never from a copy here.
 PROTECTED_TOKENS: frozenset[str] = frozenset({
     "path", "pubspec", "lock", "yaml", "dart", "flutter", "sdk", "saropa",
     "lints", "owasp", "json", "csv", "html", "api", "url", "cli", "npm",
@@ -191,6 +196,12 @@ def _script_reasons(locale: str, value: str, english: str) -> list[str]:
 def _looks_like_untranslated_sentence(value: str) -> bool:
     """True for a ja/zh/ko value that is a Latin prose sentence with no CJK."""
     text = _STRIP_RE.sub(" ", value)
+    # Do-not-translate terms (do_not_translate.json) are Latin in every locale by
+    # design, so remove them as whole phrases before counting Latin words. Taken
+    # from the shared list rather than copied into PROTECTED_TOKENS, which holds
+    # generic single technical words and would otherwise drift from the shield.
+    for term in DNT_TERMS:
+        text = text.replace(term, " ")
     if any(_in_ranges(ch, _HAN + _KANA + _HANGUL) for ch in text):
         return False
     words = [w for w in _WORD_RE.findall(text) if w.lower() not in PROTECTED_TOKENS]

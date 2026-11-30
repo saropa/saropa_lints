@@ -112,7 +112,9 @@ class TestPosixKillShape(unittest.TestCase):
                 mock.patch.object(qe.os, "killpg", create=True) as killpg, \
                 mock.patch.object(qe, "_wait_pid_gone", return_value=False), \
                 mock.patch.object(qe, "_pid_alive", return_value=False):
-            qe._terminate_tree(777)
+            # Only the daemon path signals the group; without the flag the code
+            # calls the real os.kill on whatever process holds PID 777.
+            qe._terminate_tree(777, is_daemon=True)
         self.assertEqual(
             [c.args for c in killpg.call_args_list],
             [(777, signal.SIGTERM), (777, _FAKE_SIGKILL)],
@@ -124,10 +126,12 @@ class TestPosixKillShape(unittest.TestCase):
         with mock.patch.object(qe.sys, "platform", "linux"), \
                 mock.patch.object(qe.signal, "SIGKILL", _FAKE_SIGKILL, create=True), \
                 mock.patch.object(qe.os, "killpg", create=True,
-                                  side_effect=ProcessLookupError), \
+                                  side_effect=OSError), \
                 mock.patch.object(qe.os, "kill", create=True) as kill, \
                 mock.patch.object(qe, "_wait_pid_gone", return_value=True):
-            qe._terminate_tree(888)
+            # is_daemon=True so the group attempt happens; a generic OSError (not
+            # "already gone") is what sends it to the bare-PID fallback.
+            qe._terminate_tree(888, is_daemon=True)
         self.assertEqual(kill.call_args.args, (888, signal.SIGTERM))
 
 

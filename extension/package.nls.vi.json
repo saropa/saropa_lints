@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: Chuyển đổi Cảnh báo Chẩn đoán",
   "command.toggleSeverityInfo.title": "Saropa Lints: Chuyển đổi Thông tin Chẩn đoán",
   "command.toggleSeverityHint.title": "Saropa Lints: Chuyển đổi Gợi ý Chẩn đoán",
-  "command.toggleSeverityInline.title": "Chuyển đổi",
   "command.pickUiLanguage.title": "Saropa Lints: Ngôn ngữ / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: Quản lý gói quy tắc",
   "command.openAnalysisOptimizer.title": "Saropa Lints: Bộ Tối Ưu Hóa Phân Tích",

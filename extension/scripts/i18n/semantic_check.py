@@ -11,7 +11,7 @@ model (default ``bge-m3``, multilingual) and compares cosine similarity. It is N
 MT pipeline and writes nothing to the translation cache. Output is advisory (soft):
 precision is UNMEASURED, so nothing here auto-deletes or gates CI.
 
-  python semantic_check.py --locales de,ja --limit 200 --out D:\\tmp\\semantic_check.json
+  python semantic_check.py --locales de,ja --limit 200 --out <path>.json
 """
 from __future__ import annotations
 
@@ -26,8 +26,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # sibling imports work as script or module
 
 from verify_locales import discover, flatten  # noqa: E402  (path tweak first)
+from ollama_config import ollama_base_url  # noqa: E402
 
-OLLAMA_URL = "http://localhost:11434/api/embed"
+# Same endpoint resolution as qwen_engine (OLLAMA_HOST, default localhost:11434);
+# this was a second hard-coded copy of the URL.
+OLLAMA_URL = f"{ollama_base_url()}/api/embed"
 DEFAULT_MODEL = "bge-m3"
 BATCH = 32  # strings per request; keeps each HTTP body small on an 8 GB GPU
 
@@ -99,7 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--locales", default="", help="comma list; default all")
     ap.add_argument("--limit", type=int, default=100, help="lowest-similarity rows per locale")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--out", default=r"D:\tmp\semantic_check.json")
+    # Unset -> timestamped file under <ext>/reports/ (the generator's convention);
+    # the old default was one developer's machine path (D:\tmp\...).
+    ap.add_argument("--out", default=None,
+                    help="review queue JSON (default: <ext>/reports/<day>/<stamp>_semantic_check.json)")
     ap.add_argument("--ext", default=str(HERE.parent.parent))
     args = ap.parse_args(argv)
 
@@ -109,7 +115,13 @@ def main(argv: list[str] | None = None) -> int:
         result[locale] = rank(pairs, args.model, args.limit)
         worst = result[locale][0]["similarity"] if result[locale] else None
         print(f"{locale}: {len(pairs)} pairs, lowest similarity {worst}")
-    out = Path(args.out)
+    if args.out:
+        out = Path(args.out)
+    else:
+        # Lazy: only needed when no --out was given; the helper is the single
+        # owner of the reports/<day>/<stamp>_ layout.
+        from generate_locales import timestamped_report_path
+        out = timestamped_report_path(Path(args.ext), "semantic_check.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"review queue -> {out}")

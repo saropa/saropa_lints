@@ -300,6 +300,8 @@
     "src/i18n/l10nParsers.ts",
     "src/test/l10nParsers.test.ts",
     "src/test/i18n/localeParity.test.ts",
+    "src/test/i18n/manifestNlsVerify.test.ts",
+    "src/test/i18n/runtimeLocale.test.ts",
     "src/audit/audit-command.ts",
     "src/audit/audit-report-panel.ts",
     "src/audit/audit-report-html.ts",

@@ -2,6 +2,14 @@
 src/**
 test/**
 out/**
+# Compiler output of tsconfig.test.json and tsconfig.ux.json. Without these the
+# .vsix carried ~1000 test files, including extra copies of every locale catalog.
+out-test/**
+out-ux/**
+# Local run residue: Playwright results, pytest cache and the watcher log.
+test-results/**
+.pytest_cache/**
+.watcher.log
 # Dev-only fixtures and outputs that bloated the .vsix to 1200 files / 17.7 MB:
 # test-ux ships ~10 MB of UX screenshots, and reports/ ships dozens of 1 MB+
 # i18n translation-audit .md files. Neither is loaded at runtime, and the audit
@@ -16,7 +24,7 @@ reports/**
 # Shipping scripts/ also leaked the MT cache (mt_strings.json), whose high-entropy
 # translated strings trip Open VSX's secret scanner and block publication.
 scripts/**
-tsconfig.json
+tsconfig*.json
 node_modules/**
 .gitignore
 package-lock.json

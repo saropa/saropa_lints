@@ -22,10 +22,12 @@ def _fake_qwen(locale: str, text: str) -> str:
 class _IsolatedCacheTest(unittest.TestCase):
     """Points every cache path and the provenance dict at throwaway state.
 
-    Mocking save_mt_cache / save_provenance is not enough: the parallel
-    checkpoint calls _stream_dict_to_json(_PROVENANCE_PATH, ...) directly, so
-    this file overwrote the developer's real provenance file with dummy keys.
-    Redirecting the paths covers every writer, including ones added later.
+    Mocking save_mt_cache / save_provenance was not enough: the parallel
+    checkpoint used to call _stream_dict_to_json(_PROVENANCE_PATH, ...)
+    directly, so this file overwrote the developer's real provenance file with
+    dummy keys. (It now goes through save_provenance and its save-without-load
+    guard, but) redirecting the paths covers every writer, including ones added
+    later.
     """
 
     def setUp(self) -> None:

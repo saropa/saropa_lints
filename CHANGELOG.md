@@ -66,12 +66,18 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.11.1] — Unreleased
+## [17.12.0] — Unreleased
 
-This release improves the reliability of the release tooling. Lint rules and the VS Code extension behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
+This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.12.0/CHANGELOG.md)
 
 ### Fixed (Extension)
 
+- The extension download no longer includes development test files, so it is much smaller; no action required.
+- A Traditional Chinese display language now shows the extension's own panels in English instead of Simplified Chinese; no action required.
+- Several command titles and setting descriptions can now be translated, and show in English until translations are added; no action required.
+- In a project pinned with FVM, the Version compatibility card now reads the Dart and Flutter versions from the pinned SDK instead of `.dart_tool/`, which records whichever SDK last ran `pub get`. When the pinned SDK is not installed, or packages were resolved with a different Flutter, the card warns, gives no upgrade advice and keeps Apply disabled.
+- The card no longer says a release "works with this project" when the lowest Dart allowed by `pubspec.yaml` cannot run it; it names the newest release that fits instead.
+- Apply, Enable, Initialize config, Set tier, Create baseline, the version check and the Welcome panel's rule count now run `pub get` and `dart run` with the project's SDK (Dart-Code settings, `.fvm/flutter_sdk` or the FVM cache) instead of the Dart on PATH, so they no longer rewrite `pubspec.lock` for a different SDK. They refuse to run when the FVM-pinned SDK is not installed, and the rule count is skipped when running it could change the lock.
 - In a pinned project whose FVM SDK is not installed, the Version compatibility card no longer fills in Flutter package pins from the Flutter on PATH; no action required.
 - On Windows, FVM's global folder in the home directory is no longer mistaken for a project pin; no action required.
 - Suspending or shutting down scan on save while a scan is starting no longer leaves a background scan process running; no action required.
@@ -80,12 +86,22 @@ This release improves the reliability of the release tooling. Lint rules and the
 
 ### Internal
 
+- The publish script rejects an extension package that contains any file outside the expected runtime set.
+- The manifest check now also fails on literal user-facing text and on English manifest keys that nothing uses.
+- New Portuguese machine translations are requested as Brazilian Portuguese, matching the existing text.
 - The publish script sets test concurrency from the CPU count, capped at 8 and lowered when free memory is short, so tests start without a tuning step. Set `SAROPA_TEST_MAX_J` to override it.
 - A publish test run may take up to two hours before it is stopped, so a slow but progressing run can finish.
 - A test retry after a compiler crash uses half the concurrency, which relieves the pressure behind the crash.
 - The publish script now runs the full test suite when git fails or times out while listing changes, instead of treating that as nothing to test.
 - New files that git does not track yet now select their tests, and a test run stopped at its time limit is always reported as a failure.
 - Retrying a publish test run that did not finish now reruns the full test list; only a completed run narrows the retry to its failed files.
+- The translation cache and provenance loads now stop with an error naming the file when it exists but cannot be read, instead of continuing empty and overwriting it on the next save. Saves refuse to replace a file the run never loaded or to shrink it by more than half, and keep five timestamped backups of each file under `.cache/backups/`.
+- Every translation stage now reads one do-not-translate list (`extension/scripts/i18n/do_not_translate.json`). `JSON`, `Ollama`, `Markdown` and `Saropa Log Capture` are now kept verbatim, and the bad-translation detector fails any dropped term, not only the two product names.
+- The translation scripts read the Ollama address from `OLLAMA_HOST`, the Qwen context size and temperature from `SAROPA_QWEN_NUM_CTX` and `SAROPA_QWEN_TEMPERATURE`, and write their default reports under `extension/reports/` instead of a fixed `D:\tmp` path.
+- CI (release commits included) and the publish script, including publishing an existing `.vsix`, now report problems in the committed locale catalogs (`extension/scripts/i18n/catalog_gate.py`) as warnings that never block; the manifest key check still blocks.
+- Locale coverage is rounded down, so 100% means nothing is missing, and a string is no longer counted twice.
+- The translation checks now flag letters from a foreign script in every locale, keep the identical-to-English and short-label exemptions separate, and list exempt keys by exact name instead of wildcards.
+- The i18n README describes the current engines, checks and settings.
 
 ---
 
@@ -118,9 +134,6 @@ The command-line reports and the VS Code extension now invite a rating with link
 
 - A scan that finishes while the rating request is still open no longer shows a second one. No action required.
 - The Version compatibility card no longer enables Apply or Preview diff when it says no action is needed, so a working version constraint is not rewritten. No action required.
-- In a project pinned with FVM, the Version compatibility card now reads the Dart and Flutter versions from the pinned SDK instead of `.dart_tool/`, which records whichever SDK last ran `pub get`. When the pinned SDK is not installed, or packages were resolved with a different Flutter, the card warns, gives no upgrade advice and keeps Apply disabled.
-- The card no longer says a release "works with this project" when the lowest Dart allowed by `pubspec.yaml` cannot run it; it names the newest release that fits instead.
-- Apply, Enable, Initialize config, Set tier, Create baseline, the version check and the Welcome panel's rule count now run `pub get` and `dart run` with the project's SDK (Dart-Code settings, `.fvm/flutter_sdk` or the FVM cache) instead of the Dart on PATH, so they no longer rewrite `pubspec.lock` for a different SDK. They refuse to run when the FVM-pinned SDK is not installed, and the rule count is skipped when running it could change the lock.
 
 ### Internal
 

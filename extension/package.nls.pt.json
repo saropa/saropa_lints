@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: Alternar Avisos de Diagnóstico",
   "command.toggleSeverityInfo.title": "Saropa Lints: Alternar diagnósticos informativos",
   "command.toggleSeverityHint.title": "Saropa Lints: Alternar Dicas de Diagnóstico",
-  "command.toggleSeverityInline.title": "Alternar",
   "command.pickUiLanguage.title": "Saropa Lints: Língua / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: Gerenciar Packs de Regras",
   "command.openAnalysisOptimizer.title": "Saropa Lints: Otimizador de análise",

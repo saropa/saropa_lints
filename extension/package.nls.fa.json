@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: تغییر وضعیت تشخیص هشدارها",
   "command.toggleSeverityInfo.title": "Saropa Lints: تغییر وضعیت تشخیص‌های اطلاعاتی",
   "command.toggleSeverityHint.title": "Saropa Lints: تغییر وضعیت تشخیص‌های راهنمایی",
-  "command.toggleSeverityInline.title": "تoggل",
   "command.pickUiLanguage.title": "Saropa Lints: Language / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: مدیریت بسته‌های قاعده",
   "command.openAnalysisOptimizer.title": "Saropa Lints: بهینه سازی تحلیل",

@@ -33,9 +33,11 @@ URL = re.compile(r"(?:https?|command|file)://\S+|command:[\w.\-?=%&/,]+")
 WORD = re.compile(r"[A-Za-z]{3,}")
 # VS Code icon tokens such as "$(warning)"; a translated one renders as text.
 CODICON = re.compile(r"\$\([^)]*\)")
-# Product names kept in English by ruling, so they never count as untranslated.
-# bad_translations.PRODUCT_NAMES is the same pair (it fails a translated name).
-PRODUCT_NAMES = ("Package Vibrancy", "Code Health")
+# Both lists come from do_not_translate.json (the copy that used to live here
+# drifted from the MT shield). PRODUCT_NAMES (owner ruling) is re-exported for
+# bad_translations; DNT_TERMS is every term MT must leave verbatim, so none of
+# them counts as an untranslated English word.
+from dnt_terms import PRODUCT_NAMES, TERMS as DNT_TERMS  # noqa: E402
 
 
 def flatten(obj, prefix=""):
@@ -80,7 +82,9 @@ def real_words(s: str, allowed_words: set) -> list[str]:
     s = URL.sub(" ", s)
     s = PH.sub(" ", s)
     s = MD_LINK.sub(" ", s)
-    for name in PRODUCT_NAMES:
+    # Terms stay English by design, so they are never "real words" left
+    # untranslated. Longest first (DNT_TERMS order), so "Saropa Lints" goes as one.
+    for name in DNT_TERMS:
         s = s.replace(name, " ")
     return [w for w in WORD.findall(s) if w.lower() not in allowed_words]
 
@@ -116,16 +120,27 @@ def load_allow(path: Path) -> dict:
         "values": {v.lower() for v in d.get("values", [])},
         "words": {w.lower() for w in d.get("words", [])},
         "keys": list(d.get("keys", [])),
+        # Two separate per-locale exemptions on purpose: one list used to switch off
+        # both checks, so confirming a cognate also hid a bad short-label rendering.
         "reviewed_ok": {l: set(v) for l, v in d.get("reviewed_ok", {}).items()},
+        "reviewed_label_ok": {l: set(v) for l, v in d.get("reviewed_label_ok", {}).items()},
     }
 
 
-def key_allowed(key: str, patterns) -> bool:
-    return any(key == p or (p.endswith("*") and key.startswith(p[:-1])) for p in patterns)
+def key_allowed(key: str, keys) -> bool:
+    """True when *key* is listed by its exact name.
+
+    Prefix wildcards ("namespace.*") were removed: they exempted every string
+    added to the namespace later, which nobody had reviewed.
+    """
+    return key in keys
 
 
 def audit_pair(en: dict, loc: dict, allow: dict, locale: str = "") -> dict:
+    # reviewed_ok: confirmed that staying English is right (identical check only).
     reviewed = allow.get("reviewed_ok", {}).get(locale, set())
+    # reviewed_label_ok: confirmed that a short label reads right (suspicious only).
+    label_reviewed = allow.get("reviewed_label_ok", {}).get(locale, set())
     res = {c: [] for c in CLASSES}
     for k in sorted(en):
         if k not in loc:
@@ -145,7 +160,7 @@ def audit_pair(en: dict, loc: dict, allow: dict, locale: str = "") -> dict:
         if lv == ev and k not in reviewed and not key_allowed(k, allow["keys"]) and ev.strip().lower() not in allow["values"]:
             if real_words(ev, allow["words"]):
                 res["identical"].append({"key": k, "en": ev})
-        s = None if k in reviewed else suspicious(str(ev), lv)
+        s = None if k in label_reviewed else suspicious(str(ev), lv)
         if s:
             res["suspicious"].append({"key": k, "en": ev, "value": lv, "score": round(s[0], 2), "reason": s[1]})
     for k in sorted(loc):

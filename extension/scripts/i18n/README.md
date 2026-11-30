@@ -1,96 +1,173 @@
-# Extension i18n generator
+# Extension i18n pipeline
+
+Generates the localized files from the English sources:
+
+| English source | Generated per locale |
+|---|---|
+| `extension/package.nls.json` (manifest) | `extension/package.nls.<locale>.json` |
+| `extension/src/i18n/locales/en.json` (runtime) | `extension/src/i18n/locales/<locale>.json` |
+
+Locales: `ar, bn, de, es, fa, fil, fr, he, hi, id, it, ja, ko, nl, pl, pt, ru,
+sw, th, tr, uk, ur, vi, zh`.
+
+`zh` is Simplified Chinese. A Traditional Chinese display language (`zh-tw`,
+`zh-hk`, `zh-mo`, or any `zh-Hant` tag) shows the extension's panels in English.
+New Portuguese machine translations are requested as Brazilian Portuguese.
 
 ## Rules (read first)
 
-- **Never run `generate_locales.py` without machine translation enabled**
-  (`SAROPA_I18N_MACHINE_TRANSLATE=1` and its dependencies). Without it the
-  script fills missing keys with English, which then ships as "translated".
-- Translations are self-enforced by `verify_locales.py` (stdlib, no network) and
-  by the mocha test `src/test/i18n/localeParity.test.ts`.
+- Translating is a separate, explicit operation. Publish and CI never translate.
+- Do not hand-edit generated locale files or `locale_coverage.json`.
+- A run without a working engine aborts for a locale before it would overwrite
+  an existing translation with English (`--allow-english-fallback` overrides).
+  Missing keys with no translation are still written as English, so do not run
+  the generator without machine translation enabled.
 
-### Adding a string
+## Adding a string
 
-1. Add the key to `src/i18n/locales/en.json` (runtime) or `package.nls.json` (manifest).
-2. Run `python3 scripts/i18n/verify_locales.py --json /tmp/audit.json`; it lists
-   missing keys, placeholder mismatches, identical-to-English values,
-   empty values and suspicious short labels per locale.
-3. Fill in translations for every locale. `{name}` tokens, backticked code and
-   markdown/command links must match English exactly.
-4. Re-run the verifier, `python3 -m unittest discover scripts/i18n/tests`, and
-   the mocha parity test. All must pass.
+1. Add the key to `src/i18n/locales/en.json` (runtime) or `package.nls.json`
+   (manifest).
+2. Generate the translations (see Translating).
+3. Run the catalog check (see Checks) and fix what it reports.
 
-Brand names, code tokens and legitimate identical cognates go in
-`english_allowed.json` (`values`, `words`, `keys`). The parity test only warns on
-identical-to-English until `FAIL_ON_IDENTICAL` in `localeParity.test.ts` is set to `true`.
+`{name}` tokens, `$(icon)` codicons, backticked code, markdown/command links and
+do-not-translate terms must match English exactly.
 
-
-Generates localized JSON files from English sources for:
-
-- `extension/package.nls.<locale>.json`
-- `extension/src/i18n/locales/<locale>.json`
-
-## Usage
+## Translating
 
 From the repository root:
 
 ```bash
-python extension/scripts/i18n/generate_locales.py
+py -3 extension/scripts/generate_translations.py                   # all locales
+py -3 extension/scripts/generate_translations.py --locales bn,de   # a subset
+py -3 extension/scripts/generate_translations.py --no-commit       # no auto-commit
 ```
 
-**Full runtime + manifest locale fill (machine translation):** install the optional
-dependency, opt in with the environment variable, then run the same script:
+The wrapper sets `SAROPA_I18N_MACHINE_TRANSLATE=1`, runs `generate_locales.py`
+and commits the files the run changed.
+
+Engines: **Qwen on a local Ollama is primary**; Google (`deep-translator`,
+`pip install -r extension/scripts/i18n/requirements.txt`) is the per-string
+fallback, and the primary when Qwen is unavailable or `SAROPA_SKIP_QWEN=1`.
+Curated entries in `dictionaries.py` win over both.
+
+`--mode` (a menu is shown on a terminal when omitted):
+
+| Mode | Translates |
+|---|---|
+| `gaps` | untranslated strings only |
+| `upgrade` | gaps, plus Google, English and legacy entries again with Qwen |
+| `all` | everything except manual overrides |
+| `audit` | nothing; writes the gap and low-quality report |
+
+Manual overrides: `generate_locales.py --set LOCALE "English" "Translation"`,
+`--unset LOCALE "English"`, `--show LOCALE [FILTER]`.
+
+### Settings
+
+| Environment variable | Effect |
+|---|---|
+| `OLLAMA_HOST` | Ollama address, in any form Ollama accepts (default `http://localhost:11434`) |
+| `SAROPA_QWEN_MODEL` | model tag, instead of the one chosen from the GPU |
+| `SAROPA_QWEN_NUM_CTX` | context size |
+| `SAROPA_QWEN_TEMPERATURE` | sampling temperature |
+| `SAROPA_QWEN_TIMEOUT` | seconds per request (default 90) |
+| `SAROPA_QWEN_PARALLEL` | parallel requests |
+| `SAROPA_SKIP_QWEN=1` | use Google only |
+
+### Cache and provenance
+
+`.cache/mt_strings.json` (translations) and `.cache/mt_provenance.json` (which
+engine produced each, or `manual`) are git-ignored and local to one machine.
+
+- Only a missing file counts as empty. An unreadable or malformed file stops the
+  run and is left untouched.
+- A save is refused if the run never loaded the file, or if it would shrink it by
+  more than half (deliberate prunes are exempt).
+- The five newest pre-save copies of each file are kept in `.cache/backups/`.
+
+## Do-not-translate terms
+
+`do_not_translate.json` is the one list of terms that stay verbatim (case
+sensitive). The MT shield, the Python checks and the TypeScript parity test all
+read it. `product_names` is the subset the parity test also hard-fails on.
+
+## Checks
+
+One command runs the locale catalog checks that CI (`ci.yml`, job
+`extension-manifest-nls`) and the publish script run. It reads committed files
+only and never translates:
 
 ```bash
-pip install -r extension/scripts/i18n/requirements.txt
-# Windows PowerShell:
-$env:SAROPA_I18N_MACHINE_TRANSLATE = "1"; python extension/scripts/i18n/generate_locales.py
-# bash:
-SAROPA_I18N_MACHINE_TRANSLATE=1 python extension/scripts/i18n/generate_locales.py
+npm ci --prefix extension          # once
+python extension/scripts/i18n/catalog_gate.py
 ```
 
-Curated entries in `dictionaries.py` still win when present; everything else is
-translated via Google (through `deep-translator`) and cached under
-`extension/scripts/i18n/.cache/` (gitignored). Ship the generated
-`package.nls.<locale>.json` and `src/i18n/locales/<locale>.json` in git so CI
-does not need network.
+| Step | Reports |
+|---|---|
+| `verify-manifest-nls-keys.mjs` | unresolved `%key%`, literal manifest text, unused `package.nls.json` key |
+| `check_l10n_keys.py --check-params` | `l10n()` keys or parameters that do not match `en.json` |
+| `verify_locales.py` | missing, extra, empty, placeholder mismatch, identical to English, suspicious short label |
+| `bad_translations.py --check` | leaked prompt or sentinel, loop, run-on, wrong or foreign script, dropped term, blocklisted rendering |
+| `check_locale_garbage.py` | leaked prompt text, repeated characters, wrong script |
+| `catalog_gate.py --stale` | `dictionaries.py` entry whose English text no longer exists |
+| `unittest discover scripts/i18n/tests` | pipeline tests |
+| `localeParity.test.ts` | missing keys, placeholders, identical values, MT echo, product names |
 
-Or from ``extension/scripts/i18n`` (imports resolve):
+**The catalog check only reports.** Its findings, and a crash of the check
+itself, are warnings: CI stays green (warning annotation) and publish continues
+without a prompt. It exits 1 on findings so the callers can print the warning.
+The publish script runs it before packaging and before publishing an existing
+`.vsix`.
+
+Two checks block, run separately from this report:
+
+- `verify-manifest-nls-keys.mjs`: CI, and the publish script (retry or abort).
+- `check_l10n_keys.py --check-params`: CI only.
+
+Publish also runs `generate_locales.py --mode audit --fail-on-missing
+--fail-on-drift --check-cognates`. The audit reads dictionaries and the local
+cache, so its result differs per machine; on a failure it prompts retry, ignore
+or abort.
+
+### Allowlist (`english_allowed.json`)
+
+| Field | Exempts |
+|---|---|
+| `values` | exact English values, from the identical check |
+| `words` | words that do not count as untranslated English |
+| `keys` | exact key names, from the identical check (no wildcards) |
+| `reviewed_ok` | `{locale: [keys]}`, from the identical check only |
+| `reviewed_label_ok` | `{locale: [keys]}`, from the suspicious check only |
+
+Add a known-wrong rendering to `bad_translations_blocklist.json`, and an invented
+sentence to `invented_phrases.json`. A flagged cache entry is dropped and
+translated again on the next generation run; manual overrides are never dropped.
+
+## Coverage
+
+`generate_locales.py` (audit or translation run) writes
+`src/i18n/locale_coverage.json` and the coverage block in the root `README.md`.
+A string counts as missing when the dictionary and cache have no translation or
+the committed catalog lacks it or holds garbage. Percentages are rounded down,
+so 100 means nothing is missing. The language picker badges anything below 100.
 
 ```bash
-python generate_locales.py
+python extension/scripts/i18n/coverage_report.py
 ```
 
-Default locales (24 non-English, alphabetically by code in the script):
-
-- `ar, bn, de, es, fa, fil, fr, he, hi, id, it, ja, ko, nl, pl, pt, ru, sw, th, tr, uk, ur, vi, zh`
-
-## Manifest migration
+## Other tools
 
 ```bash
-python extension/scripts/i18n/migrate_manifest_nls.py
+python extension/scripts/i18n/migrate_manifest_nls.py   # move manifest text to %key%
+python extension/scripts/i18n/audit_coverage.py         # writes extension/reports/i18n_coverage_report.md
 ```
 
-## Coverage audit
+## UI language setting
 
-```bash
-python extension/scripts/i18n/audit_coverage.py
-```
-
-Writes:
-
-- `extension/reports/i18n_coverage_report.md`
-
-## Notes
-
-- The script is modular: CLI, translation engine, phrase dictionaries, and file IO are separated.
-- Placeholder tokens like `{target}` and markdown/command links are preserved.
-- Unknown phrases use **machine translation** when `SAROPA_I18N_MACHINE_TRANSLATE=1` and
-  `deep-translator` is installed; otherwise they stay English until you add a
-  dictionary entry or run with MT enabled.
-- **Curated overrides:** add high-value phrases to `dictionaries.py` so they beat MT
-  (product names, tone, or strings MT mishandles).
-
-## Product note (UI language setting)
-
-- **`saropaLints.uiLanguage`** is written to **User** settings from the sidebar picker so saves succeed reliably on all hosts and **the same language applies in every workspace** (product default; confirmed maintainer intent).
-- **Per-workspace** UI language is **not** implemented; adding it would require a new product decision and a safe workspace-write path (workspace saves previously failed for some hosts with “not a registered configuration”).
+- `saropaLints.uiLanguage` is written to **User** settings from the sidebar
+  picker, so saves succeed on all hosts and the same language applies in every
+  workspace (product default).
+- A per-workspace UI language is not implemented. It needs a product decision and
+  a safe workspace-write path (workspace saves failed on some hosts with "not a
+  registered configuration").

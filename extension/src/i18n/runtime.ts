@@ -87,6 +87,8 @@ export function getSupportedLocaleCount(): number {
 /**
  * Maps free-form locale input to a catalog key present in `catalogs`.
  * Lowercases, prefers exact keys, then primary language subtag before `en`.
+ * Traditional Chinese is the exception: it resolves to `en` (see
+ * `isTraditionalChinese`).
  * Aliases cover legacy OS tags (`iw`→Hebrew, `tl`→Filipino).
  */
 const LOCALE_ALIASES: Readonly<Record<string, string>> = {
@@ -94,11 +96,30 @@ const LOCALE_ALIASES: Readonly<Record<string, string>> = {
     tl: 'fil',
 };
 
+/** Regions whose Chinese is written in Traditional script when no script is tagged. */
+const TRADITIONAL_CHINESE_REGIONS: ReadonlySet<string> = new Set(['tw', 'hk', 'mo']);
+
+/**
+ * True for Chinese tags that call for Traditional script. The only Chinese
+ * catalog (`zh`) is Simplified, so base-subtag fallback must not apply to these.
+ */
+function isTraditionalChinese(subtags: readonly string[]): boolean {
+    const [base, ...rest] = subtags;
+    if (base !== 'zh') return false;
+    // An explicit script subtag outranks the region (zh-Hans-HK is Simplified).
+    if (rest.includes('hans')) return false;
+    return rest.includes('hant') || rest.some((tag) => TRADITIONAL_CHINESE_REGIONS.has(tag));
+}
+
 function normalizeLocale(input: string | undefined): string {
     if (!input) return DEFAULT_LOCALE;
     const raw = input.toLowerCase();
     if (catalogs[raw]) return raw;
-    const [base] = raw.split('-');
+    // Accept the POSIX separator too (`zh_TW`), so it cannot bypass the check below.
+    const subtags = raw.split(/[-_]/);
+    // English is readable; the wrong script is not what the user asked for.
+    if (isTraditionalChinese(subtags)) return DEFAULT_LOCALE;
+    const [base] = subtags;
     const mapped = LOCALE_ALIASES[base] ?? base;
     return catalogs[mapped] ? mapped : DEFAULT_LOCALE;
 }

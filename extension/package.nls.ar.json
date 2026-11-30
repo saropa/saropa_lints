@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: تبديل تشخيصات التحذيرات",
   "command.toggleSeverityInfo.title": "Saropa Lints: تبديل تشخيصات المعلومات",
   "command.toggleSeverityHint.title": "Saropa Lints: تبديل تشخيصات التلميحات",
-  "command.toggleSeverityInline.title": "تبديل",
   "command.pickUiLanguage.title": "Saropa Lints: اللغة / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: إدارة حزم القواعد",
   "command.openAnalysisOptimizer.title": "Saropa Lints: مُحسّن التحليل",

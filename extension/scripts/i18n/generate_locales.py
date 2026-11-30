@@ -13,7 +13,7 @@ import argparse
 import signal
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,7 +26,8 @@ if sys.stderr.encoding != "utf-8":
 
 from dictionaries import COGNATES, DO_NOT_TRANSLATE, TRANSLATIONS
 from json_io import read_json, write_json
-from check_locale_garbage import scan_catalog
+import coverage_report
+from check_locale_garbage import flatten, scan_catalog
 from locale_catalog_check import (
     catalog_paths,
     find_extra_keys,
@@ -464,7 +465,9 @@ def compute_stats(
 def _pct(n: int, total: int) -> str:
     if total <= 0:
         return "  0%"
-    return f"{(100 * n / total):4.0f}%"
+    # Same floor rule as the coverage JSON, so the audit table never prints 100%
+    # for a locale that still has a gap.
+    return f"{coverage_report.coverage_pct(n, total, total - n):4d}%"
 
 
 def print_summary(stats_by_locale: dict[str, LocaleStats]) -> None:
@@ -716,7 +719,7 @@ def write_coverage_json(stats_by_locale: dict[str, LocaleStats], root: Path) -> 
     locales["en"] = {"coveragePct": 100, "missing": 0}
     for locale, s in stats_by_locale.items():
         needs = max(0, s.total - s.skipped)
-        pct = 100 if needs == 0 else round(100 * s.translated / needs)
+        pct = coverage_report.coverage_pct(s.translated, needs, s.missing)
         locales[locale] = {"coveragePct": pct, "missing": s.missing}
     payload = {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -733,7 +736,6 @@ def write_coverage_json(stats_by_locale: dict[str, LocaleStats], root: Path) -> 
     # so it never goes stale between runs. A failure here (README missing, markers
     # absent) must not abort a translation run that already paid for its work.
     try:
-        import coverage_report
         coverage_report.update_readme(payload)
     except Exception as exc:  # noqa: BLE001 - README refresh is best-effort
         print(f"[i18n] README coverage block not updated: {exc}", flush=True)
@@ -853,8 +855,11 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
     if args.unset:
         locale, english = args.unset
         existed = cache_unset(cache, locale, english)
-        save_mt_cache(cache)
-        save_provenance()
+        # Nothing removed means nothing to persist: rewriting both files for a
+        # no-op unset only exposed them to a needless overwrite.
+        if existed:
+            save_mt_cache(cache)
+            save_provenance()
         print(c("green" if existed else "yellow",
                 f"  {'removed' if existed else 'no cached entry'}: [{locale}] {english!r}"))
         return 0
@@ -889,6 +894,9 @@ class CatalogReport:
     garbage: dict[str, int]   # locale -> corrupted strings (leaks, loops, scripts)
     stale: int                # dictionaries.py entries with no English source
     extra: int                # keys in a catalog that English no longer has
+    # locale -> English source strings behind the absent/garbage keys, so coverage
+    # can be counted in the same unit as the dictionary/cache gaps.
+    defects: dict[str, set[str]] = field(default_factory=dict)
 
 
 # Cap on per-locale / stale lines printed so a mass failure stays readable.
@@ -915,21 +923,34 @@ def _catalog_gate(
     garbage: dict[str, int] = {}
     extra_total = 0
     unbacked: dict[str, list[str]] = {}
+    defects: dict[str, set[str]] = {}
+
+    def note_defects(locale: str, en_tree: object, keys: list[str]) -> None:
+        """Remember the English text behind each defective key of *locale*."""
+        en_flat = flatten(en_tree)
+        defects.setdefault(locale, set()).update(
+            en_flat[k] for k in keys if isinstance(en_flat.get(k), str) and en_flat[k]
+        )
+
     for locale in locales:
         for en_path, loc_path in catalog_paths(root, locale):
             if not loc_path.exists():
                 # An absent catalog file means every key is missing.
                 print(c("yellow", f"  catalog file missing: {loc_path.name}"))
-                n = len(find_missing_keys(read_json(en_path), {}))
-                absent[locale] = absent.get(locale, 0) + n
+                en_tree = read_json(en_path)
+                keys = find_missing_keys(en_tree, {})
+                absent[locale] = absent.get(locale, 0) + len(keys)
+                note_defects(locale, en_tree, keys)
                 continue
             en_tree, loc_tree = read_json(en_path), read_json(loc_path)
             keys = find_missing_keys(en_tree, loc_tree)
+            note_defects(locale, en_tree, keys)
             if keys:
                 absent[locale] = absent.get(locale, 0) + len(keys)
                 print(c("yellow", f"  {loc_path.name}: {len(keys)} key(s) absent, e.g. {keys[:3]}"))
             for key, reason, value in scan_catalog(locale, loc_tree, en_tree):
                 garbage[locale] = garbage.get(locale, 0) + 1
+                note_defects(locale, en_tree, [key])
                 print(c("yellow", f"  {loc_path.name}: {key}: {reason}: {value[:60]!r}"))
             extras = find_extra_keys(en_tree, loc_tree)
             extra_total += len(extras)
@@ -953,29 +974,32 @@ def _catalog_gate(
             print(c("gray", f"    {k}"))
         if len(keys) > _GATE_LIST_LIMIT:
             print(c("gray", f"    ... and {len(keys) - _GATE_LIST_LIMIT} more"))
-    return CatalogReport(absent, garbage, len(stale), extra_total)
+    return CatalogReport(absent, garbage, len(stale), extra_total, defects)
 
 
 def _fold_catalog_into_stats(
-    stats_by_locale: dict[str, LocaleStats], report: CatalogReport
+    stats_by_locale: dict[str, LocaleStats],
+    report: CatalogReport,
+    missing_by_locale: dict[str, list[str]],
 ) -> dict[str, LocaleStats]:
     """Coverage-only view of the stats that also charges catalog defects.
 
     write_coverage_json feeds the picker badges and README table; without this
     a locale with absent keys or garbage in its catalog still read 100%. The
     gate keeps the raw counters separate (see _gate_exit); this adjusted copy is
-    only for coverage. Catalog defects are counted per key while stats count
-    unique strings, so the fold is a conservative approximation (never raises
-    translated above its original value).
+    only for coverage. A string that is both a dictionary/cache gap and a catalog
+    defect counts once: adding the two counters reported 19 missing for locales
+    whose catalogs lacked 9 keys.
     """
     out: dict[str, LocaleStats] = {}
     for locale, s in stats_by_locale.items():
-        bad = report.absent.get(locale, 0) + report.garbage.get(locale, 0)
+        # Only strings not already counted as gaps change the numbers.
+        added = len(report.defects.get(locale, set()) - set(missing_by_locale.get(locale, [])))
         out[locale] = LocaleStats(
             total=s.total,
-            translated=max(0, s.translated - bad),
+            translated=max(0, s.translated - added),
             skipped=s.skipped,
-            missing=s.missing + bad,
+            missing=s.missing + added,
         )
     return out
 
@@ -1087,7 +1111,7 @@ def _run_audit(
     # reflect absent keys and garbage too (previously they claimed 100% while
     # corrupted text shipped).
     report = _catalog_gate(locales, sorted_unique, root, translations)
-    write_coverage_json(_fold_catalog_into_stats(stats_by_locale, report), root)
+    write_coverage_json(_fold_catalog_into_stats(stats_by_locale, report, missing_by_locale), root)
     total_missing = sum(s.missing for s in stats_by_locale.values())
     total_lq = sum(len(v) for v in low_quality_by_locale.values())
     print()
@@ -1557,7 +1581,7 @@ def main() -> int:
         # Catalogs were just written; read them back so coverage also charges
         # absent keys / garbage, and reuse the report for the final gate.
         catalog_report = _catalog_gate(locales, sorted_unique, root)
-        write_coverage_json(_fold_catalog_into_stats(stats_by_locale, catalog_report), root)
+        write_coverage_json(_fold_catalog_into_stats(stats_by_locale, catalog_report, missing_by_locale), root)
         total_missing = sum(s.missing for s in stats_by_locale.values())
         print()
         # Make this line easy to find in the scrollback when scanning for "what to fix".

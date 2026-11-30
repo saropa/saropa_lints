@@ -112,5 +112,24 @@ class TestPruneBadCacheEntries(unittest.TestCase):
         self.assertIn(k, cache)
 
 
+class TestForeignScript(unittest.TestCase):
+    """Letters of a script the locale does not write, Latin locales included."""
+
+    def _flags(self, en: str, loc: str, locale: str) -> list[str]:
+        return [r for _s, r in bt.detect(en, loc, locale, []) if r.startswith("foreign-script")]
+
+    def test_latin_locale_with_han_is_flagged(self) -> None:
+        self.assertEqual(len(self._flags("Flutter tool", "dall'工具 Flutter", "it")), 1)
+
+    def test_non_latin_locale_with_other_script_is_flagged(self) -> None:
+        self.assertEqual(len(self._flags("Open the report", "פתח את רายงาน", "he")), 1)
+
+    def test_own_script_and_english_letters_pass(self) -> None:
+        self.assertEqual(self._flags("Open the report", "レポートを開く", "ja"), [])
+        self.assertEqual(self._flags("Language: العربية", "Sprache: العربية", "de"), [])
+        # The danda is shared punctuation, not a Devanagari letter.
+        self.assertEqual(self._flags("Done.", "হয়েছে।", "bn"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

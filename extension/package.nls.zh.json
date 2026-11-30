@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints：切换警告诊断",
   "command.toggleSeverityInfo.title": "Saropa Lints：切换信息诊断",
   "command.toggleSeverityHint.title": "Saropa Lints：切换提示诊断",
-  "command.toggleSeverityInline.title": "切换",
   "command.pickUiLanguage.title": "Saropa Lints: Language / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints：管理规则包",
   "command.openAnalysisOptimizer.title": "Saropa Lints：分析优化器",

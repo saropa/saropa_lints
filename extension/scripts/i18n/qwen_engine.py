@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qwen 3 offline machine-translation engine for the extension i18n pipeline.
 
-Calls the local Ollama daemon's native /api/chat endpoint (localhost:11434)
+Calls the local Ollama daemon's native /api/chat endpoint (``OLLAMA_HOST``, default localhost:11434)
 with a GPU-selected model from the Qwen 3 ladder (14B / 8B / 4B). Returns
 translated strings or None per item so the caller can fall back to Google.
 
@@ -19,6 +19,9 @@ Environment variables:
   SAROPA_QWEN_KEEP_ALIVE  How long Ollama keeps the model resident between calls
                           (default "5m"). The run unloads explicitly when it
                           finishes, so this only covers gaps mid-run.
+  SAROPA_QWEN_NUM_CTX     Model context window in tokens (default 2048, clamped [512,32768]).
+  SAROPA_QWEN_TEMPERATURE Sampling temperature (default 0.1, clamped [0,2]).
+  OLLAMA_HOST             Ollama endpoint, same syntax Ollama reads (default localhost:11434).
 
 Process-hygiene opt-ins (all default OFF — see "Process hygiene" below):
   SAROPA_QWEN_ALLOW_GLOBAL_KILL=1  Permit killing every ``ollama`` process on the
@@ -65,10 +68,50 @@ import urllib.request
 from collections import deque
 from typing import NamedTuple
 
+from ollama_config import ollama_base_url  # noqa: E402  (sibling module)
+
 # ---------------------------------------------------------------------------
 # Ollama endpoint
 # ---------------------------------------------------------------------------
-_OLLAMA_BASE = "http://localhost:11434"
+# From OLLAMA_HOST (Ollama's own variable), defaulting to localhost:11434. It was
+# a literal here and in semantic_check.py, so a daemon on another port was
+# unreachable. Resolved once at import, like the rest of this module's state.
+_OLLAMA_BASE = ollama_base_url()
+
+# Per-request model options. Defaults are the values that used to be literals in
+# _call_ollama; env overrides exist so a longer source string (or a larger model)
+# can be tried without editing code. 2048 tokens of context covers the prompt plus
+# the longest English source (535 characters at the 2026-11-29 audit).
+_DEFAULT_NUM_CTX = 2048
+_NUM_CTX_RANGE = (512, 32768)
+_DEFAULT_TEMPERATURE = 0.1
+_TEMPERATURE_RANGE = (0.0, 2.0)
+
+
+def _env_number(name: str, default: float, bounds: tuple[float, float], cast):
+    """Read env *name* with *cast*, clamped to *bounds*; blank or invalid -> *default*.
+
+    Same tolerance as parallel_requests(): an unparsable value falls back to the
+    default instead of aborting a long run.
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = cast(raw)
+    except ValueError:
+        return default
+    return max(cast(bounds[0]), min(cast(bounds[1]), value))
+
+
+def _model_options() -> dict[str, float | int]:
+    """Ollama ``options`` for a translation call (SAROPA_QWEN_NUM_CTX / _TEMPERATURE)."""
+    return {
+        "temperature": _env_number(
+            "SAROPA_QWEN_TEMPERATURE", _DEFAULT_TEMPERATURE, _TEMPERATURE_RANGE, float,
+        ),
+        "num_ctx": _env_number("SAROPA_QWEN_NUM_CTX", _DEFAULT_NUM_CTX, _NUM_CTX_RANGE, int),
+    }
 
 # ---------------------------------------------------------------------------
 # LLM output sanitization — strips control tokens that leak into translations
@@ -123,7 +166,9 @@ _LOCALE_LANGUAGE_NAMES: dict[str, str] = {
     "ko": "Korean (한국어, Hangul script)",
     "nl": "Dutch (Nederlands, Latin script)",
     "pl": "Polish (Polski, Latin script)",
-    "pt": "Portuguese (Português, Latin script)",
+    # The committed `pt` catalog is Brazilian; naming the variant stops the
+    # model mixing European vocabulary into new strings.
+    "pt": "Brazilian Portuguese (Português do Brasil, Latin script)",
     "ru": "Russian (Русский, Cyrillic script)",
     "sw": "Swahili (Kiswahili, Latin script)",
     "th": "Thai (ไทย, Thai script)",
@@ -1181,10 +1226,9 @@ def _call_ollama(prompt: str, timeout_s: float) -> str | None:
         "messages": [{"role": "user", "content": prompt}],
         "think": False,
         "stream": False,
-        "options": {
-            "temperature": 0.1,
-            "num_ctx": 2048,
-        },
+        # Was a literal {temperature: 0.1, num_ctx: 2048}; same defaults, now
+        # overridable (see _model_options).
+        "options": _model_options(),
         # WHY not "30m": this is a batch job that knows when it is finished.
         # A half-hour residency meant the model stayed committed long after the
         # last string was translated, for no benefit. A short window still spans

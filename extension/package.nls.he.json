@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: החלפת מצב אבחנות ברמת אזהרה",
   "command.toggleSeverityInfo.title": "Saropa Lints: הצגה/הסתרה של אבחוני מידע",
   "command.toggleSeverityHint.title": "Saropa Lints: הצגה/הסתרה של אבחוני רמזים",
-  "command.toggleSeverityInline.title": "החלף",
   "command.pickUiLanguage.title": "Saropa Lints: שפה / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: ניהול חבילות כללים",
   "command.openAnalysisOptimizer.title": "Saropa Lints: אופטימיזר ניתוח",

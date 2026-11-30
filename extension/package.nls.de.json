@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: Warnung Diagnose ein-/ausschalten",
   "command.toggleSeverityInfo.title": "Saropa Lints: Info-Diagnose ein-/ausschalten",
   "command.toggleSeverityHint.title": "Saropa Lints: Hinweisdiagnose umschalten",
-  "command.toggleSeverityInline.title": "Schaltfläche",
   "command.pickUiLanguage.title": "Saropa Lints: Language / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: Regelsets verwalten",
   "command.openAnalysisOptimizer.title": "Saropa Lints: Analyse-Optimizer",

@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: সতর্কতা ডায়াগনস্টিকস টগল করুন",
   "command.toggleSeverityInfo.title": "Saropa Lints: তথ্য ডায়নোস্টিকস টুগেল",
   "command.toggleSeverityHint.title": "Saropa Lints: হিন্ট ডায়নোস্টিকস টুগেল",
-  "command.toggleSeverityInline.title": "টুগল",
   "command.pickUiLanguage.title": "Saropa Lints: ভাষা / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: রুল প্যাক পরিচালনা করুন",
   "command.openAnalysisOptimizer.title": "Saropa Lints: বিশ্লেষণ অপ্টিমাইজার",

@@ -16,7 +16,7 @@ Source root: `d:\src\saropa_lints\extension\scripts\`
 
 | Copy | Role | Project-specific? |
 |------|------|-------------------|
-| `i18n\mt_fallback.py` | Cache, provenance, shield/unshield of `{tokens}` and brand terms, write-time residue rejection | `_DO_NOT_TRANSLATE` (line ~54) and `_BRAND_PATTERNS` (~399): brand list |
+| `i18n\mt_fallback.py` | Cache, provenance, shield/unshield of `{tokens}` and brand terms, write-time residue rejection | brand/term list lives in `i18n\do_not_translate.json` (loaded by `dnt_terms.py`) |
 | `i18n\qwen_engine.py` | Ollama client, prompt, model ladder (`qwen3:14b/8b/4b`), term glossary | `_TERM_GLOSSARY` (~1068): domain senses for this project's vocabulary |
 | `i18n\generate_locales.py` | Gap-fill driver; calls the auto-prune hook | Output-path logic; messages mention `extension/scripts/i18n/...` |
 | `i18n\bad_translations.py` + `bad_translations_blocklist.json` | Mechanical defect detector, `--check`, `--purge`, cache auto-prune | Blocklist entries are domain-specific; start empty |
@@ -76,8 +76,11 @@ Keep the files in one flat directory: they import each other as siblings
 
 ## Behavior the new project inherits (do not break)
 
-- **Cache** `.cache/mt_strings.json` is gitignored and unrecoverable once deleted;
-  `bad_translations.py --purge` copies it to `mt_strings.json.bak` first.
+- **Cache** `.cache/mt_strings.json` is gitignored and unrecoverable once deleted.
+  An existing file that cannot be read raises `CacheLoadError` (never loads as empty);
+  every save refuses a never-loaded file or a drop below half its entries, and copies
+  both data files to rotated backups in `.cache/backups/` (five kept) before the first
+  overwrite in a process.
 - **Cache key**: `mt_fallback._cache_key(locale, text, engine)`: bare `locale:hash` for
   google, `engine:locale:hash` otherwise. Changing it orphans every cached translation.
 - **Provenance** (`.cache/mt_provenance.json`): `manual` entries and curated dictionary

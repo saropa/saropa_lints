@@ -225,6 +225,13 @@ class TestGates(unittest.TestCase):
             self.assertEqual(ok, 0)
             self.assertNotEqual(bad, 0)
 
+    def test_fold_counts_a_gap_and_defect_string_once(self) -> None:
+        # "One" is both a cache gap and an absent key; it must not count twice.
+        stats = {"xx": gl.LocaleStats(total=10, translated=8, skipped=0, missing=2)}
+        report = gl.CatalogReport({"xx": 2}, {}, 0, 0, {"xx": {"One", "Two"}})
+        out = gl._fold_catalog_into_stats(stats, report, {"xx": ["One", "Other"]})["xx"]
+        self.assertEqual((out.missing, out.translated), (3, 7))
+
     def test_coverage_json_charges_catalog_defects(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             ext = _make_ext(Path(td), id_value="Aturan Ketat: x")

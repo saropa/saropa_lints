@@ -14,6 +14,9 @@ from typing import Dict
 # appears as a standalone source string and is genuinely untranslatable in all
 # 24 locales. generate_locales.py runs _check_dnt_collisions() to catch cases
 # where the keyword is embedded in a longer translatable string.
+# NOT the in-string brand/term list: terms that must survive inside a longer
+# translated string ("Saropa Lints", "JSON") live in do_not_translate.json, read
+# by the MT shield and the output checks. This list only matches whole strings.
 DO_NOT_TRANSLATE: list[str] = [
     "Migration",
     "Mobile",
@@ -1930,7 +1933,9 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "VERSION": "نسخه",
         "WASM": "WASM",
         "N/A": "قابل اجرا نیست",
-        "Drift Advisor: Refresh": "مشاور انحراف: بروزرسانی",
+        # "Drift Advisor" is a product name in do_not_translate.json; this entry had
+        # translated it ("drift consultant"), which the output term check now fails.
+        "Drift Advisor: Refresh": "Drift Advisor: بروزرسانی",
         "OWASP": "OWASP",
         "Open Code Health": "باز کردن Code Health",
         "Saropa Lints: Cross-File — Export Import Graph (DOT)": "Saropa Lints: چند-فایلی — صدور نمودار واردات (DOT)",

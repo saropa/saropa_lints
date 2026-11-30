@@ -87,6 +87,8 @@ from scripts.modules._extension_publish import (
     get_extension_identity,
     install_extension,
     package_extension,
+    check_manifest_nls_keys,
+    report_locale_catalog_findings,
     publish_extension,
     set_extension_version,
     verify_extension_store_publication,
@@ -735,6 +737,15 @@ def run_publish_existing_vsix_mode(
     # the source of truth for what was actually published — including
     # whether it's a prerelease, which gates the --pre-release flag.
     vsix_version = _version_from_vsix_filename(vsix)
+    # This mode skips packaging, which is where these checks otherwise run. They
+    # read the checked-out files, so check out the .vsix's commit if they differ.
+    if not check_manifest_nls_keys(project_dir):
+        exit_with_error(
+            "Manifest NLS key check failed; nothing was published.",
+            ExitCode.VALIDATION_FAILED,
+        )
+    # Warnings only, printed right above the publish prompt.
+    report_locale_catalog_findings(project_dir)
     if _prompt_extension_install_and_publish(vsix):
         if not publish_extension(project_dir, vsix, vsix_version or ""):
             exit_with_error(

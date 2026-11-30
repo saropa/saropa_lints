@@ -1,0 +1,52 @@
+{
+  "_comment": [
+    "Single source of truth for terms machine translation must never translate or transliterate.",
+    "Read by dnt_terms.py (Python: MT shield, cached-value check, bad_translations output check,",
+    "verify_locales, check_locale_garbage) and by src/test/i18n/localeParity.test.ts.",
+    "terms: shielded with ASCII sentinels before MT, so the engine (and its prompt) never sees them,",
+    "and checked on output: a value must contain each term at least as often as its English source.",
+    "Matching is case-sensitive, so generic prose ('code health') still translates.",
+    "Code identifiers (file names, config keys, package names, CLI invocations) belong here too.",
+    "Order does not matter: dnt_terms.py sorts longest first so 'Saropa Lints' masks before 'Saropa'.",
+    "product_names: owner ruling, kept English in every locale; the subset the shipped-catalog gates",
+    "(verify_locales, localeParity.test.ts) hard-fail on. Every product name must also be a term.",
+    "Whole-string passthroughs for the coverage gate ('Migration', 'N/A') are a different list:",
+    "dictionaries.DO_NOT_TRANSLATE."
+  ],
+  "terms": [
+    "workspace.textDocuments",
+    "analysis_options",
+    "dev_dependencies",
+    "violations.json",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "build_runner",
+    "saropa_lints",
+    "dart analyze",
+    "dart format",
+    "Saropa Log Capture",
+    "Drift Advisor",
+    "Saropa Lints",
+    "Package Vibrancy",
+    "Code Health",
+    "VS Code",
+    "pub.dev",
+    "GitHub",
+    "Flutter",
+    "Markdown",
+    "Ollama",
+    "OWASP",
+    "Daemon",
+    "JSON",
+    "SPDX",
+    "Dart",
+    "RSS",
+    "PID",
+    "OSV",
+    "Saropa"
+  ],
+  "product_names": [
+    "Package Vibrancy",
+    "Code Health"
+  ]
+}

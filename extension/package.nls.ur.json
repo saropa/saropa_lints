@@ -29,7 +29,6 @@
   "command.toggleSeverityWarning.title": "Saropa Lints: انتباہی تشخیصات ٹوگل کریں",
   "command.toggleSeverityInfo.title": "Saropa Lints: معلوماتی تشخیصات ٹوگل کریں",
   "command.toggleSeverityHint.title": "Saropa Lints: اشارہ تشخیصات ٹوگل کریں",
-  "command.toggleSeverityInline.title": "ٹوگل",
   "command.pickUiLanguage.title": "Saropa Lints: زبان / Langue / Sprache / 言語 / 语言",
   "command.openConfigDashboard.title": "Saropa Lints: رول پیکس کا نظم کریں",
   "command.openAnalysisOptimizer.title": "Saropa Lints: تجزیہ آپٹیمائزر",

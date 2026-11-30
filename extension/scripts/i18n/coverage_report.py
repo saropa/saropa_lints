@@ -31,10 +31,25 @@ END = "<!-- i18n-coverage:end -->"
 BAR_WIDTH = 10
 
 
+def coverage_pct(translated: int, needs: int, missing: int) -> int:
+    """Whole-number coverage that reads 100 only when nothing is missing.
+
+    round() turned 99.5% and above into 100, so a locale with one to three
+    missing strings got no badge in the language picker. Floor instead, and cap
+    at 99 while anything is still missing.
+    """
+    if missing <= 0 and translated >= needs:
+        return 100
+    if needs <= 0:
+        return 99
+    return min(99, max(0, 100 * translated // needs))
+
+
 def bar(pct: int) -> str:
     """Fixed-width text bar. Text (not an image) so it renders on GitHub, the
     Marketplace, and the terminal alike."""
-    filled = max(0, min(BAR_WIDTH, round(BAR_WIDTH * pct / 100)))
+    # Floored so a 99% locale never draws the same full bar as a complete one.
+    filled = max(0, min(BAR_WIDTH, BAR_WIDTH * pct // 100))
     return "█" * filled + "░" * (BAR_WIDTH - filled)
 
 
@@ -52,7 +67,8 @@ def load(path: Path = COVERAGE_PATH) -> dict:
 def overall_pct(locales: dict[str, dict]) -> int:
     """Mean coveragePct over translation targets (English is the source, excluded)."""
     vals = [v["coveragePct"] for k, v in locales.items() if k != "en"]
-    return round(sum(vals) / len(vals)) if vals else 100
+    # Floored: rounding the mean showed 100% overall while a locale was incomplete.
+    return sum(vals) // len(vals) if vals else 100
 
 
 def render_markdown(data: dict) -> str:

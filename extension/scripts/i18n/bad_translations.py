@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))  # sibling imports work whether run as script or m
 from verify_locales import (  # noqa: E402  (path tweak above must run first)
     BACKTICK, PH, PRODUCT_NAMES, URL, WORD, discover, flatten, placeholder_problems, suspicious,
 )
+from dnt_terms import TERMS as DNT_TERMS, missing_terms  # noqa: E402
 
 EXT = HERE.parent.parent
 BLOCKLIST_PATH = HERE / "bad_translations_blocklist.json"
@@ -51,6 +52,31 @@ _SCRIPT_RANGES = {
     "ru": "Ѐ-ӿ", "uk": "Ѐ-ӿ",
 }
 _SCRIPT_RE = {loc: re.compile(f"[{rng}]") for loc, rng in _SCRIPT_RANGES.items()}
+
+# The check above only asks "is any of the locale's own script present", and only
+# for the 12 non-Latin locales. This table drives the opposite check for EVERY
+# locale (Latin ones included): a letter from a script the locale does not write.
+_FOREIGN_SCRIPTS = {
+    "Arabic": r"؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿",
+    "Hebrew": r"֐-׿",
+    "Cyrillic": r"Ѐ-ԯ",
+    "Devanagari": r"ऀ-ॿ",
+    "Bengali": r"ঀ-৿",
+    "Thai": r"฀-๿",
+    "Han": r"㐀-䶿一-鿿",
+    "kana": r"぀-ヿ",
+    "Hangul": r"ᄀ-ᇿ㄰-㆏가-힯",
+}
+_FOREIGN_RE = {name: re.compile(f"[{rng}]") for name, rng in _FOREIGN_SCRIPTS.items()}
+# Non-Latin scripts each locale writes; a locale not listed writes none of them.
+# ko keeps Han because single Han characters are legitimate there (longer runs are
+# check_locale_garbage's rule).
+_OWN_SCRIPTS = {
+    "ar": {"Arabic"}, "fa": {"Arabic"}, "ur": {"Arabic"}, "he": {"Hebrew"},
+    "hi": {"Devanagari"}, "bn": {"Bengali"}, "th": {"Thai"},
+    "ja": {"Han", "kana"}, "zh": {"Han"}, "ko": {"Hangul", "Han"},
+    "ru": {"Cyrillic"}, "uk": {"Cyrillic"},
+}
 
 # Output more than this many times the English length (plus slack) is a model
 # running on past the source (hallucinated continuation), not a translation.
@@ -119,13 +145,30 @@ def _unexcused(rx: re.Pattern, en: str, loc: str) -> str | None:
     return next((ch for ch in rx.findall(loc) if ch not in en), None)
 
 
+def _foreign_script_flags(en: str, loc: str, locale: str) -> list[tuple[str, str]]:
+    """HARD flag for letters of a script *locale* does not write.
+
+    Only letters count (Unicode category L*), so shared punctuation such as the
+    danda used by both Hindi and Bengali never trips it. A letter English itself
+    contains (a language name in a picker) is excused.
+    """
+    own = _OWN_SCRIPTS.get(locale, set())
+    for name, rx in _FOREIGN_RE.items():
+        if name in own:
+            continue
+        for ch in rx.findall(loc):
+            if ch not in en and unicodedata.category(ch).startswith("L"):
+                return [("hard", f"foreign-script:{name} U+{ord(ch):04X}")]
+    return []
+
+
 def _brand_terms() -> tuple[str, ...]:
-    """Do-not-translate terms, imported lazily so the CLI works without mt_fallback."""
-    try:
-        from mt_fallback import _DO_NOT_TRANSLATE
-        return tuple(_DO_NOT_TRANSLATE)
-    except Exception:  # noqa: BLE001 -- detector must degrade, never crash a run
-        return ("Saropa", "Dart", "Flutter", "VS Code", "GitHub")
+    """Do-not-translate terms from do_not_translate.json (stdlib-only loader).
+
+    Previously imported from mt_fallback with a hard-coded five-term fallback
+    tuple, which was one more divergent copy of the list.
+    """
+    return DNT_TERMS
 
 
 def _strip_literals(s: str) -> str:
@@ -175,6 +218,8 @@ def detect(en: str, loc: str, locale: str, blocklist: list[dict]) -> list[tuple[
     if rx and loc != en and len(letters) >= 2 and not rx.search(loc):
         out.append(("hard", "wrong-script"))
 
+    out.extend(_foreign_script_flags(en, loc, locale))
+
     # Sindhi or Arabic letters in an Urdu value, unless English carries the letter.
     if locale == "ur":
         for label, ur_rx in (("sindhi", _SINDHI_ONLY_RE), ("arabic-letter", _ARABIC_IN_UR_RE)):
@@ -182,11 +227,13 @@ def detect(en: str, loc: str, locale: str, blocklist: list[dict]) -> list[tuple[
             if ch:
                 out.append(("hard", f"{label}:U+{ord(ch):04X}"))
 
-    # A product name (PRODUCT_NAMES, case-sensitive) translated or dropped. Counted, so a sentence naming it twice
-    # cannot keep one and translate the other.
-    for name in PRODUCT_NAMES:
-        if loc.count(name) < en.count(name):
-            out.append(("hard", f"product-name:{name}"))
+    # A do-not-translate term (do_not_translate.json, case-sensitive) translated or
+    # dropped. Every shielded term is checked, not only the two product names:
+    # those were the only terms enforced on output before. Product names keep
+    # their own reason prefix because the shipped-catalog gates key on it.
+    for name in missing_terms(en, loc):
+        kind = "product-name" if name in PRODUCT_NAMES else "dnt-term"
+        out.append(("hard", f"{kind}:{name}"))
 
     # Hallucinated continuation: output vastly longer than the source.
     # Compare PROSE to PROSE: placeholders/brands are stripped from both sides, or a
@@ -331,7 +378,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if any HARD flag ships")
     ap.add_argument("--purge", action="store_true",
                     help="delete HARD-flagged entries from the MT cache (next generate refills)")
-    ap.add_argument("--out", default=r"D:\tmp\bad_translations.json", help="candidates JSON")
+    # No default path here: the old default was one developer's machine path
+    # (D:\tmp\...). Unset means a timestamped file under <ext>/reports/, the
+    # same convention (and helper) the generator's audit reports use.
+    ap.add_argument("--out", default=None,
+                    help="candidates JSON (default: <ext>/reports/<day>/<stamp>_bad_translations.json)")
     ap.add_argument("--ext", default=str(EXT))
     args = ap.parse_args(argv)
 
@@ -347,8 +398,14 @@ def main(argv: list[str] | None = None) -> int:
     total_hard = sum(hard.values())
     print(f"TOTAL hard={total_hard} soft={sum(soft.values())}")
 
-    if args.out and not args.check:
-        out = Path(args.out)
+    if not args.check:
+        if args.out:
+            out = Path(args.out)
+        else:
+            # Lazy: generate_locales imports this module, and the report helper
+            # is only needed when a candidates file is actually written.
+            from generate_locales import timestamped_report_path
+            out = timestamped_report_path(Path(args.ext), "bad_translations.json")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"candidates -> {out}")
@@ -356,17 +413,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.purge:
         # Purge works on the cache (the generator's source of truth); the shipped
         # files are rewritten from it on the next generate run.
-        import shutil
         from mt_fallback import (
-            _CACHE_PATH, load_mt_cache, load_provenance, save_mt_cache, save_provenance,
+            load_mt_cache, load_provenance, save_mt_cache, save_provenance,
         )
-        # Cache is gitignored, so a deletion is otherwise unrecoverable. Keep a
-        # timestamp-free single backup beside it; a wrong purge can be undone by
-        # copying it back.
-        if _CACHE_PATH.is_file():
-            backup = _CACHE_PATH.with_suffix(".json.bak")
-            shutil.copyfile(_CACHE_PATH, backup)
-            print(f"cache backup -> {backup}")
+        # Cache and provenance are gitignored, so a wrong purge is otherwise
+        # unrecoverable. The guarded save copies BOTH files to rotated,
+        # timestamped backups under .cache/backups/ before overwriting them; the
+        # single .json.bak this used to write was overwritten by the next purge
+        # and never covered provenance. A load error now raises instead of
+        # purging (and then saving) an empty cache.
         cache = load_mt_cache()
         load_provenance()
         removed = 0
