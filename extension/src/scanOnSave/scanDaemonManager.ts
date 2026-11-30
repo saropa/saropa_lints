@@ -45,6 +45,9 @@ export class ScanDaemonManager {
   /** Epoch ms before which _ensureClient refuses to respawn (backoff window). */
   private _blockedUntilEpochMs = 0;
 
+  /** Bumped by {@link dispose}, so a spawn still being vetted is abandoned. */
+  private _disposeGeneration = 0;
+
   /** True while the daemon exists but has not answered its first request. */
   get isWarming(): boolean {
     return this._client?.isWarming ?? false;
@@ -111,6 +114,7 @@ export class ScanDaemonManager {
   }
 
   dispose(): void {
+    this._disposeGeneration += 1;
     this._dropClient();
   }
 
@@ -133,7 +137,11 @@ export class ScanDaemonManager {
     // re-resolve packages. In an FVM-pinned project it must use the pinned
     // SDK and must not rewrite pubspec.lock (nobody clicked this run). A
     // refusal is not a crash, so it never feeds the respawn backoff.
+    const generation = this._disposeGeneration;
     const tool = await autoProjectToolSpawn(resolveCliCwd(root), 'dart', SPAWN_USE_SHELL);
+    // Disposed (suspend, shed, shutdown) while the guard ran: spawning now would
+    // leave a daemon nobody asked for and that dispose() can no longer reach.
+    if (generation !== this._disposeGeneration) return undefined;
     if (!tool.ok) return { refused: tool.reason };
     // A concurrent call may have spawned the daemon while the guard ran.
     const raced = this._currentClient(root, tier);

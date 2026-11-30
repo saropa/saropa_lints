@@ -31,3 +31,30 @@
 
 - Translations: the 9 keys from this fix and `compat.sdk.autoRunSkipped` are hand-written for all 24 runtime locales in `extension/scripts/i18n/manual_translations_fvm_pin.py` (merged by `dictionaries.py`, so a regeneration keeps them) and written to `extension/src/i18n/locales/*.json`. Unverified by native speakers.
 - Visual check at F5 has not been done (compat card pin warnings; each refusal toast; scan-on-save warning in a pinned project with a stale lock).
+
+## Finish Report (2026-11-29)
+
+Scope: commits 2a4cb164c, 1f868668d and fe88e700a (VS Code extension).
+
+### Defects found in review and fixed
+
+- `compat/fvmPin.ts` `findPinDir`: the home-folder guard compared paths case-sensitively. On Windows a lower-case drive letter from VS Code did not match `os.homedir()`, so FVM's global `~/.fvm` could read as a project pin. The comparison is now case-insensitive on Windows.
+- `compat/projectFacts.ts` `readSdkFacts`: with an uninstalled pin and a numeric release, the `meta` pin was derived from the PATH Flutter. No `meta` pin is reported in that case.
+- `scanOnSave/scanDaemonManager.ts`: `dispose()` during the awaited SDK vetting was followed by a daemon spawn that nothing disposed. The pending spawn is now abandoned.
+
+### Found and not fixed
+
+- `setup.ts`: Enable, Initialize config, Set tier, Create baseline and `resolveDependencies` ignore the `refused` flag, so the refusal reason appears inside a generic failure message. `resolveDependencies` can also match the refusal text as a Flutter SDK error and attempt a second, equally refused, `flutter pub get`.
+- `vibrancy/services/sdk-toolchain.ts` `shellSafeCommand` quotes only on a space, so an SDK path containing `&`, `^` or parentheses without a space breaks under `cmd.exe`.
+- `compat/projectTool.ts`: a Dart-Code SDK setting overrides the FVM pin for spawned commands, while the card reads its SDK facts from the pin.
+- `compat/fvmPin.ts`: a cache location set only through FVM's own configuration file is not read.
+- `vibrancy/services/flutter-cli.ts`: `planPubGet` resolves without the FVM-cache step, so the PATH confirmation in `pub-guard-explain.ts` can appear although the cached pinned SDK is what runs.
+- `src/test/vibrancy/services/flutter-cli.test.ts` is not listed in `tsconfig.test.json` and does not run.
+
+### Verification
+
+- Both TypeScript checks pass.
+- Affected mocha suites (compat, scanOnSave, scanResources, audit, systemHealth and the matching views, vibrancy services and root suites): 882 passing, 0 failing.
+- i18n suites: 19 passing, 41 failing on locale parity (missing, identical and echoed keys). No machine translation was run.
+- Added tests: Windows home guard and uninstalled-pin `meta` pin (`test/compat/fvmPin.test.ts`), dispose during spawn vetting (`test/scanOnSave/scanDaemonManagerDispose.test.ts`).
+- No Extension Development Host check was performed; the surfaces listed under Open remain unverified.

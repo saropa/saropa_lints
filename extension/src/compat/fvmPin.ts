@@ -141,10 +141,16 @@ function hasProjectFvmDir(dir: string, io: FvmIo): boolean {
 
 /** Nearest directory at or above `start` that holds `.fvmrc` or a project `.fvm/`. */
 function findPinDir(start: string, io: FvmIo): string | undefined {
+  // Windows paths are case-insensitive, and VS Code's `fsPath` lower-cases the
+  // drive letter while `os.homedir()` does not: an exact string compare never
+  // matched there, so FVM's global `~/.fvm` read as a pin.
+  const key = (p: string): string =>
+    io.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
+  const home = key(io.home);
   let dir = start;
   for (;;) {
     // The home folder holds FVM's global state, never a project pin.
-    if (dir === io.home) return undefined;
+    if (key(dir) === home) return undefined;
     if (io.exists(path.join(dir, '.fvmrc')) || hasProjectFvmDir(dir, io)) return dir;
     const parent = path.dirname(dir);
     // dirname fixed point = filesystem root: no pin anywhere above.

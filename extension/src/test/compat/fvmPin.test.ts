@@ -57,6 +57,27 @@ function write(root: string, rel: string, text: string): void {
   fs.writeFileSync(f, text);
 }
 
+describe('findFvmPin home guard on Windows', () => {
+  // VS Code hands out a lower-case drive letter; os.homedir() does not.
+  it('ignores the home .fvm when only the letter case differs', () => {
+    const home = path.resolve('/Home/U');
+    const io = memIo({ [path.join(home, '.fvm', 'version')]: '3.32.8' }, { home: home.toLowerCase(), platform: 'win32' });
+    assert.strictEqual(findFvmPin(path.join(home, 'app'), io), undefined);
+  });
+});
+
+describe('readProjectFacts with an uninstalled pin', () => {
+  // The meta pin must not come from whatever Flutter is on PATH.
+  it('reports no Flutter meta pin', async () => {
+    const root = tmp();
+    write(root, '.fvmrc', '{ "flutter": "0.0.1" }');
+    write(root, 'pubspec.yaml', 'name: app');
+    const facts = await readProjectFacts(root);
+    assert.strictEqual(facts.fvm?.installed, false);
+    assert.strictEqual(facts.flutterMetaPin, undefined);
+  });
+});
+
 describe('findFvmPin', () => {
   const proj = path.resolve('/work/app');
 

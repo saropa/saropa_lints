@@ -221,6 +221,9 @@ async function readSdkFacts(
     if (flutterFile !== undefined) facts.flutterVersion = parseFlutterVersion(flutterFile);
   }
   if (!facts.flutterVersion) return;
+  // Pinned SDK not installed: the default lookup would ask the PATH Flutter and
+  // show another SDK's meta pin as this project's. Report none instead.
+  if (pin && !pin.sdkDir && !findFlutterRoot) return;
   // The meta pin comes from the pinned SDK too, when one is installed.
   const flutterRoot = findFlutterRoot ?? (pin?.sdkDir ? async () => pin.sdkDir ?? null : undefined);
   const pins = flutterRoot

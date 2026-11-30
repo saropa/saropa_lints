@@ -72,6 +72,9 @@ This release improves the reliability of the release tooling. Lint rules and the
 
 ### Fixed (Extension)
 
+- In a pinned project whose FVM SDK is not installed, the Version compatibility card no longer fills in Flutter package pins from the Flutter on PATH; no action required.
+- On Windows, FVM's global folder in the home directory is no longer mistaken for a project pin; no action required.
+- Suspending or shutting down scan on save while a scan is starting no longer leaves a background scan process running; no action required.
 - In an FVM-pinned project, the commands that still ran `dart run` with the Dart on PATH (cross-file reports, Find and Fix stale ignores, Check Accepted Findings, Explain Baseline, Audit, Project Health, the Project Map report cards, Code Health and the composite plugin scaffold) and the Package Vibrancy `pub get` now use the pinned SDK, and show the reason instead of running when it is not installed. Scan on save, its scan daemon and the background baseline scan also skip with a warning when running would rewrite `pubspec.lock`; unpinned projects run as before.
 - The Hebrew label of the Version compatibility card's Re-check button no longer reads "copy again"; no action required.
 
