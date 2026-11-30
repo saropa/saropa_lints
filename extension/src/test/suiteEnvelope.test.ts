@@ -54,6 +54,19 @@ describe('suite/envelope deriveCategory', () => {
     assert.strictEqual(deriveCategory('require_semantic_label', { tags: ['accessibility'] }), 'a11y');
   });
 
+  it('classifies a Localization pack rule as i18n even without the tag', () => {
+    assert.strictEqual(deriveCategory('avoid_hardcoded_strings_in_ui', { tags: ['flutter', 'ui'] }), 'i18n');
+    assert.strictEqual(deriveCategory('avoid_hardcoded_locale', undefined), 'i18n');
+  });
+
+  it('classifies an i18n-tagged rule as i18n', () => {
+    assert.strictEqual(deriveCategory('some_future_l10n_rule', { tags: ['i18n'] }), 'i18n');
+  });
+
+  it('keeps security ahead of i18n for a localization rule with a CWE mapping', () => {
+    assert.strictEqual(deriveCategory('avoid_hardcoded_locale', { cweIds: [79] }), 'security');
+  });
+
   it('falls back to other when no domain signal exists', () => {
     assert.strictEqual(deriveCategory('prefer_final_locals_with_fix', { tags: ['readability'] }), 'other');
     assert.strictEqual(deriveCategory('prefer_final_locals_with_fix', undefined), 'other');

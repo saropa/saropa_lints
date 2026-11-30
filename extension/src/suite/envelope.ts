@@ -21,6 +21,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { RuleMetadataData, Violation, ViolationsData } from '../violationsReader';
 import { getRuleDocUrl } from '../ruleMetadata';
+import { RULE_PACK_DEFINITIONS } from '../rulePacks/rulePackDefinitions';
 
 /** Schema version of the envelope this producer emits (canonical: Advisor plan §2.2). */
 export const ENVELOPE_SCHEMA_VERSION = 1;
@@ -40,12 +41,15 @@ export type EnvelopeSeverity = 'error' | 'warning' | 'info';
 /**
  * The category vocabulary the envelope defines. Lints emits the subset it can
  * derive from a static rule: `drift` (the flagship Drift Health loop keys on it),
- * `security`, `performance`, `a11y`, or `other`. The `crash | schema | data`
+ * `security`, `i18n`, `performance`, `a11y`, or `other`. The `crash | schema | data`
  * members exist in the shared schema for the siblings; Lints never produces them.
+ * `i18n` joined the canonical schema with Saropa Translate (2026-11-30), which reads
+ * these findings as strings that belong in a translation catalog.
  */
 export type EnvelopeCategory =
   | 'drift'
   | 'security'
+  | 'i18n'
   | 'performance'
   | 'a11y'
   | 'other';
@@ -100,13 +104,24 @@ export interface BuildEnvelopeOptions {
 }
 
 /**
+ * Rules of the Localization rule pack (hardcoded UI strings, locale-blind formatting,
+ * string concatenation in messages). The rule catalog does not tag these `i18n`
+ * today, so the pack roster is the signal; the `i18n` tag is honored as well so a
+ * later catalog tag needs no change here.
+ */
+const LOCALIZATION_RULES: ReadonlySet<string> = new Set(
+  RULE_PACK_DEFINITIONS.find((p) => p.id === 'localization')?.ruleCodes ?? [],
+);
+
+/**
  * Derive the envelope `category` from the rule id and its catalog metadata.
  *
  * Order matters: `drift` is checked first because the suite's flagship loop joins
  * on it, and a Drift rule can also carry a security/performance tag — the Drift
  * lens must win so the Drift Health panel finds it. After that, security
  * (rule-type, a CWE mapping, or the explicit tag) outranks performance and a11y
- * because a vulnerability mis-bucketed as perf is the worse failure. `other` is
+ * because a vulnerability mis-bucketed as perf is the worse failure. A localization
+ * rule is `i18n` next, so Saropa Translate finds it. `other` is
  * the honest fallback for rules with no domain signal rather than a guess.
  */
 export function deriveCategory(
@@ -123,6 +138,7 @@ export function deriveCategory(
     tags.includes('security');
   if (isSecurity) return 'security';
 
+  if (tags.includes('i18n') || LOCALIZATION_RULES.has(ruleId)) return 'i18n';
   if (tags.includes('performance')) return 'performance';
   if (tags.includes('accessibility')) return 'a11y';
   return 'other';

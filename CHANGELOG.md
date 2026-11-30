@@ -66,6 +66,16 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.11.2] — Unreleased
+
+Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.2/CHANGELOG.md)
+
+### Added (Extension)
+
+- Findings from the Localization rules (hardcoded UI text, locale-blind formatting, joined message strings) are marked as translation findings in the file the extension shares with the other Saropa tools, so Saropa Translate can show them as text not yet in a catalog; no action required.
+
+---
+
 ## [17.11.1]
 
 This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
