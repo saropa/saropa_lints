@@ -26,6 +26,11 @@ from scripts.modules._extension_publish import (
     get_extension_identity,
     set_extension_version,
 )
+from scripts.modules._release_guard import (
+    recovery_advice,
+    release_push_problem,
+    report,
+)
 from scripts.modules._utils import (
     ExitCode,
     exit_with_error,
@@ -550,15 +555,16 @@ def git_commit_and_push(
         )
         if result.returncode != 0:
             return False
-
-        if not _push_with_retry(project_dir, branch):
-            return False
     else:
         print_success("No changes to commit.")
         # Ensure HEAD (commit that will be tagged) has no AI attribution
         _strip_ai_attribution_from_head(project_dir, use_shell)
 
-    return True
+    # Pushed even with nothing new to commit: after a failed push, a retry of
+    # this step finds a clean tree and must not report success unpushed.
+    # No rebase (max_retries=0): it would put commits that arrived after the
+    # CI gate under the release tag.
+    return _push_with_retry(project_dir, branch, max_retries=0)
 
 
 def _strip_ai_attribution_from_head(project_dir: Path, use_shell: bool) -> None:
@@ -613,12 +619,19 @@ def _push_with_retry(
     # Inner loop = automatic rebase-retry when push is rejected as
     # non-fast-forward. Reset the rebase counter on each outer retry.
     while True:
+        # max_retries=0 marks the release push. Checked before every attempt:
+        # the developer may have pulled by hand while a prompt was waiting.
+        if max_retries == 0 and (problem := release_push_problem(project_dir)):
+            report(problem)
+            return False
         outcome = _attempt_push_with_rebase(
             project_dir, branch, use_shell, max_retries
         )
         if outcome:
             return True
-        if not _prompt_retry_or_abort("Push failed"):
+        # Unattended, the prompt's default is retry, which would loop forever
+        # on a rejection that is no longer cleared by rebasing.
+        if is_non_interactive() or not _prompt_retry_or_abort("Push failed"):
             return False
 
 
@@ -675,7 +688,14 @@ def _attempt_push_with_rebase(
                     return False
                 print_success("Rebased remote changes")
                 continue
-            print_error("Push failed after retries.")
+            if max_retries:
+                print_error("Push failed after retries.")
+            else:
+                report(
+                    f"Push rejected: origin/{branch} has commits the CI gate "
+                    "did not see. Do not retry; abort. "
+                    f"{recovery_advice(project_dir)}"
+                )
             return False
 
         print_error(f"Push failed (exit code {result.returncode})")
@@ -714,6 +734,11 @@ def create_git_tag(project_dir: Path, version: str) -> bool:
 
     tag_name = f"v{version}"
     use_shell = get_shell_mode()
+
+    # Tagging pushes HEAD's history: same rule as the release push.
+    if problem := release_push_problem(project_dir):
+        report(problem)
+        return False
 
     # Gate: verify the commit being tagged actually has the right version.
     # This is the last-resort safety net — even if disk was correct at

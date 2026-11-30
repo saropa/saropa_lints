@@ -20,6 +20,7 @@ import re as _re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -403,6 +404,23 @@ def show_saropa_logo() -> None:
 # cspell: enable
 
 
+@contextmanager
+def visible_even_when_silent():
+    """Raise SILENT to warnings-and-errors for output that must be seen.
+
+    A hidden failure reason or Retry / Ignore / Abort menu leaves a bare input
+    prompt with nothing to answer from. Usable as a decorator too.
+    """
+    global _output_level
+    previous = _output_level
+    if previous == OutputLevel.SILENT:
+        _output_level = OutputLevel.WARNINGS_ONLY
+    try:
+        yield
+    finally:
+        _output_level = previous
+
+
 def print_colored(message: str, color: Color) -> None:
     """Print a message with ANSI color codes.
 
@@ -546,6 +564,7 @@ def exit_with_error(message: str, code: ExitCode) -> NoReturn:
     sys.exit(code.value)
 
 
+@visible_even_when_silent()
 def prompt_step_failure(
     step_name: str,
     *,

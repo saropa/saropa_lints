@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import webbrowser
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,8 +37,10 @@ from scripts.modules._utils import (
     print_success,
     print_warning,
     prompt_step_failure,
+    visible_even_when_silent,
 )
 from scripts.modules._ci_gate import check_ci_green
+from scripts.modules._release_guard import record_approved_head
 from scripts.modules._git_ops import (
     create_git_tag,
     create_github_release,
@@ -819,6 +822,8 @@ def run_pubdev_only_mode(
     print_package_banner(ctx, SCRIPT_VERSION)
 
     succeeded = False
+    # True only when the try block ran to its end.
+    completed = False
     version = ctx.pubspec_version
 
     try:
@@ -921,9 +926,13 @@ def run_pubdev_only_mode(
             )
         except Exception:
             pass
+        completed = True
 
     finally:
         timer.print_summary()
+        # A failed or early-returning publish never reaches the warning below.
+        if not completed:
+            warn_if_ci_gate_ignored(timer)
 
     if succeeded:
         repo_path = extract_repo_path(ctx.remote_url)
@@ -936,6 +945,7 @@ def run_pubdev_only_mode(
             extension_name="",
             extension_published=False,
         )
+    warn_if_ci_gate_ignored(timer)
     return ExitCode.SUCCESS.value
 
 
@@ -1076,42 +1086,72 @@ def _run_step_with_retry(
         )
 
 
-def run_ci_gate(project_dir: Path, branch: str, timer: StepTimer) -> None:
+# Said when Ignore is chosen and again in the final summary, which is what is
+# still on screen once the publish is over.
+_CI_IGNORED_WARNING = (
+    "CI was NOT confirmed green. The CI gate was ignored for this publish."
+)
+
+
+def _attempt_ci_gate(check: Callable[[], bool]) -> str:
+    """Check CI once; return 'passed' or the menu choice after a failure."""
+    interrupted = False
+    try:
+        if check():
+            return "passed"
+    except KeyboardInterrupt:
+        interrupted = True
+        print()
+        print_warning("CI gate interrupted before a verdict.")
+    # Auto-retry is off after Ctrl+C: the developer asked for the menu, and a
+    # retry would put them straight back into the wait.
+    return prompt_step_failure("CI gate", auto_retry=not interrupted)
+
+
+@visible_even_when_silent()
+def _run_gate(check: Callable[[], bool], timer: StepTimer) -> None:
     """Go on only if CI passed on main, or the developer chooses to Ignore.
 
     The check itself waits for an unfinished run. Ctrl+C during that wait lands
     on the same Retry / Ignore / Abort menu as a failure, so the developer can
     skip the gate without killing the publish. Ignore covers this call only.
-
-    Runs twice per release: first thing, so a red main is reported before the
-    long local steps, and again before the release commit, because main can
-    move while those steps run.
     """
-    with timer.step("CI gate"):
-        # Not _run_step_with_retry: that helper lets Ctrl+C end the process.
-        while True:
-            interrupted = False
-            try:
-                if check_ci_green(project_dir, branch):
-                    return
-            except KeyboardInterrupt:
-                interrupted = True
-                print()
-                print_warning("CI gate interrupted before a verdict.")
-            # Auto-retry is off after Ctrl+C: the developer asked for the menu,
-            # and a retry would put them straight back into the wait.
-            choice = prompt_step_failure(
-                "CI gate", auto_retry=not interrupted,
-            )
-            if choice == "ignore":
-                print_warning(
-                    "CI was NOT confirmed green. Continuing the publish "
-                    "without the CI gate."
-                )
-                return
-            if choice != "retry":
-                exit_with_error("CI gate failed.", ExitCode.VALIDATION_FAILED)
+    # Not _run_step_with_retry: that helper lets Ctrl+C end the process.
+    with timer.step("CI gate") as record:
+        while (choice := _attempt_ci_gate(check)) == "retry":
             print_info("Re-running CI gate...")
+        if choice == "ignore":
+            record.ignored = True
+            print_warning(_CI_IGNORED_WARNING)
+        elif choice != "passed":
+            exit_with_error("CI gate failed.", ExitCode.VALIDATION_FAILED)
+
+
+def run_ci_gate(project_dir: Path, branch: str, timer: StepTimer) -> None:
+    """First gate: report a red main before the long local steps."""
+    _run_gate(lambda: check_ci_green(project_dir, branch), timer)
+
+
+def run_pre_commit_ci_gate(
+    project_dir: Path, branch: str, timer: StepTimer,
+) -> None:
+    """Second gate: main can move during the local steps.
+
+    Local main must be current here, and HEAD is recorded so that push and tag
+    can refuse commits added afterwards.
+    """
+    _run_gate(
+        lambda: check_ci_green(project_dir, branch, require_current=True),
+        timer,
+    )
+    record_approved_head(project_dir)
+
+
+@visible_even_when_silent()
+def warn_if_ci_gate_ignored(timer: StepTimer) -> None:
+    """Repeat the ignored-gate warning at the end of the publish."""
+    if "CI gate" in timer.ignored_steps():
+        print_warning(_CI_IGNORED_WARNING)
 
 
 def run_pre_publish_pipeline(
@@ -1241,7 +1281,7 @@ def run_commit_tag_publish_release(
     """
     # Last look before anything irreversible. Outside the commit step's retry
     # loop: after a failed push the unpushed release commit would trip it.
-    run_ci_gate(project_dir, branch, timer)
+    run_pre_commit_ci_gate(project_dir, branch, timer)
     with timer.step("Git commit & push"):
         # Irreversible: downstream steps assume the commit is on the
         # remote. Ignoring a failed push would create orphan tags.
@@ -1433,6 +1473,8 @@ def run_full_publish(
     succeeded = False
     extension_published = False
     published_vsix: Path | None = None
+    # True only when the try block ran to its end.
+    completed = False
 
     try:
         # Fail fast on a red main, before minutes of local checks.
@@ -1594,9 +1636,13 @@ def run_full_publish(
             )
         except Exception:
             pass
+        completed = True
 
     finally:
         timer.print_summary()
+        # A failed or early-returning publish never reaches the warning below.
+        if not completed:
+            warn_if_ci_gate_ignored(timer)
 
     if succeeded:
         repo_path = extract_repo_path(ctx.remote_url)
@@ -1613,4 +1659,5 @@ def run_full_publish(
             extension_published,
             extension_vsix_relative=vsix_rel,
         )
+    warn_if_ci_gate_ignored(timer)
     return ExitCode.SUCCESS.value

@@ -44,7 +44,9 @@ publish.py                      <- thin entry point (~200 lines)
   +-- modules/_publish_workflow.py   <- pipeline orchestration
   |     |
   |     +-- modules/_publish_steps.py    <- step implementations (format, test, analyze, docs)
-  |     +-- modules/_ci_gate.py          <- refuses a release unless CI is green on main
+  |     +-- modules/_ci_gate.py          <- requires green CI on main (can be ignored at the prompt)
+  |     +-- modules/_ci_wait.py          <- waits for the CI run and judges its jobs
+  |     +-- modules/_release_guard.py    <- keeps unchecked commits out of release push and tag
   |     +-- modules/_git_ops.py          <- git commit, tag, push, GitHub release
   |     +-- modules/_version_changelog.py <- version prompt, sync, changelog management
   |     +-- modules/_extension_publish.py <- extension build, publish, store verification
@@ -72,7 +74,9 @@ publish.py                      <- thin entry point (~200 lines)
 | `publish.py` | Entry point: mode selection, setup, delegates to workflow |
 | `_publish_workflow.py` | Pipeline orchestration: wires steps together with timing |
 | `_publish_steps.py` | Low-level steps: prerequisites, format, analyze, test, docs, validation |
-| `_ci_gate.py` | Release gate: waits for ci.yml; its `analyze` and `test` jobs must have passed on origin/main |
+| `_ci_gate.py` | Release gate: ci.yml `analyze` and `test` jobs must pass on origin/main unless ignored at the prompt |
+| `_ci_wait.py` | Polls the ci.yml run with progress output; retries failed git/gh queries |
+| `_release_guard.py` | Refuses push or tag of commits added after the CI gate; recovery advice |
 | `_git_ops.py` | Git operations: commit, push, tag, GitHub release |
 | `_version_changelog.py` | Version prompting (cross-platform), semver parsing, changelog sync |
 | `_extension_publish.py` | Extension: compile, package .vsix, publish, store verification |

@@ -48,7 +48,7 @@ def _print_timing_row(
     name: str,
     duration: float,
     max_duration: float,
-    success: bool,
+    status: str,
 ) -> None:
     """Print one row of the timing summary table.
 
@@ -57,11 +57,19 @@ def _print_timing_row(
     """
     g = Color.GREEN.value
     r = Color.RED.value
+    y = Color.YELLOW.value
     d = Color.DIM.value
     x = Color.RESET.value
 
-    icon_color = g if success else r
-    icon = "\u2713" if success else "\u2717"
+    # status -> (color, screen icon, plain-text icon for the log file)
+    icon_color, icon, plain_icon = {
+        "passed": (g, "\u2713", "+"),
+        "failed": (r, "\u2717", "x"),
+        "ignored": (y, "!", "!"),
+    }[status]
+    # Spelled out: an icon alone is easy to read as one more passed step.
+    if status == "ignored":
+        name = f"{name} (IGNORED)"
     duration_str = format_duration(duration)
 
     bar = ""
@@ -70,19 +78,26 @@ def _print_timing_row(
         block = "\u2588" * bar_len
         bar = f"  {d}{block}{x}"
 
-    # Status icon as plain text for the log file
-    plain_icon = "+" if success else "x"
     log_write(f"  {plain_icon}  {name:<28}{duration_str:>8}")
     print(f"  {icon_color}{icon}{x}  {name:<28}{duration_str:>8}{bar}")
 
 
 @dataclass
 class _StepRecord:
-    """One completed [StepTimer.step] span: display name, elapsed seconds, success flag."""
+    """One [StepTimer.step] span: display name, elapsed seconds, outcome flags."""
 
     name: str
-    duration: float
-    success: bool
+    duration: float = 0.0
+    success: bool = True
+    # Set by the step body when a failure was skipped on the user's say-so.
+    ignored: bool = False
+
+    @property
+    def status(self) -> str:
+        """'failed', 'ignored' or 'passed'."""
+        if not self.success:
+            return "failed"
+        return "ignored" if self.ignored else "passed"
 
 
 class StepTimer:
@@ -106,19 +121,24 @@ class StepTimer:
         """Time a named step.
 
         Records success on normal exit, failure on any exception.
-        Always re-raises exceptions.
+        Always re-raises exceptions. Yields the record so that the body can
+        mark it ignored.
         """
         start = time.monotonic()
-        success = True
+        record = _StepRecord(name)
         try:
-            yield
+            yield record
         except BaseException:
             # Any exception counts as a failed step for the summary icon/color.
-            success = False
+            record.success = False
             raise
         finally:
-            elapsed = time.monotonic() - start
-            self._steps.append(_StepRecord(name, elapsed, success))
+            record.duration = time.monotonic() - start
+            self._steps.append(record)
+
+    def ignored_steps(self) -> list[str]:
+        """Names of the steps whose failure was ignored."""
+        return [s.name for s in self._steps if s.ignored]
 
     def print_summary(self) -> None:
         """Render the timing summary table."""
@@ -137,7 +157,7 @@ class StepTimer:
 
         # One row per recorded step; bar length scales to longest step (cap visual noise).
         for s in self._steps:
-            _print_timing_row(s.name, s.duration, max_dur, s.success)
+            _print_timing_row(s.name, s.duration, max_dur, s.status)
 
         x = Color.RESET.value
         d = Color.DIM.value
