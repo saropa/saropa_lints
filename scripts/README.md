@@ -72,7 +72,7 @@ publish.py                      <- thin entry point (~200 lines)
 | `publish.py` | Entry point: mode selection, setup, delegates to workflow |
 | `_publish_workflow.py` | Pipeline orchestration: wires steps together with timing |
 | `_publish_steps.py` | Low-level steps: prerequisites, format, analyze, test, docs, validation |
-| `_ci_gate.py` | Release gate: ci.yml `analyze` and `test` jobs must have passed on origin/main |
+| `_ci_gate.py` | Release gate: waits for ci.yml; its `analyze` and `test` jobs must have passed on origin/main |
 | `_git_ops.py` | Git operations: commit, push, tag, GitHub release |
 | `_version_changelog.py` | Version prompting (cross-platform), semver parsing, changelog sync |
 | `_extension_publish.py` | Extension: compile, package .vsix, publish, store verification |

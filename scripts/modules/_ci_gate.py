@@ -4,8 +4,10 @@ Release gate: refuse to release when CI on main is not green.
 publish.py runs only delta tests locally, so a release could be tagged while
 the full suite on GitHub was already failing. This module reads the ci.yml run
 for the current origin/main commit and passes only when its ``analyze`` and
-``test`` jobs both succeeded. Everything else (failed, still running, no run,
-git or gh error, unpushed commits) refuses: an unknown state is not a green one.
+``test`` jobs both succeeded. A run that is queued, in progress or not yet
+created is waited for, so nobody has to babysit it. Everything else (failed,
+canceled, no run after a grace period, wait limit reached, git or gh error,
+unpushed commits) refuses: an unknown state is not a green one.
 
 Read-only: it fetches, and queries git and gh. It changes nothing.
 """
@@ -13,6 +15,7 @@ Read-only: it fetches, and queries git and gh. It changes nothing.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from scripts.modules._utils import (
@@ -34,6 +37,17 @@ _RELEASE_SUBJECT_PREFIX = "Release v"
 
 # Bounds the walk back over release commits so it cannot loop on odd history.
 _MAX_RELEASE_COMMITS = 5
+
+# Seconds between polls: the test job takes minutes, so faster polling only
+# adds noise and API calls.
+_POLL_S = 20
+
+# GitHub creates the run a little after a push; past this, none is coming.
+_APPEAR_GRACE_S = 5 * 60
+
+# Upper bound on the whole wait. Far above a normal run so that a slow runner
+# queue does not trip it, but a stuck run cannot hold the publish forever.
+_WAIT_LIMIT_S = 60 * 60
 
 
 class CiGateError(Exception):
@@ -96,48 +110,132 @@ def _commit_to_check(project_dir: Path) -> str:
     return sha
 
 
-def _latest_run(project_dir: Path, sha: str) -> dict:
-    """Return the newest push run of ci.yml on main for *sha*."""
+def _latest_run(project_dir: Path, sha: str) -> dict | None:
+    """Return the newest push run of ci.yml on main for *sha*, if any."""
     # --event=push: a pull_request run tests a branch head, not main.
     runs = _run_json(project_dir, [
         "gh", "run", "list", "--workflow=ci.yml", "--branch=main",
         "--event=push", f"--commit={sha}", "--limit=1",
         "--json=databaseId,url",
     ])
-    if not runs:
-        raise CiGateError(
-            f"No ci run on main for commit {sha[:10]}. If it was just pushed, "
-            "wait for the run to appear and pass, then retry."
-        )
-    return runs[0]
+    return runs[0] if runs else None
 
 
-def evaluate_jobs(jobs: list[dict], url: str) -> list[str]:
-    """Return why the gated jobs are not green; an empty list means they are.
+def evaluate_jobs(
+    jobs: list[dict], url: str, run_done: bool,
+) -> tuple[list[str], list[dict]]:
+    """Split the gated jobs into (final problems, jobs still worth waiting for).
 
-    Judged per job, not per run, so an ignored job that is canceled or still
-    queued neither blocks nor delays the release.
+    Both lists empty means green. Judged per job, not per run, so an ignored
+    job that is canceled or still queued neither blocks nor delays the release.
     """
     by_name = {job.get("name"): job for job in jobs}
-    failed: list[str] = []
-    other: list[str] = []
+    problems: list[str] = []
+    pending: list[dict] = []
     for name in GATED_JOBS:
         job = by_name.get(name)
-        if job is None:
+        if job is not None and job.get("status") == "completed":
+            if job.get("conclusion") != "success":
+                # Canceled, skipped and timed out prove nothing either.
+                problems.append(
+                    f"CI job '{name}' concluded '{job.get('conclusion')}': "
+                    f"{job.get('url') or url}"
+                )
+        elif not run_done:
+            # A job can be absent until GitHub schedules it, so while the run
+            # is alive "missing" only means "not yet".
+            pending.append(job or {"name": name, "status": "not started"})
+        else:
             # A renamed or removed job must not silently disable the gate.
-            other.append(f"CI job '{name}' is not in the run: {url}")
-        elif job.get("status") != "completed":
-            other.append(
-                f"CI job '{name}' has not finished "
-                f"({job.get('status')}); wait and retry: {url}"
+            problems.append(
+                f"CI job '{name}' did not finish in the completed run: {url}"
             )
-        elif job.get("conclusion") != "success":
-            # Canceled, skipped and timed out prove nothing either.
-            failed.append(
-                f"CI job '{name}' concluded '{job.get('conclusion')}': {url}"
+    return problems, pending
+
+
+def _format_elapsed(seconds: float) -> str:
+    """Format a duration as '4m 05s'."""
+    minutes, secs = divmod(int(seconds), 60)
+    return f"{minutes}m {secs:02d}s"
+
+
+def _describe_job(job: dict) -> str:
+    """Name a pending job with its running step, or its status if none."""
+    # The step list arrives with the job query, so this costs no extra call.
+    for step in job.get("steps") or []:
+        if step.get("status") == "in_progress":
+            return f"{job.get('name')}: {step.get('name')}"
+    return f"{job.get('name')}: {job.get('status')}"
+
+
+def _progress_line(pending: list[dict], elapsed: float) -> str:
+    """One progress report: gated jobs done, percent, elapsed, current steps."""
+    total = len(GATED_JOBS)
+    done = total - len(pending)
+    current = "; ".join(_describe_job(job) for job in pending)
+    # Elapsed only: the remaining time is not knowable, so none is guessed.
+    return (
+        f"CI jobs done {done} of {total} ({done * 100 // total}%), "
+        f"elapsed {_format_elapsed(elapsed)} - {current}"
+    )
+
+
+def _poll_once(
+    project_dir: Path, run: dict, elapsed: float,
+) -> tuple[list[str], list[dict]]:
+    """Query the run's jobs once; refuse if still unfinished past the limit."""
+    view = _run_json(project_dir, [
+        "gh", "run", "view", str(run["databaseId"]), "--json=status,jobs",
+    ])
+    problems, pending = evaluate_jobs(
+        view.get("jobs", []), run["url"], view.get("status") == "completed",
+    )
+    # A failure already found is reported as itself, not as a timeout.
+    if pending and not problems and elapsed >= _WAIT_LIMIT_S:
+        names = ", ".join(str(job.get("name")) for job in pending)
+        raise CiGateError(
+            f"Gave up after {_format_elapsed(elapsed)}; CI job(s) {names} "
+            f"still not finished: {run['url']}"
+        )
+    return problems, pending
+
+
+def _wait_for_ci(project_dir: Path, sha: str) -> tuple[list[str], str]:
+    """Poll until CI has a verdict for *sha*; return (problems, run url).
+
+    A failed gated job returns at once, without waiting for the other one.
+    KeyboardInterrupt is deliberately not caught: the caller turns Ctrl+C into
+    the Retry / Ignore / Abort choice.
+    """
+    started = time.monotonic()
+    run: dict | None = None
+    announced = False
+    while True:
+        elapsed = time.monotonic() - started
+        run = run or _latest_run(project_dir, sha)
+        if run is not None:
+            problems, pending = _poll_once(project_dir, run, elapsed)
+            if problems or not pending:
+                return problems, run["url"]
+            status = _progress_line(pending, elapsed)
+        elif elapsed < _APPEAR_GRACE_S:
+            status = (
+                "Waiting for the ci run to appear, elapsed "
+                f"{_format_elapsed(elapsed)}"
             )
-    # Real failures first: they need a fix, not just patience.
-    return failed + other
+        else:
+            raise CiGateError(
+                f"No ci run on main for commit {sha[:10]} after "
+                f"{_format_elapsed(elapsed)}."
+            )
+        # Said once, on the first poll that actually has to wait.
+        if not announced:
+            announced = True
+            print_info(
+                "Waiting for CI. Press Ctrl+C to choose Retry / Ignore / Abort."
+            )
+        print_info(status)
+        time.sleep(_POLL_S)
 
 
 def check_ci_green(project_dir: Path, branch: str) -> bool:
@@ -151,11 +249,7 @@ def check_ci_green(project_dir: Path, branch: str) -> bool:
             )
         sha = _commit_to_check(project_dir)
         print_info(f"Checking the ci run for commit {sha[:10]}...")
-        run = _latest_run(project_dir, sha)
-        view = _run_json(project_dir, [
-            "gh", "run", "view", str(run["databaseId"]), "--json=jobs",
-        ])
-        problems = evaluate_jobs(view.get("jobs", []), run["url"])
+        problems, url = _wait_for_ci(project_dir, sha)
     except CiGateError as error:
         print_error(str(error))
         return False
@@ -163,5 +257,5 @@ def check_ci_green(project_dir: Path, branch: str) -> bool:
         print_error(problem)
     if problems:
         return False
-    print_success(f"CI analyze and test passed for {sha[:10]}: {run['url']}")
+    print_success(f"CI analyze and test passed for {sha[:10]}: {url}")
     return True

@@ -550,6 +550,7 @@ def prompt_step_failure(
     step_name: str,
     *,
     allow_ignore: bool = True,
+    auto_retry: bool = True,
 ) -> str:
     """Ask user how to proceed after a pipeline step fails.
 
@@ -563,13 +564,16 @@ def prompt_step_failure(
     is hidden so the developer cannot accidentally skip a critical
     step. Typing 'i' in strict mode is treated as abort.
 
+    *auto_retry* False skips the retry budget, for a caller whose user just
+    interrupted the step and expects to be asked.
+
     Returns:
         'retry' | 'ignore' | 'abort'.
     """
     print_warning(f"{step_name} failed. Choose an action:")
 
     # Auto-retry: if a retry budget is set, use it before prompting or aborting
-    if _auto_retry_limit > 0:
+    if auto_retry and _auto_retry_limit > 0:
         used = _auto_retry_counts.get(step_name, 0)
         remaining = _auto_retry_limit - used
         if remaining > 0:

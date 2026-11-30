@@ -90,6 +90,7 @@ The warning about cache stampedes now appears only where a shared cache is reall
 ### Internal
 
 - The publish script now refuses to release unless the CI `analyze` and `test` jobs passed on the current `origin/main` commit, so a release can no longer be tagged while CI is red, pending or unreadable. Unpushed commits must be pushed and pass CI first.
+- The publish script's CI gate now waits for a queued, running or not yet created CI run and shows progress, instead of asking you to wait and retry. A gate failure, or Ctrl+C during the wait, offers Retry, Ignore (publish without CI confirmation) or Abort.
 
 ---
 

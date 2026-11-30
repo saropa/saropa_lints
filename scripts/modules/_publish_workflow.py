@@ -1077,19 +1077,41 @@ def _run_step_with_retry(
 
 
 def run_ci_gate(project_dir: Path, branch: str, timer: StepTimer) -> None:
-    """Refuse to go on unless CI passed on main (Retry / Abort, no Ignore).
+    """Go on only if CI passed on main, or the developer chooses to Ignore.
+
+    The check itself waits for an unfinished run. Ctrl+C during that wait lands
+    on the same Retry / Ignore / Abort menu as a failure, so the developer can
+    skip the gate without killing the publish. Ignore covers this call only.
 
     Runs twice per release: first thing, so a red main is reported before the
     long local steps, and again before the release commit, because main can
     move while those steps run.
     """
     with timer.step("CI gate"):
-        _run_step_with_retry(
-            "CI gate",
-            lambda: check_ci_green(project_dir, branch),
-            ExitCode.VALIDATION_FAILED,
-            allow_ignore=False,
-        )
+        # Not _run_step_with_retry: that helper lets Ctrl+C end the process.
+        while True:
+            interrupted = False
+            try:
+                if check_ci_green(project_dir, branch):
+                    return
+            except KeyboardInterrupt:
+                interrupted = True
+                print()
+                print_warning("CI gate interrupted before a verdict.")
+            # Auto-retry is off after Ctrl+C: the developer asked for the menu,
+            # and a retry would put them straight back into the wait.
+            choice = prompt_step_failure(
+                "CI gate", auto_retry=not interrupted,
+            )
+            if choice == "ignore":
+                print_warning(
+                    "CI was NOT confirmed green. Continuing the publish "
+                    "without the CI gate."
+                )
+                return
+            if choice != "retry":
+                exit_with_error("CI gate failed.", ExitCode.VALIDATION_FAILED)
+            print_info("Re-running CI gate...")
 
 
 def run_pre_publish_pipeline(
