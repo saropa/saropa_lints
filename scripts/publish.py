@@ -93,6 +93,7 @@ _REQUIRED_MODULES = [
     "modules/_audit_dx.py",
     "modules/_audit.py",
     "modules/_tier_integrity.py",
+    "modules/_ci_gate.py",
     "modules/_git_ops.py",
     "modules/_pubdev_lint.py",
     "modules/_publish_steps.py",

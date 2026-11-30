@@ -37,6 +37,7 @@ from scripts.modules._utils import (
     print_warning,
     prompt_step_failure,
 )
+from scripts.modules._ci_gate import check_ci_green
 from scripts.modules._git_ops import (
     create_git_tag,
     create_github_release,
@@ -821,6 +822,9 @@ def run_pubdev_only_mode(
     version = ctx.pubspec_version
 
     try:
+        # Fail fast on a red main, before minutes of local checks.
+        run_ci_gate(ctx.project_dir, ctx.branch, timer)
+
         # Dependency resolution before any analysis step
         with timer.step("Dependencies"):
             _run_step_with_retry(
@@ -1072,6 +1076,22 @@ def _run_step_with_retry(
         )
 
 
+def run_ci_gate(project_dir: Path, branch: str, timer: StepTimer) -> None:
+    """Refuse to go on unless CI passed on main (Retry / Abort, no Ignore).
+
+    Runs twice per release: first thing, so a red main is reported before the
+    long local steps, and again before the release commit, because main can
+    move while those steps run.
+    """
+    with timer.step("CI gate"):
+        _run_step_with_retry(
+            "CI gate",
+            lambda: check_ci_green(project_dir, branch),
+            ExitCode.VALIDATION_FAILED,
+            allow_ignore=False,
+        )
+
+
 def run_pre_publish_pipeline(
     project_dir: Path, branch: str, timer: StepTimer,
 ) -> None:
@@ -1197,6 +1217,9 @@ def run_commit_tag_publish_release(
     developer can fix issues (e.g. auth, network) without losing
     the publish session.
     """
+    # Last look before anything irreversible. Outside the commit step's retry
+    # loop: after a failed push the unpushed release commit would trip it.
+    run_ci_gate(project_dir, branch, timer)
     with timer.step("Git commit & push"):
         # Irreversible: downstream steps assume the commit is on the
         # remote. Ignoring a failed push would create orphan tags.
@@ -1390,6 +1413,11 @@ def run_full_publish(
     published_vsix: Path | None = None
 
     try:
+        # Fail fast on a red main, before minutes of local checks.
+        # audit_only releases nothing, so it is not gated.
+        if not audit_only:
+            run_ci_gate(ctx.project_dir, ctx.branch, timer)
+
         # Resolve deps in root + every nested package BEFORE anything
         # that invokes `dart analyze` (audit, pre-publish pipeline, or
         # the final CI gate). A stale `.dart_tool/package_config.json`

@@ -77,6 +77,10 @@ The warning about cache stampedes now appears only where a shared cache is reall
 - `require_isolate_for_heavy` and `avoid_json_in_main` no longer warn in projects without a Flutter dependency (unless the file imports Flutter), so those projects can drop the ignore comments added for them; no action required.
 - `require_isolate_for_heavy` no longer reports a `parse` call that returns a primitive value such as a number, date or `Uri`, including in Flutter apps; no action required.
 
+### Internal
+
+- The publish script now refuses to release unless the CI `analyze` and `test` jobs passed on the current `origin/main` commit, so a release can no longer be tagged while CI is red, pending or unreadable. Unpushed commits must be pushed and pass CI first.
+
 ---
 
 ## [17.12.0]
