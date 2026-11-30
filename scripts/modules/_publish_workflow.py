@@ -83,6 +83,7 @@ from scripts.modules._rule_count_sync import sync_github_about, sync_rule_counts
 from scripts.modules._extension_publish import (
     MARKETPLACE_MANAGE_URL,
     extension_exists,
+    existing_vsix_problem,
     extension_vsix_path,
     get_extension_identity,
     install_extension,
@@ -737,6 +738,15 @@ def run_publish_existing_vsix_mode(
     # the source of truth for what was actually published — including
     # whether it's a prerelease, which gates the --pre-release flag.
     vsix_version = _version_from_vsix_filename(vsix)
+    # The content allowlist otherwise runs only at packaging time, so an old or
+    # hand-built archive could ship test output. Checked before any prompt.
+    problem = existing_vsix_problem(vsix)
+    if problem:
+        exit_with_error(
+            f"{problem}\nNothing was published. The file was left in place; "
+            "move or delete it, then run mode 6 to package a new one.",
+            ExitCode.VALIDATION_FAILED,
+        )
     # This mode skips packaging, which is where these checks otherwise run. They
     # read the checked-out files, so check out the .vsix's commit if they differ.
     if not check_manifest_nls_keys(project_dir):
@@ -1296,10 +1306,16 @@ def run_extension_after_publish(
     with timer.step("Extension (install & stores)"):
         # Retry loop: packaging may fail due to compile errors the
         # developer can fix in another terminal window.
+        packaged = False
+
         def _try_post_publish_ext() -> bool:
-            package_extension(project_dir, version)
+            nonlocal packaged
+            built = package_extension(project_dir, version)
             expected_ext = extension_vsix_path(project_dir, version)
-            if not expected_ext.is_file():
+            # The return value, not just the file: a failed compile leaves an
+            # earlier same-version package on disk, which passed as success.
+            packaged = built is not None and expected_ext.is_file()
+            if not packaged:
                 print_error(
                     f"Full publish requires extension/{expected_ext.name}. "
                     "Fix compile or packaging errors."
@@ -1322,6 +1338,20 @@ def run_extension_after_publish(
                 "(packaging was skipped). Run option 6 to publish later."
             )
             return None, False
+        if not packaged:
+            # Ignored failure with a file still there: check its contents before
+            # offering to install or upload it, and say where it came from.
+            problem = existing_vsix_problem(expected)
+            if problem:
+                print_error(
+                    f"{problem}\nNot offered for install or publish. "
+                    "The file was left in place."
+                )
+                return None, False
+            print_warning(
+                f"Packaging failed. {expected.name} on disk is from an EARLIER "
+                "build, not this attempt; answer n below unless that is intended."
+            )
         if not _prompt_extension_install_and_publish(
             expected,
             skip_publish_msg=(

@@ -232,6 +232,14 @@ class TestGates(unittest.TestCase):
         out = gl._fold_catalog_into_stats(stats, report, {"xx": ["One", "Other"]})["xx"]
         self.assertEqual((out.missing, out.translated), (3, 7))
 
+    def test_fold_moves_a_defective_skipped_string_to_missing(self) -> None:
+        # "PID" is skipped and also defective: one column only, total preserved.
+        stats, missing = gl.compute_stats({"PID": "PID", "One": "Eins"}, {})
+        report = gl.CatalogReport({"xx": 1}, {}, 0, 0, {"xx": {"PID"}})
+        out = gl._fold_catalog_into_stats({"xx": stats}, report, {"xx": missing})["xx"]
+        self.assertEqual((out.translated, out.skipped, out.missing), (1, 0, 1))
+        self.assertEqual(out.translated + out.skipped + out.missing, out.total)
+
     def test_coverage_json_charges_catalog_defects(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             ext = _make_ext(Path(td), id_value="Aturan Ketat: x")

@@ -47,6 +47,12 @@ from mt_fallback import (
     engine_stats_for,
     fallback_log,
     load_mt_cache,
+    _cache_value_problem,
+    manual_block_reason,
+    manual_blocked,
+    manual_problems,
+    manual_value,
+    shippable_manual,
     load_provenance,
     low_quality_entries,
     prefetch_machine_translations,
@@ -80,6 +86,9 @@ class LocaleStats:
     translated: int
     skipped: int
     missing: int
+    # The English strings behind ``skipped``, so a catalog defect on one of them
+    # moves it to missing instead of being counted in both columns.
+    skipped_texts: frozenset[str] = frozenset()
 
 
 def _check_dictionary_locale_integrity() -> list[str]:
@@ -435,7 +444,7 @@ def compute_stats(
     the audit keeps flagging strings the user already triaged.
     """
     translated = 0
-    skipped = 0
+    skipped: set[str] = set()
     missing: list[str] = []
     for src, out in mapping.items():
         if out != src:
@@ -448,15 +457,16 @@ def compute_stats(
         if dict_table.get(src) == src:
             translated += 1
         elif should_skip_machine_translate(src):
-            skipped += 1
+            skipped.add(src)
         else:
             missing.append(src)
     return (
         LocaleStats(
             total=len(mapping),
             translated=translated,
-            skipped=skipped,
+            skipped=len(skipped),
             missing=len(missing),
+            skipped_texts=frozenset(skipped),
         ),
         sorted(missing),
     )
@@ -830,6 +840,52 @@ def _choose_mode(args_mode: str | None) -> str:
     return {"1": "gaps", "2": "upgrade", "3": "all", "4": "audit", "a": "abort"}.get(raw, "gaps")
 
 
+def _print_manual_problems() -> None:
+    """List manual overrides that were not written, or fail the value checks.
+
+    They are never replaced automatically, so these lists are the only prompt for
+    the operator to fix them with --set or remove them with --unset.
+    """
+    sections = (
+        ("red", manual_blocked(), "manual override(s) NOT written to the catalogs "
+         "(they get the dictionary entry, the shipped value or English)"),
+        ("yellow", manual_problems(), "manual override(s) written as set despite failing checks"),
+    )
+    for color, found, title in sections:
+        if not found:
+            continue
+        print()
+        print(c(color, f"  {len(found)} {title}:"))
+        for locale, english, reason in found:
+            # ascii() keeps a cp1252 console from crashing on non-Latin text.
+            print(f"    [{locale}] {ascii(english[:60])}: {reason}")
+
+
+def _manual_english(cache: dict[str, str], locale: str, texts: list[str]) -> set[str]:
+    """Sources the operator deliberately set to the English text itself.
+
+    Output equal to English otherwise reads as "untranslated", so these must be
+    excused from shipped-value retention, the regression guard and the gap count.
+    """
+    return {s for s in texts if shippable_manual(cache, locale, s) == s}
+
+
+def _report_set(root: Path, locale: str, english: str, translation: str) -> None:
+    """Say at --set time everything that stops the value appearing as typed."""
+    blocked = manual_block_reason(english, translation)
+    if blocked:
+        print(c("red", f"  WARNING: {blocked}. The value is stored but will NOT be written "
+                       "to any catalog. Fix it and run --set again."))
+    else:
+        problem = _cache_value_problem(english, translation)
+        if problem:
+            print(c("yellow", f"  warning: {problem} (written to the catalogs as set)"))
+    # A mistyped English string stores an override that no catalog ever reads.
+    if english not in _source_strings(root):
+        print(c("red", f"  WARNING: that is not a current English source string, so the "
+                       f"override will not appear in the {locale} catalogs."))
+
+
 def _source_strings(root: Path) -> list[str]:
     """All unique English source strings (package.nls + runtime en.json)."""
     unique: set[str] = set()
@@ -850,6 +906,8 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
         save_mt_cache(cache)
         save_provenance()
         print(c("green", f"  set [{locale}] {english!r} -> {translation!r} (manual)"))
+        # Stored as written either way; say now what a run would report later.
+        _report_set(root, locale, english, translation)
         return 0
 
     if args.unset:
@@ -871,7 +929,10 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
     for english in _source_strings(root):
         if needle and needle.lower() not in english.lower():
             continue
-        value, prov = cache_lookup(cache, locale, english)
+        # A manual value wins from any engine keyspace, so show that one.
+        value, prov = manual_value(cache, locale, english), "manual"
+        if value is None:
+            value, prov = cache_lookup(cache, locale, english)
         if value is None:
             continue
         print(f"  [{prov or '?'}] {english[:48]!r} -> {value[:60]!r}")
@@ -994,12 +1055,16 @@ def _fold_catalog_into_stats(
     out: dict[str, LocaleStats] = {}
     for locale, s in stats_by_locale.items():
         # Only strings not already counted as gaps change the numbers.
-        added = len(report.defects.get(locale, set()) - set(missing_by_locale.get(locale, [])))
+        added = report.defects.get(locale, set()) - set(missing_by_locale.get(locale, []))
+        # A defective string already counted as skipped leaves that column, not
+        # "translated": it was never in "translated" to begin with.
+        from_skipped = added & s.skipped_texts
         out[locale] = LocaleStats(
             total=s.total,
-            translated=max(0, s.translated - added),
-            skipped=s.skipped,
-            missing=s.missing + added,
+            translated=max(0, s.translated - (len(added) - len(from_skipped))),
+            skipped=s.skipped - len(from_skipped),
+            missing=s.missing + len(added),
+            skipped_texts=s.skipped_texts - from_skipped,
         )
     return out
 
@@ -1080,15 +1145,24 @@ def _run_audit(
         # so the audit makes no network calls. compute_stats then reads a gap as
         # "output still equals the English source".
         mapping: dict[str, str] = {}
+        english_by_choice = _manual_english(mt_cache, locale, sorted_unique)
         for src in sorted_unique:
+            # Same precedence as a real run: override, dictionary, cache.
+            manual = shippable_manual(mt_cache, locale, src)
+            if manual is not None:
+                mapping[src] = manual
+                continue
             if src and src in dict_table:
                 mapping[src] = dict_table[src]
                 continue
             # Engine-agnostic: probes all engine keyspaces (qwen, nllb, google)
             # so coverage does not depend on which engine is currently available.
-            value, _prov = cache_lookup_any(mt_cache, locale, src)
+            # A blocked override is never replaced by a machine value.
+            blocked = manual_value(mt_cache, locale, src) is not None
+            value = None if blocked else cache_lookup_any(mt_cache, locale, src)[0]
             mapping[src] = value if value is not None else src
-        stats, missing = compute_stats(mapping, dict_table)
+        passthroughs = {**dict_table, **{s: s for s in english_by_choice}}
+        stats, missing = compute_stats(mapping, passthroughs)
         stats_by_locale[locale] = stats
         missing_by_locale[locale] = missing
         # audit_only=True prevents the engine-availability probe that would
@@ -1119,6 +1193,7 @@ def _run_audit(
                     f"{sum(report.garbage.values())} garbage, {total_lq} low-quality):"))
     print(f"    {c('blue', str(report_path))}")
     print(c("gray", "    Sections: low-quality -> cross-locale rollup -> paste-ready stubs -> per-locale lists."))
+    _print_manual_problems()
 
     # Coverage gate (publish only): a non-zero exit lets the caller prompt the
     # operator. The audit still translated nothing.
@@ -1223,9 +1298,15 @@ class _TranslationProgress:
         return "[" + "#" * filled + "-" * (self._BAR_WIDTH - filled) + "]"
 
 
-def find_english_regressions(en_tree: object, old_tree: object, new_tree: object) -> list[str]:
+def find_english_regressions(
+    en_tree: object, old_tree: object, new_tree: object,
+    deliberate: set[str] | frozenset[str] = frozenset(),
+) -> list[str]:
     """Return key paths where ``new_tree`` would replace an existing non-English
-    translation in ``old_tree`` with the English source string from ``en_tree``."""
+    translation in ``old_tree`` with the English source string from ``en_tree``.
+
+    English strings in *deliberate* were set to English by the operator and are
+    not regressions."""
     found: list[str] = []
 
     def walk(en: object, old: object, new: object, path: str) -> None:
@@ -1235,7 +1316,7 @@ def find_english_regressions(en_tree: object, old_tree: object, new_tree: object
                      new.get(k) if isinstance(new, dict) else None, f"{path}.{k}" if path else k)
         elif isinstance(en, str):
             if (isinstance(old, str) and isinstance(new, str)
-                    and old != en and new == en):
+                    and old != en and new == en and en not in deliberate):
                 found.append(path)
 
     walk(en_tree, old_tree, new_tree, "")
@@ -1272,14 +1353,17 @@ def _shipped_values(en_tree: object, path: Path) -> dict[str, str]:
         return {}
 
 
-def _guard_english_overwrite(locale: str, en_tree: object, path: Path, new_tree: object) -> list[str]:
+def _guard_english_overwrite(
+    locale: str, en_tree: object, path: Path, new_tree: object,
+    deliberate: set[str] | frozenset[str] = frozenset(),
+) -> list[str]:
     if not path.exists():
         return []
     try:
         old_tree = read_json(path)
     except Exception:  # unreadable existing file: nothing to protect
         return []
-    return find_english_regressions(en_tree, old_tree, new_tree)
+    return find_english_regressions(en_tree, old_tree, new_tree, deliberate)
 
 
 def main() -> int:
@@ -1508,8 +1592,11 @@ def main() -> int:
             # over). Only fills strings the engines left untranslated.
             kept = {**_shipped_values(package_en, package_out_path),
                     **_shipped_values(runtime_en, runtime_out_path)}
+            english_by_choice = _manual_english(mt_cache, locale, sorted_unique)
             for s, v in list(mapping.items()):
-                if v == s and s in kept:
+                # A manual value equal to English is a decision, not a failed
+                # translation, so the old shipped value must not replace it.
+                if v == s and s in kept and s not in english_by_choice:
                     mapping[s] = kept[s]
             package_out = apply_string_map(package_en, mapping)
             runtime_out = apply_string_map(runtime_en, mapping)
@@ -1524,8 +1611,10 @@ def main() -> int:
 
             if not getattr(args, "allow_english_fallback", False):
                 regressions = (
-                    _guard_english_overwrite(locale, package_en, package_out_path, package_out)
-                    + _guard_english_overwrite(locale, runtime_en, runtime_out_path, runtime_out)
+                    _guard_english_overwrite(
+                        locale, package_en, package_out_path, package_out, english_by_choice)
+                    + _guard_english_overwrite(
+                        locale, runtime_en, runtime_out_path, runtime_out, english_by_choice)
                 )
                 if regressions:
                     print(c("red", (
@@ -1536,11 +1625,14 @@ def main() -> int:
                         + ", ".join(regressions[:5])
                         + ". Nothing was written for this locale. Fix the engine, or pass "
                         "--allow-english-fallback to overwrite anyway.")), file=sys.stderr)
+                    # This exit skips the summary, so report overrides here.
+                    _print_manual_problems()
                     return 1
             write_json(package_out_path, package_out)
             write_json(runtime_out_path, runtime_out)
 
-            stats, missing = compute_stats(mapping, dict_table)
+            passthroughs = {**dict_table, **{s: s for s in english_by_choice}}
+            stats, missing = compute_stats(mapping, passthroughs)
             stats_by_locale[locale] = stats
             missing_by_locale[locale] = missing
             # Persist after every locale so a Ctrl-C in a later locale cannot
@@ -1595,6 +1687,9 @@ def main() -> int:
             print()
             print(c("bold", f"  MT fallback report ({fb_count} string(s) primary engine did not translate):"))
             print(f"    {c('blue', str(fb_path))}")
+
+    # Outside the stats block: a run interrupted in its first locale still reports.
+    _print_manual_problems()
 
     if interrupted_locale is not None:
         print()

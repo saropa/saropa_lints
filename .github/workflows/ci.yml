@@ -307,6 +307,14 @@ jobs:
       # Python i18n tests. It never translates.
       - name: Report extension locale catalog findings (never fails)
         run: python3 extension/scripts/i18n/catalog_gate.py || echo "::warning title=Extension locale catalogs::The locale catalog check reported findings or did not finish. See this step's log."
+      # Blocking. The two extension tests no other CI step runs: the manifest
+      # verifier's own cases and display-language resolution. localeParity is
+      # left to the report step above, which is not allowed to fail the job.
+      - name: Run extension manifest and locale resolution tests
+        run: |
+          node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.test.json
+          node node_modules/mocha/bin/mocha out-test/test/i18n/manifestNlsVerify.test.js out-test/test/i18n/runtimeLocale.test.js
+        working-directory: extension
 
   # `baseline: date:` runs git against the working tree and compares paths, and
   # macOS has symlinked temp dirs (/var -> /private/var) that Linux lacks. The

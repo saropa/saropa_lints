@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -35,7 +36,7 @@ class _TempCache(unittest.TestCase):
             ("_PROVENANCE_PATH", self.prov_path),
             # Fresh module state so no other test's loads or backups leak in.
             ("_provenance", {}),
-            ("_known_counts", {}),
+            ("_known_keys", {}),
             ("_backed_up", set()),
         ):
             patcher = mock.patch.object(m, name, value)
@@ -92,6 +93,50 @@ class TestLoadFailsLoudly(_TempCache):
         self.assertEqual(self.prov_path.read_bytes(), raw)
 
 
+class TestDeliberateRemovalSaves(_TempCache):
+    """Prune and unset paths pass the shrink guard; other loss still fails."""
+
+    def _load(self, cache: dict[str, str], prov: dict[str, str]) -> dict[str, str]:
+        self.write(self.cache_path, json.dumps(cache).encode())
+        self.write(self.prov_path, json.dumps(prov).encode())
+        loaded = m.load_mt_cache()
+        m.load_provenance()
+        return loaded
+
+    def _on_disk(self, path: Path) -> dict[str, str]:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_unset_with_one_provenance_entry_saves_both_files(self) -> None:
+        with mock.patch.object(m, "_primary_engine", return_value="google"):
+            key = m._cache_key("de", "Hello")
+            cache = self._load({key: "Hallo", "other": "x"}, {key: "manual"})
+            self.assertTrue(m.cache_unset(cache, "de", "Hello"))
+        m.save_mt_cache(cache)
+        m.save_provenance()
+        self.assertEqual(self._on_disk(self.cache_path), {"other": "x"})
+        self.assertEqual(self._on_disk(self.prov_path), {})
+
+    def test_large_prune_saves_without_allow_shrink(self) -> None:
+        texts = [f"t{i}" for i in range(10)]
+        keys = [m._cache_key("de", t) for t in texts]
+        cache = self._load({k: "v" for k in keys}, {k: "google" for k in keys})
+        with mock.patch.object(m, "_primary_engine", return_value="google"):
+            self.assertEqual(m.prune_all(cache, "de", texts, {}), 10)
+        m.save_mt_cache(cache)
+        m.save_provenance()
+        self.assertEqual(self._on_disk(self.cache_path), {})
+        self.assertEqual(self._on_disk(self.prov_path), {})
+
+    def test_unexplained_loss_after_a_prune_is_still_refused(self) -> None:
+        cache = self._load(self.entries(10), {})
+        m.drop_entry(cache, "k0")
+        # Removing a key that is absent must not lower the baseline.
+        for _ in range(9):
+            m.drop_entry(cache, "k0")
+        with self.assertRaises(m.CacheSaveRefused):
+            m.save_mt_cache({"k1": "v1"})
+
+
 class TestSaveGuard(_TempCache):
     def test_save_without_load_is_refused(self) -> None:
         # The unisolated-test mechanism: a process that never loaded the real
@@ -103,18 +148,64 @@ class TestSaveGuard(_TempCache):
             m.save_provenance()
         self.assertEqual(self.prov_path.read_bytes(), raw)
 
-    def test_sharp_shrink_is_refused_unless_allowed(self) -> None:
+    def test_lost_keys_are_refused_unless_allowed(self) -> None:
         raw = json.dumps(self.entries(10)).encode()
         self.write(self.cache_path, raw)
         cache = m.load_mt_cache()
         with self.assertRaises(m.CacheSaveRefused):
             m.save_mt_cache({})
         self.assertEqual(self.cache_path.read_bytes(), raw)
-        # A small prune passes; a deliberate large one passes with allow_shrink.
-        cache.pop("k0")
+        # A deliberate single removal passes; wholesale replacement needs the flag.
+        m.drop_entry(cache, "k0")
         m.save_mt_cache(cache)
         m.save_mt_cache({"k1": "v1"}, allow_shrink=True)
         self.assertEqual(json.loads(self.cache_path.read_text(encoding="utf-8")), {"k1": "v1"})
+
+    def test_direct_pop_is_refused(self) -> None:
+        # A prune that bypasses drop_entry must fail, however small it is.
+        raw = json.dumps(self.entries(10)).encode()
+        self.write(self.cache_path, raw)
+        cache = m.load_mt_cache()
+        cache.pop("k0")
+        with self.assertRaisesRegex(m.CacheSaveRefused, "k0"):
+            m.save_mt_cache(cache)
+        self.assertEqual(self.cache_path.read_bytes(), raw)
+
+    def test_same_count_with_other_keys_is_refused(self) -> None:
+        # A count comparison passed this: ten entries in, ten different ones out.
+        self.write(self.cache_path, json.dumps(self.entries(10)).encode())
+        m.load_mt_cache()
+        with self.assertRaises(m.CacheSaveRefused):
+            m.save_mt_cache({f"other{i}": "v" for i in range(10)})
+
+    def test_keys_added_by_an_earlier_save_are_protected(self) -> None:
+        cache = m.load_mt_cache()
+        cache["new"] = "v"
+        m.save_mt_cache(cache)
+        del cache["new"]
+        with self.assertRaises(m.CacheSaveRefused):
+            m.save_mt_cache(cache)
+
+    def test_no_module_removes_cache_entries_directly(self) -> None:
+        # Catches the bypass at test time, before a run hits the save refusal.
+        removal = re.compile(
+            r"\b(?:\w*cache|_?provenance)\.(?:pop|popitem|clear)\("
+            r"|\bdel\s+(?:\w*cache|_?provenance)\[")
+        allowed = {
+            ("mt_fallback.py", "del cache[key]"),
+            ("mt_fallback.py", "del _provenance[key]"),
+            # load_provenance refills the dict on the next line.
+            ("mt_fallback.py", "_provenance.clear()"),
+        }
+        root = Path(__file__).resolve().parents[1]
+        found = [
+            (path.name, line.strip())
+            for path in sorted(root.glob("*.py"))
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if removal.search(line) and (path.name, line.strip()) not in allowed
+        ]
+        # _invented_cache and similar are not the translation cache.
+        self.assertEqual(found, [], "remove cache entries with drop_entry")
 
     def test_first_save_creates_file(self) -> None:
         m.load_mt_cache()

@@ -60,6 +60,18 @@ TERM_PATTERNS: dict[str, re.Pattern[str]] = {
 }
 
 
+def strip_terms(text: str) -> str:
+    """*text* with every do-not-translate term blanked, as whole words only.
+
+    Plain substring removal also cut a term out of longer words ("PIDs",
+    "Daemons"), leaving fragments that changed what the word counts saw.
+    Patterns run longest first, so "Saropa Lints" goes as one unit.
+    """
+    for pattern in TERM_PATTERNS.values():
+        text = pattern.sub(" ", text)
+    return text
+
+
 def missing_terms(english: str, value: str, terms: tuple[str, ...] = TERMS) -> list[str]:
     """Terms the shield protected in *english* that *value* lost, in *terms* order.
 

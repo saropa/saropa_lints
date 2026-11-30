@@ -35,9 +35,9 @@ WORD = re.compile(r"[A-Za-z]{3,}")
 CODICON = re.compile(r"\$\([^)]*\)")
 # Both lists come from do_not_translate.json (the copy that used to live here
 # drifted from the MT shield). PRODUCT_NAMES (owner ruling) is re-exported for
-# bad_translations; DNT_TERMS is every term MT must leave verbatim, so none of
-# them counts as an untranslated English word.
-from dnt_terms import PRODUCT_NAMES, TERMS as DNT_TERMS  # noqa: E402
+# bad_translations; strip_terms blanks every term MT must leave verbatim, so none
+# of them counts as an untranslated English word.
+from dnt_terms import PRODUCT_NAMES, strip_terms  # noqa: E402
 
 
 def flatten(obj, prefix=""):
@@ -83,9 +83,8 @@ def real_words(s: str, allowed_words: set) -> list[str]:
     s = PH.sub(" ", s)
     s = MD_LINK.sub(" ", s)
     # Terms stay English by design, so they are never "real words" left
-    # untranslated. Longest first (DNT_TERMS order), so "Saropa Lints" goes as one.
-    for name in DNT_TERMS:
-        s = s.replace(name, " ")
+    # untranslated. Whole words only, longest first.
+    s = strip_terms(s)
     return [w for w in WORD.findall(s) if w.lower() not in allowed_words]
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -57,7 +58,10 @@ class TestCatalogReport(unittest.TestCase):
 
     def test_existing_vsix_is_still_offered_after_findings(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            (Path(td) / "saropa-lints-1.2.3.vsix").write_bytes(b"")
+            # A real archive with only allowed content: the content check runs
+            # before the offer.
+            with zipfile.ZipFile(Path(td) / "saropa-lints-1.2.3.vsix", "w") as archive:
+                archive.writestr("extension/package.json", "{}")
             with mock.patch.object(pw, "extension_exists", return_value=True), \
                     mock.patch.object(pw, "check_manifest_nls_keys", return_value=True), \
                     mock.patch.object(ep, "run_command", return_value=_result(1)), \
@@ -68,6 +72,96 @@ class TestCatalogReport(unittest.TestCase):
         self.assertEqual(code, 0)
         warn.assert_called_once()
         offer.assert_called_once()
+
+
+class TestExistingVsixContents(unittest.TestCase):
+    """An existing .vsix that fails the allowlist is rejected, and kept."""
+
+    def _rejects(self, write) -> str:
+        """Run the mode on a file produced by *write*; return the error text."""
+        with tempfile.TemporaryDirectory() as td:
+            vsix = Path(td) / "saropa-lints-1.2.3.vsix"
+            write(vsix)
+            with mock.patch.object(pw, "extension_exists", return_value=True), \
+                    mock.patch.object(pw, "exit_with_error", side_effect=SystemExit) as stop, \
+                    mock.patch.object(pw, "_prompt_extension_install_and_publish") as offer, \
+                    self.assertRaises(SystemExit):
+                pw.run_publish_existing_vsix_mode("publish_existing_vsix", Path(td))
+            offer.assert_not_called()
+            self.assertTrue(vsix.is_file(), "an existing .vsix must not be deleted")
+        return stop.call_args.args[0]
+
+    def test_unexpected_content_is_rejected_by_name(self) -> None:
+        def write(path: Path) -> None:
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("extension/out-test/a.js", "")
+
+        message = self._rejects(write)
+        self.assertIn("extension/out-test/a.js", message)
+        self.assertIn("left in place", message)
+
+    def test_unreadable_archive_is_rejected(self) -> None:
+        self.assertIn("could not be read", self._rejects(lambda p: p.write_bytes(b"x")))
+
+
+def _vsix(directory: str, entry: str) -> Path:
+    """A same-version package holding the single archive entry *entry*."""
+    path = Path(directory) / "saropa-lints-1.2.3.vsix"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(entry, "{}")
+    return path
+
+
+class TestEveryUploadChecksContents(unittest.TestCase):
+    """No path reaches a store with a .vsix that fails the allowlist."""
+
+    def test_upload_chokepoint_rejects_and_keeps_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(ep, "publish_extension_to_marketplace") as market, \
+                mock.patch.object(ep, "publish_extension_to_ovsx") as ovsx, \
+                mock.patch.object(ep, "print_error"):
+            vsix = _vsix(td, "extension/out-test/a.js")
+            self.assertFalse(ep.publish_extension(Path(td), vsix, "1.2.3"))
+            self.assertTrue(vsix.is_file())
+        market.assert_not_called()
+        ovsx.assert_not_called()
+
+    def _after_failed_packaging(self, entry: str):
+        """Full-publish extension step where packaging fails and is ignored."""
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(pw, "extension_exists", return_value=True), \
+                mock.patch.object(pw, "package_extension", return_value=None), \
+                mock.patch.object(pw, "print_error"), \
+                mock.patch.object(pw, "print_warning") as warn, \
+                mock.patch.object(pw, "_run_step_with_retry") as step, \
+                mock.patch.object(pw, "publish_extension") as upload, \
+                mock.patch.object(pw, "_prompt_extension_install_and_publish",
+                                  return_value=False) as offer:
+            vsix = _vsix(td, entry)
+            # "Ignore": the step runs once, fails, and the workflow carries on.
+            step.side_effect = lambda name, fn, code: self.assertFalse(fn())
+            result = pw.run_extension_after_publish(Path(td), "1.2.3", mock.MagicMock())
+            self.assertTrue(vsix.is_file())
+        upload.assert_not_called()
+        return result, offer, warn
+
+    def test_leftover_with_bad_contents_is_not_offered(self) -> None:
+        result, offer, _ = self._after_failed_packaging("extension/out-test/a.js")
+        self.assertEqual(result, (None, False))
+        offer.assert_not_called()
+
+    def test_clean_leftover_is_offered_as_an_earlier_build(self) -> None:
+        _, offer, warn = self._after_failed_packaging("extension/package.json")
+        offer.assert_called_once()
+        self.assertIn("EARLIER", warn.call_args.args[0])
+
+    def test_removing_old_packages_is_announced(self) -> None:
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(ep, "print_info") as info:
+            old = _vsix(td, "extension/package.json")
+            ep.vsce_package_cmd(Path(td), "1.2.4")
+            self.assertFalse(old.exists())
+        self.assertIn(old.name, info.call_args.args[0])
 
 
 class TestManifestCheck(unittest.TestCase):

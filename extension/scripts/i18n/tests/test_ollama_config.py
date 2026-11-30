@@ -33,6 +33,12 @@ class TestOllamaBaseUrl(unittest.TestCase):
             "0.0.0.0:9000": "http://localhost:9000",
             "[::]:9000": "http://localhost:9000",
             "[::1]:9000": "http://[::1]:9000",
+            # Bare IPv6 used to raise at import; a path prefix used to be dropped.
+            "::1": "http://[::1]:11434",
+            "::": "http://localhost:11434",
+            "http://::1/ollama": "http://[::1]:80/ollama",
+            "gpu-box:9000/ollama/": "http://gpu-box:9000/ollama",
+            "https://proxy/a/b": "https://proxy:443/a/b",
         }
         for raw, want in cases.items():
             with self.subTest(raw=raw):

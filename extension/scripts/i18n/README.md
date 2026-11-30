@@ -63,11 +63,21 @@ Curated entries in `dictionaries.py` win over both.
 Manual overrides: `generate_locales.py --set LOCALE "English" "Translation"`,
 `--unset LOCALE "English"`, `--show LOCALE [FILTER]`.
 
+A manual value outranks dictionary entries and skip rules, is written exactly as
+set (English included), and is never translated again or replaced. One that is
+blank or whose `{token}`s differ from English is NOT written: the string gets the
+dictionary entry, the shipped value or English. One that fails another check
+(do-not-translate term, leaked token) is written as set. `--set` warns about both,
+and every run and audit lists them.
+
+Remove cache entries only through `drop_entry`. A save that lost a key any other
+way is refused.
+
 ### Settings
 
 | Environment variable | Effect |
 |---|---|
-| `OLLAMA_HOST` | Ollama address, in any form Ollama accepts (default `http://localhost:11434`) |
+| `OLLAMA_HOST` | Ollama address, in any form Ollama accepts, path prefix included (default `http://localhost:11434`) |
 | `SAROPA_QWEN_MODEL` | model tag, instead of the one chosen from the GPU |
 | `SAROPA_QWEN_NUM_CTX` | context size |
 | `SAROPA_QWEN_TEMPERATURE` | sampling temperature |
@@ -118,7 +128,8 @@ python extension/scripts/i18n/catalog_gate.py
 itself, are warnings: CI stays green (warning annotation) and publish continues
 without a prompt. It exits 1 on findings so the callers can print the warning.
 The publish script runs it before packaging and before publishing an existing
-`.vsix`.
+`.vsix`. An existing `.vsix` that holds files outside the runtime allowlist is
+rejected before any upload and left on disk.
 
 Two checks block, run separately from this report:
 

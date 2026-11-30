@@ -6,7 +6,7 @@ import re
 from typing import Dict
 
 from dictionaries import TRANSLATIONS
-from mt_fallback import machine_translate
+from mt_fallback import machine_translate, shippable_manual
 
 
 PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
@@ -82,7 +82,7 @@ class DictionaryTranslator:
 
 
 class HybridTranslator:
-    """Curated dictionary first, then optional machine translation + cache."""
+    """Manual override, then curated dictionary, then machine translation + cache."""
 
     def __init__(
         self, locale: str, mt_cache: dict[str, str], *, cache_only: bool = False
@@ -96,6 +96,13 @@ class HybridTranslator:
     def translate_text(self, text: str) -> str:
         if not text:
             return text
+        # An operator's --set value outranks everything and is written exactly as
+        # set: no placeholder repair, no skip rule, no garble guard. A blocked one
+        # (broken placeholders) returns None here, is reported by the run summary,
+        # and the string takes the normal route below (dictionary, else English).
+        manual = shippable_manual(self._mt_cache, self.locale, text)
+        if manual is not None:
+            return manual
         # Track provenance: curated dictionary entries are trusted human work
         # and must not be second-guessed by the MT-garbage guards below.
         # Many real translations legitimately put a word before the first

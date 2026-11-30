@@ -6,3 +6,5 @@ Stub only. The full report and its status live in the translation hub.
 - Full report: `d:\src\saropa_translate\bugs\qa_queue\saropa_lints_engine_qwen_hardcoded_url_and_paths.md`
 - Severity: Low
 - Found: 2026-11-29, translation configuration audit (lints 14, lints 15)
+
+Open: the NLLB model folder default is unchanged. Ollama address, model options and the report path are configurable.

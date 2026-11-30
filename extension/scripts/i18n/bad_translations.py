@@ -331,7 +331,7 @@ def prune_bad_cache_entries(
     """Auto-prune hook: drop cached translations with a HARD flag so the next
     gap-fill re-translates them. Checks every engine namespace, since the cache
     key depends on the engine that produced the entry. Returns number removed."""
-    from mt_fallback import _cache_key, _provenance  # lazy: heavy module
+    from mt_fallback import _cache_key, _provenance, drop_entry  # lazy: heavy module
     blocklist = load_blocklist()
     removed = 0
     for text in texts:
@@ -345,8 +345,9 @@ def prune_bad_cache_entries(
             if _provenance.get(key) == "manual":
                 continue  # manual overrides are authoritative, never auto-deleted
             if any(sev == "hard" for sev, _ in detect(text, val, locale, blocklist)):
-                cache.pop(key, None)
-                _provenance.pop(key, None)
+                # drop_entry tells the shrink guard this loss is deliberate, so
+                # a large --purge is not refused at save time.
+                drop_entry(cache, key)
                 removed += 1
     return removed
 

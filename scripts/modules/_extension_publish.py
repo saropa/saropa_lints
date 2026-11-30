@@ -430,10 +430,12 @@ def vsce_package_cmd(project_dir: Path, version: str) -> list[str]:
     """Delete stale .vsix files and return the vsce command for *version*.
 
     Shared by the sequential and parallel packaging paths. Stale files go first
-    so a later glob cannot return an old version.
+    so a later glob cannot return an old version. Each removal is printed: one of
+    them may be a file the operator was keeping.
     """
     for old_vsix in project_dir.glob("*.vsix"):
         old_vsix.unlink()
+        print_info(f"Deleted old package before packaging: {old_vsix}")
     package_cmd = ["npx", "--yes", "@vscode/vsce", "package", "--no-dependencies",
                    "--out", str(extension_vsix_path(project_dir, version))]
     if is_prerelease_version(version):
@@ -480,7 +482,26 @@ def check_vsix_contents(vsix_path: Path) -> bool:
         print_error(f"  {name}")
     print_error("Exclude them in extension/.vscodeignore, then package again.")
     vsix_path.unlink()
+    print_error(f"Deleted the rejected package: {vsix_path}")
     return False
+
+
+def existing_vsix_problem(vsix_path: Path) -> str | None:
+    """Why an already-built .vsix must not be published, or None when it may.
+
+    Same allowlist as a fresh package, but the file is never deleted: it was on
+    disk before this run, so removing it is the operator's decision.
+    """
+    try:
+        extra = unexpected_vsix_entries(vsix_path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        # An archive that cannot be listed cannot be verified.
+        return f"{vsix_path.name} could not be read as a .vsix ({exc})."
+    if not extra:
+        return None
+    # Capped like check_vsix_contents; a leaked folder can hold a thousand files.
+    listing = "".join(f"\n  {name}" for name in extra[:20])
+    return f"{vsix_path.name} contains {len(extra)} unexpected file(s):{listing}"
 
 
 def run_extension_package(project_dir: Path, version: str) -> Path | None:
@@ -843,7 +864,14 @@ def publish_extension(project_dir: Path, vsix_path: Path, version: str) -> bool:
     Returns True when Marketplace succeeded and Open VSX either published
     or was skipped (user declined a PAT). Returns False if either required
     publish step failed.
+
+    Every store upload goes through here, so the content allowlist runs here:
+    a file can reach this point without having been packaged by this run.
     """
+    problem = existing_vsix_problem(vsix_path)
+    if problem:
+        print_error(f"{problem}\nNothing was uploaded. The file was left in place.")
+        return False
     marketplace_ok = publish_extension_to_marketplace(project_dir, vsix_path, version)
     if marketplace_ok:
         print_info(f"  Manage: {MARKETPLACE_MANAGE_URL}")

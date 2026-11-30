@@ -136,21 +136,20 @@ class CacheSaveRefused(RuntimeError):
 
     Raised when the file on disk was never loaded by this process (a save without
     a load, which is how an unisolated test replaced the real provenance file with
-    dummy keys) or when the save would shrink the file sharply.
+    dummy keys) or when the save would lose a key that drop_entry did not remove.
     """
 
 
 # Rotated pre-save backups kept per data file. More than one, so a second save
 # (or a second purge) can never overwrite the only good copy.
 _BACKUP_KEEP = 5
-# A save that leaves fewer than this share of the entries the file held when it
-# was last loaded or saved is refused unless the caller passes allow_shrink=True.
-# Every legitimate prune in this pipeline removes a small share of the entries.
-_SHRINK_FLOOR = 0.5
-# Entry count of each data file as last read from or written to disk by this
-# process. Absent means this process never loaded the file, so it has no
-# business overwriting it.
-_known_counts: dict[Path, int] = {}
+# Keys of each data file as last read from or written to disk by this process,
+# minus the ones drop_entry removed since. A save that lacks any of them is
+# refused unless the caller passes allow_shrink=True: a count comparison let a
+# direct cache.pop prune, or a swap of old keys for new ones, through unnoticed.
+# Absent means this process never loaded the file, so it has no business
+# overwriting it.
+_known_keys: dict[Path, set[str]] = {}
 # Data files this process has already backed up, so a run backs a file up once
 # (before its first save) instead of copying 17 MB on every checkpoint.
 _backed_up: set[Path] = set()
@@ -165,7 +164,7 @@ def _load_json_object(path: Path) -> dict:
     if not path.exists():
         # First run: genuinely nothing cached yet. Recorded as known-empty so the
         # first save may create the file.
-        _known_counts[path] = 0
+        _known_keys[path] = set()
         return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -182,7 +181,7 @@ def _load_json_object(path: Path) -> dict:
             f"{path} holds JSON of type {type(raw).__name__}, not an object. "
             "It was left untouched; fix or restore it before running again."
         )
-    _known_counts[path] = len(raw)
+    _known_keys[path] = set(raw)
     return raw
 
 
@@ -220,27 +219,57 @@ def _save_guarded(path: Path, data: dict[str, str], *, allow_shrink: bool) -> No
     """Write *data* to *path* only when that cannot destroy what is on disk.
 
     Refuses (CacheSaveRefused) when the file exists but this process never loaded
-    it, or when *data* would drop below ``_SHRINK_FLOOR`` of the known entry count
-    and the caller did not ask for a prune. Backs the file up once per process
-    before the first overwrite.
+    it, or when *data* lacks a known key that drop_entry did not remove and the
+    caller did not pass *allow_shrink*. Backs the file up once per process before
+    the first overwrite.
     """
     if path.exists():
-        known = _known_counts.get(path)
+        known = _known_keys.get(path)
         if known is None:
             raise CacheSaveRefused(
                 f"refusing to overwrite {path}: this process never loaded it, so "
                 "saving would replace its contents. Load it first."
             )
-        if not allow_shrink and known and len(data) < known * _SHRINK_FLOOR:
+        # data.keys() is a set-like view, so this does not copy a 100k+ dict.
+        lost = known - data.keys()
+        if lost and not allow_shrink:
             raise CacheSaveRefused(
-                f"refusing to overwrite {path}: the save would shrink it from "
-                f"{known} to {len(data)} entries. The file was left untouched."
+                f"refusing to overwrite {path}: the save would lose {len(lost)} of "
+                f"{len(known)} entries that were not removed through drop_entry "
+                f"(e.g. {sorted(lost)[:3]}). The file was left untouched."
             )
         _backup_once(path)
     _stream_dict_to_json(path, data)
-    # The new on-disk size becomes the baseline, so a later sharp drop within the
-    # same run is still caught.
-    _known_counts[path] = len(data)
+    # What is now on disk becomes the baseline, so a later loss within the same
+    # run is still caught.
+    _known_keys[path] = set(data)
+
+
+def _expect_removal(path: Path, key: str) -> None:
+    """Record the deliberate removal of *key* from the data file at *path*."""
+    # A path this process never loaded stays absent, so the never-loaded refusal
+    # in _save_guarded still applies to it.
+    if path in _known_keys:
+        _known_keys[path].discard(key)
+
+
+def drop_entry(cache: dict[str, str], key: str) -> bool:
+    """Deliberately remove *key* from the value cache and the provenance dict.
+
+    The ONLY removal path: the save guard refuses a file that lost a key any
+    other way (a direct ``cache.pop`` or ``del``). Returns True if either dict
+    held it.
+    """
+    existed = False
+    if key in cache:
+        del cache[key]
+        _expect_removal(_CACHE_PATH, key)
+        existed = True
+    if key in _provenance:
+        del _provenance[key]
+        _expect_removal(_PROVENANCE_PATH, key)
+        existed = True
+    return existed
 
 
 def load_mt_cache() -> dict[str, str]:
@@ -296,7 +325,7 @@ def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
 def save_mt_cache(cache: dict[str, str], *, allow_shrink: bool = False) -> None:
     """Persist the translation cache to disk (atomic, streaming, guarded).
 
-    *allow_shrink* lets a deliberate large prune through the shrink guard.
+    *allow_shrink* lets a wholesale replacement through the lost-key guard.
     """
     _save_guarded(_CACHE_PATH, cache, allow_shrink=allow_shrink)
 
@@ -315,6 +344,9 @@ _provenance: dict[str, str] = {}
 # candidates in 'upgrade' mode. 'qwen*' and 'manual' are never re-translated.
 # Includes legacy 'nllb' entries from before the engine swap.
 _LOW_QUALITY_PROVENANCE = frozenset({"google", "english", "legacy", "nllb", ""})
+
+# Every engine namespace a cache key can live under, in lookup order.
+_ENGINE_KEYSPACES = ("qwen", "nllb", "google")
 
 # Flush the value cache + provenance to disk every N translated strings so a long
 # single-locale run survives a hard kill (or the cooperative stop) without losing
@@ -343,7 +375,7 @@ def save_provenance(
     *data* defaults to the live module dict; the parallel checkpoint passes a
     snapshot because workers are still writing to the live one. Routing that
     checkpoint through here (it used to call the raw writer directly) puts every
-    provenance write behind the same load/shrink guard and backup.
+    provenance write behind the same load/lost-key guard and backup.
     """
     _save_guarded(
         _PROVENANCE_PATH, _provenance if data is None else data, allow_shrink=allow_shrink,
@@ -399,8 +431,7 @@ def prune_low_quality(
             continue
         key = _cache_key(locale, text, "qwen")
         if key in cache and _provenance.get(key, "") in _LOW_QUALITY_PROVENANCE:
-            cache.pop(key, None)
-            _provenance.pop(key, None)
+            drop_entry(cache, key)
             removed += 1
     return removed
 
@@ -449,8 +480,7 @@ def prune_all(
             continue
         key = _cache_key(locale, text, primary)
         if key in cache and _provenance.get(key, "") != "manual":
-            cache.pop(key, None)
-            _provenance.pop(key, None)
+            drop_entry(cache, key)
             removed += 1
     return removed
 
@@ -460,6 +490,12 @@ def cache_set(cache: dict[str, str], locale: str, english: str, value: str) -> s
     'manual' so upgrade/force runs never overwrite it. Returns the cache key."""
     primary = _primary_engine(locale) or "google"
     key = _cache_key(locale, english, primary)
+    # Manual entries win from any keyspace, so an older one left under another
+    # engine could shadow this newer override. Keep exactly one.
+    for engine in _ENGINE_KEYSPACES:
+        other = _cache_key(locale, english, engine)
+        if other != key and _provenance.get(other) == "manual":
+            drop_entry(cache, other)
     cache[key] = value
     _provenance[key] = "manual"
     return key
@@ -468,12 +504,20 @@ def cache_set(cache: dict[str, str], locale: str, english: str, value: str) -> s
 def cache_unset(cache: dict[str, str], locale: str, english: str) -> bool:
     """Remove the cached translation + provenance for (locale, english) so it is
     re-translated next run. Returns True if an entry existed."""
-    primary = _primary_engine(locale) or "google"
-    key = _cache_key(locale, english, primary)
-    existed = key in cache or key in _provenance
-    cache.pop(key, None)
-    _provenance.pop(key, None)
-    return existed
+    # Every keyspace: the engine available now may differ from the one in use when
+    # the value was stored, and a surviving copy would simply be served again.
+    # A list, not a generator, so any() cannot stop after the first removal.
+    removed = [drop_entry(cache, _cache_key(locale, english, e)) for e in _ENGINE_KEYSPACES]
+    return any(removed)
+
+
+def manual_value(cache: dict[str, str], locale: str, english: str) -> str | None:
+    """The operator's override for (locale, english) from any keyspace, or None."""
+    for engine in _ENGINE_KEYSPACES:
+        key = _cache_key(locale, english, engine)
+        if _provenance.get(key) == "manual" and key in cache:
+            return cache[key]
+    return None
 
 
 def cache_lookup(cache: dict[str, str], locale: str, english: str) -> tuple[str | None, str | None]:
@@ -491,7 +535,7 @@ def cache_lookup_any(
     Probes Qwen, legacy NLLB, and Google keyspaces so coverage counts are
     independent of which engine happens to be available right now.
     """
-    for engine in ("qwen", "nllb", "google"):
+    for engine in _ENGINE_KEYSPACES:
         key = _cache_key(locale, english, engine)
         value = cache.get(key)
         if value is not None:
@@ -585,25 +629,88 @@ def _placeholders_preserved(source: str, candidate: str) -> bool:
     return set(_PLACEHOLDER_FULL.findall(source)) == set(_PLACEHOLDER_FULL.findall(candidate))
 
 
-def _cache_value_is_clean(source: str, cached: str) -> bool:
-    """True when a cached translation is safe to serve without re-fetching.
+def _cache_value_problem(source: str, cached: str) -> str | None:
+    """Why a cached translation is unsafe to serve, or None when it is clean.
 
-    Rejects four poison classes so they heal on the next run with the current
+    Detects four poison classes so they heal on the next run with the current
     engine: placeholder loss/rename, leaked shield residue from any past scheme
     (``q0q`` / ``ZZ0ZZ`` / PUA chars), brand corruption (a do-not-translate
     term in *source* missing from *cached* because MT transliterated it), and
     LLM control tokens leaked into the translation output.
     """
     if not _placeholders_preserved(source, cached):
-        return False
+        return "placeholders differ from English"
     if _SHIELD_RESIDUE_RE.search(cached):
-        return False
+        return "shield residue"
     if _LLM_CONTROL_RE.search(cached):
-        return False
+        return "model control token"
     for term in _DO_NOT_TRANSLATE:
         if _BRAND_PATTERNS[term].search(source) and term not in cached:
-            return False
-    return True
+            return f"do-not-translate term missing: {term}"
+    return None
+
+
+def _cache_value_is_clean(source: str, cached: str) -> bool:
+    """True when a cached machine translation can be served without re-fetching.
+
+    Never used to replace ``manual`` values; those are only reported.
+    """
+    return _cache_value_problem(source, cached) is None
+
+
+def manual_block_reason(source: str, value: str) -> str | None:
+    """Why a manual override must NOT be written to a catalog, or None.
+
+    Only defects that break the UI block it: a blank label, or ``{tokens}`` that
+    differ from English (a dropped or renamed token renders wrong at run time).
+    Everything else _cache_value_problem finds is the operator's call.
+    """
+    if source.strip() and not value.strip():
+        return "value is blank"
+    if not _placeholders_preserved(source, value):
+        return "placeholders differ from English"
+    return None
+
+
+# Manual overrides found defective this run: (locale, source) -> reason.
+# "problems" are written exactly as set; "blocked" are NOT written. Both stay in
+# the cache unchanged, are never re-fetched, and are listed after the run.
+_manual_problems: dict[tuple[str, str], str] = {}
+_manual_blocked: dict[tuple[str, str], str] = {}
+
+
+def shippable_manual(cache: dict[str, str], locale: str, english: str) -> str | None:
+    """The manual override to write for (locale, english), recording any defect.
+
+    None means either no override exists or it is blocked; use manual_value to
+    tell the two apart.
+    """
+    value = manual_value(cache, locale, english)
+    if value is None:
+        return None
+    blocked = manual_block_reason(english, value)
+    problem = None if blocked else _cache_value_problem(english, value)
+    with _state_lock:
+        if blocked:
+            _manual_blocked[(locale, english)] = blocked
+        elif problem:
+            _manual_problems[(locale, english)] = problem
+    return None if blocked else value
+
+
+def _sorted_rows(found: dict[tuple[str, str], str]) -> list[tuple[str, str, str]]:
+    """(locale, source, reason) rows in a stable order."""
+    return sorted((loc, src, why) for (loc, src), why in found.items())
+
+
+def manual_problems() -> list[tuple[str, str, str]]:
+    """Overrides written as set although they fail a check."""
+    return _sorted_rows(_manual_problems)
+
+
+def manual_blocked() -> list[tuple[str, str, str]]:
+    """Overrides that were NOT written because they would break the UI."""
+    return _sorted_rows(_manual_blocked)
 
 
 def _translate_masked_with_timeout(
@@ -907,6 +1014,8 @@ def reset_engine_stats() -> None:
     """Clear the per-run engine tally and fallback log. Call once per run start."""
     _engine_stats.clear()
     _fallback_log.clear()
+    _manual_problems.clear()
+    _manual_blocked.clear()
 
 
 def _translate_one(
@@ -925,6 +1034,15 @@ def _translate_one(
     re-ran Qwen plus Google (28 s timeout + 6 s+ backoff) per failed string with
     no output — a multi-minute apparent stall that repeated the failure anyway.
     """
+    # A manual override is served before any cleanliness check: an override that
+    # deliberately drops a listed term was re-fetched, replacing both the value
+    # and its manual mark. Defects are reported, never "healed".
+    if manual_value(cache, locale, text) is not None:
+        served = shippable_manual(cache, locale, text)
+        _record_engine(locale, "cached")
+        # A blocked override yields English, and is still never re-fetched.
+        return text if served is None else served
+
     key = _cache_key(locale, text, primary)
     cached = cache.get(key)
     if cached is not None and _cache_value_is_clean(text, cached):
@@ -989,7 +1107,14 @@ def machine_translate(
     Uses the local Qwen/Ollama model as the primary engine when available,
     falling back to Google per string. With ``cache_only`` no engine is called.
     """
-    if locale == "en" or should_skip_machine_translate(text):
+    if locale == "en":
+        return text
+    # Before the skip rules and the engine probe: neither may outrank an operator's
+    # override (a skipped string or an engine-less locale ignored it).
+    if manual_value(cache, locale, text) is not None:
+        served = shippable_manual(cache, locale, text)
+        return text if served is None else served
+    if should_skip_machine_translate(text):
         return text
     primary = _primary_engine(locale)
     if primary is None:
@@ -1025,6 +1150,10 @@ def _iter_pending_texts(
     primary_checked = False
     for text in texts:
         if not text or text in dict_table or should_skip_machine_translate(text):
+            continue
+        # A manual override is never pending, whatever the checks think of it.
+        if manual_value(cache, locale, text) is not None:
+            shippable_manual(cache, locale, text)  # records any defect
             continue
         # Engine-agnostic cache probe first — covers the primary engine's own
         # keyspace plus legacy ones, so a fully-cached locale never needs to

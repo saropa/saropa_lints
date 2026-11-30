@@ -122,6 +122,45 @@ class TestKeyManagement(_Base):
         self.assertFalse(mt.cache_unset(cache, "fr", "Hello"))
 
 
+class TestManualNeverReplaced(_Base):
+    """A manual value that fails the checks is served, kept and reported."""
+
+    # Drops the listed term "Saropa Lints", so the machine-value check fails it.
+    SOURCE = "Run Saropa Lints"
+    VALUE = "Analyse starten"
+
+    def test_defective_manual_value_survives_prefetch_and_mapping(self) -> None:
+        cache: dict[str, str] = {}
+        key = mt.cache_set(cache, "de", self.SOURCE, self.VALUE)
+        with mock.patch.object(mt, "_qwen_fetch") as qf, \
+                mock.patch.object(mt, "_google_fetch") as gf:
+            mt.prefetch_machine_translations("de", [self.SOURCE], cache=cache, dict_table={})
+            out = mt.machine_translate(self.SOURCE, "de", cache=cache)
+        qf.assert_not_called()
+        gf.assert_not_called()
+        self.assertEqual(out, self.VALUE)
+        self.assertEqual((cache[key], mt._provenance[key]), (self.VALUE, "manual"))
+        self.assertEqual(
+            mt.manual_problems(),
+            [("de", self.SOURCE, "do-not-translate term missing: Saropa Lints")],
+        )
+
+    def test_manual_value_in_another_keyspace_wins(self) -> None:
+        # Set while Qwen was down (google keyspace), read with Qwen primary.
+        manual_key = mt._cache_key("de", self.SOURCE, "google")
+        cache = {manual_key: self.VALUE,
+                 mt._cache_key("de", self.SOURCE, "qwen"): "Saropa Lints starten"}
+        mt._provenance[manual_key] = "manual"
+        self.assertEqual(mt._translate_one("de", self.SOURCE, cache=cache, primary="qwen"),
+                         self.VALUE)
+        # A newer --set replaces it, and --unset clears every keyspace.
+        mt.cache_set(cache, "de", self.SOURCE, "neu")
+        self.assertEqual(mt.manual_value(cache, "de", self.SOURCE), "neu")
+        self.assertNotIn(manual_key, cache)
+        self.assertTrue(mt.cache_unset(cache, "de", self.SOURCE))
+        self.assertEqual(cache, {})
+
+
 class TestStopFlag(_Base):
     def test_request_and_clear(self) -> None:
         self.assertFalse(mt.stop_requested())

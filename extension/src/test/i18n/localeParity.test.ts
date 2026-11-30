@@ -41,6 +41,22 @@ function keyAllowed(key: string, keys: string[]): boolean {
   return keys.includes(key);
 }
 
+/**
+ * Blanks do-not-translate terms (they stay English by design) as whole words
+ * only, with the same letter boundaries as TERM_PATTERNS in dnt_terms.py: plain
+ * substring removal also cut "PID" out of "PIDs". Longest first, so
+ * "Saropa Lints" is removed as one unit.
+ */
+function stripTerms(text: string): string {
+  // Sorted here: the JSON file's order carries no meaning (dnt_terms.py sorts too).
+  const longestFirst = [...DNT.terms].sort((a, b) => b.length - a.length);
+  return longestFirst.reduce((s, term) => {
+    // Terms such as "pub.dev" carry regex metacharacters.
+    const literal = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return s.replace(new RegExp(`(?<![A-Za-z])${literal}(?![A-Za-z])`, 'g'), ' ');
+  }, text);
+}
+
 /** True when an English value has real (non-allowlisted) words, so staying English is a defect. */
 function hasRealWords(ev: string, words: Set<string>): boolean {
   const stripped = ev
@@ -48,9 +64,7 @@ function hasRealWords(ev: string, words: Set<string>): boolean {
     .replace(/(?:https?|command|file):\/\/\S+|command:[\w.\-?=%&/,]+/g, ' ')
     .replace(/\{[A-Za-z_][\w.]*\}/g, ' ')
     .replace(/\[[^\]]*\]\(([^)]*)\)/g, ' ');
-  // Do-not-translate terms stay English by design, so they never count as
-  // untranslated words. Longest first, so "Saropa Lints" is removed as one unit.
-  const prose = DNT.terms.reduce((s, term) => s.split(term).join(' '), stripped);
+  const prose = stripTerms(stripped);
   return (prose.match(/[A-Za-z]{3,}/g) ?? []).some((w) => !words.has(w.toLowerCase()));
 }
 
@@ -232,6 +246,12 @@ describe('locale parity', () => {
     assert.ok(DNT.terms.length > 0, 'do_not_translate.json has no terms');
     assert.deepStrictEqual(PRODUCT_NAMES.filter((n) => !DNT.terms.includes(n)), []);
     assert.ok(PRODUCT_NAMES.includes('Code Health'));
+  });
+
+  it('removes do-not-translate terms as whole words only', () => {
+    assert.strictEqual(stripTerms('a PID b').includes('PID'), false);
+    assert.strictEqual(stripTerms('PIDs'), 'PIDs');
+    assert.strictEqual(stripTerms('(pub.dev)'), '( )');
   });
 
   it('requires product names in English and codicons intact', () => {

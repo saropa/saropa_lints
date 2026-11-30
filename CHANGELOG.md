@@ -102,6 +102,12 @@ This release makes the VS Code extension smaller, handles Traditional Chinese be
 - Locale coverage is rounded down, so 100% means nothing is missing, and a string is no longer counted twice.
 - The translation checks now flag letters from a foreign script in every locale, keep the identical-to-English and short-label exemptions separate, and list exempt keys by exact name instead of wildcards.
 - The i18n README describes the current engines, checks and settings.
+- A manual translation override outranks dictionary entries and is written as set, English included; one that is blank or has the wrong `{tokens}` is not written, and `--set` and every run say so.
+- A cache save is refused if it lost any entry other than a deliberate removal (`--mode upgrade` or `all`, `--purge`, `--unset`), and `--unset` removes the entry from every engine keyspace.
+- Every extension store upload applies the packaging content allowlist; a rejected `.vsix` is reported and left on disk, and removing old packages before packaging is announced.
+- `OLLAMA_HOST` accepts a bare IPv6 address and keeps a path prefix.
+- The identical-to-English and wrong-language checks remove do-not-translate terms as whole words only, and coverage no longer counts a defective skipped string twice.
+- CI runs the manifest verifier and locale resolution tests, and the Ollama process tests pass on Linux.
 
 ---
 

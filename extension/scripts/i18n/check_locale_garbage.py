@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 EXT = HERE.parent.parent
 # Sibling import must work whether this runs as a script or is imported.
 sys.path.insert(0, str(HERE))
-from dnt_terms import TERMS as DNT_TERMS  # noqa: E402
+from dnt_terms import strip_terms  # noqa: E402
 
 # Single source of truth for leaked MT/LLM prompt fragments. Matched
 # case-insensitively, and ONLY in prompt-header position (see _MARKER_RE): at the
@@ -197,11 +197,10 @@ def _looks_like_untranslated_sentence(value: str) -> bool:
     """True for a ja/zh/ko value that is a Latin prose sentence with no CJK."""
     text = _STRIP_RE.sub(" ", value)
     # Do-not-translate terms (do_not_translate.json) are Latin in every locale by
-    # design, so remove them as whole phrases before counting Latin words. Taken
+    # design, so remove them as whole words before counting Latin words. Taken
     # from the shared list rather than copied into PROTECTED_TOKENS, which holds
     # generic single technical words and would otherwise drift from the shield.
-    for term in DNT_TERMS:
-        text = text.replace(term, " ")
+    text = strip_terms(text)
     if any(_in_ranges(ch, _HAN + _KANA + _HANGUL) for ch in text):
         return False
     words = [w for w in _WORD_RE.findall(text) if w.lower() not in PROTECTED_TOKENS]
