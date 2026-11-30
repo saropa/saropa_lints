@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Хости сканують сервер Drift Advisor, намагаються в порядку. За замовчуванням - [\"127.0.0.1\"] (localhost). Додати LAN IP-адреси (наприклад, \"192.168.1.151\") для доступу до серверів, що працюють поза коробкою, наприклад на телефонах, підключених через Wi-Fi. Кожна запис сканується по всій діапазоні портів вище; Прикріпити точний порт з \"host:port\" (наприклад, \"192.168.1.151:9000\") для того, щоб пронести тільки цю кінцеву точку.",
   "config.property.driftAdvisor.portRange.description": "Діапазон портів [min, max] для сканування сервера Drift Advisor (включно).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Як часто проводити опитування сервера Drift Advisor щодо проблем (мілісекунди). Наставте на 0 для відключення автоматичного голосування (обновлення вручну).",
-  "config.property.driftAdvisor.showInProblems.description": "Опублікуйте проблеми Drift Advisor як діагностику в перегляді проблем (джерело: Saropa Радник по дріфту).",
+  "config.property.driftAdvisor.showInProblems.description": "Publish Drift Advisor issues as diagnostics in the Problems view (source: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Токен-носій для автентифікації з сервером Drift Advisor. Вимагається, коли сервер прив'язується до адреси, яка не є loopback (документована за умовчанням). Залишайте порожнім для незахищених локальних серверів.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub Токен персонального доступу для збільшення лімітів швидкості API (60 / год без, 5000 / год з)",

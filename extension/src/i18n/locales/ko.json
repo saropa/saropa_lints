@@ -2448,7 +2448,7 @@
       "dismiss": "해고 처분"
     },
     "driftRecommend": {
-      "message": "드립 어드바이저 서버가 연결되었습니다. 전체 문제 패널 경험을 위해 독립된 Saropa Drift Advisor 확장 프로그램을 설치하십시오.",
+      "message": "A Drift Advisor server is connected. Install the standalone Saropa Drift Advisor extension for the full Problems-panel experience.",
       "install": "Drift Advisor 설치",
       "dismiss": "해고 처분"
     }

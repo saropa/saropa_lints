@@ -872,7 +872,7 @@
       "colAction": "Hành động",
       "typeOrphan": "mồ côi",
       "typeSaropa": "Saropa",
-      "typeDaemon": "Tiến trình nền",
+      "typeDaemon": "Daemon",
       "typeProcess": "Quy trình",
       "kill": "Giết",
       "killed": "bị giết",

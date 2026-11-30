@@ -44,6 +44,8 @@ class _Isolated(unittest.TestCase):
             (m, "_provenance", {}),
             (m, "_known_keys", {}),
             (m, "_backed_up", set()),
+            # A stamp left by another test would read as a foreign write here.
+            (m, "_disk_stamp", {}),
         ):
             self._patch(target, name, value)
         # Never probe Ollama: a probe can start the daemon and pull a model.
@@ -157,6 +159,14 @@ class TestGeneratorRun(_Isolated):
             (self.root / "src/i18n/locale_coverage.json").read_text(encoding="utf-8"))
         # The deliberate English value is not a gap.
         self.assertEqual(coverage["locales"]["de"]["missing"], 0, out)
+
+    def test_refused_save_exits_with_side_file(self) -> None:
+        refused = mock.Mock(side_effect=m.CacheSaveRefused("changed"))
+        self._patch(g, "save_mt_cache", refused)
+        for argv in (("--set", "de", _PLAIN, "Handy"), ("--locales", "de", "--mode", "gaps")):
+            with self.subTest(argv[0]), self.assertRaises(SystemExit) as ctx:
+                self.run_main(*argv)
+            self.assertIn(".rescue.", str(ctx.exception))
 
     def test_audit_reports_blocked_override(self) -> None:
         self.run_main("--set", "de", _TOKEN, "kaputt")

@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Drift Advisor 서버를 검색하는 호스트, 순서대로 시도했습니다. 기본값은 [\"127.0.0.1\"] (localhost) 입니다. LAN IP를 추가 (예: \"192.168.1.151\") 와 같이, Wi-Fi 디버깅을 통해 연결된 전화에서와 같은 오프 박스 실행 서버에 도달하기 위해. 각 항목은 위의 포트 범위에 걸쳐 스캔됩니다. 정확한 포트를 \"host:port\" (예 \"192.168.1.151:9000\") 로 핀하여 그 엔드포인트만 탐색합니다.",
   "config.property.driftAdvisor.portRange.description": "Drift Advisor 서버를 스캔하기 위한 포트 범위 [min, max] (포함).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Drift Advisor 서버에서 얼마나 자주 문제를 조사해야 하는지 (밀리 초). 자동 투표를 비활성화하기 위해 0으로 설정 (수동 갱신).",
-  "config.property.driftAdvisor.showInProblems.description": "문제 보기에서 진단으로 Drift Advisor 문제를 게시하십시오 (원자: Saropa Drift advisor).",
+  "config.property.driftAdvisor.showInProblems.description": "문제 보기에서 진단으로 Drift Advisor 문제를 게시하십시오 (원자: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Drift Advisor 서버에 인증하기 위한 베어러 토큰입니다. 서버가 루프백 주소가 아닌 주소에 바인딩할 때 필요합니다(문서화된 기본값). 인증되지 않은 로컬호스트 서버에 대해서는 비워둡니다.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub 개인 액세스 토큰 API 요금 제한을 증가시키기 위해 (무대로 60 / 시간, 함께 5000 / 시간)",

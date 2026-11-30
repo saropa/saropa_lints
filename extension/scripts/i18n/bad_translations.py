@@ -415,7 +415,8 @@ def main(argv: list[str] | None = None) -> int:
         # Purge works on the cache (the generator's source of truth); the shipped
         # files are rewritten from it on the next generate run.
         from mt_fallback import (
-            load_mt_cache, load_provenance, save_mt_cache, save_provenance,
+            load_mt_cache, load_provenance, rescue_on_refusal, save_mt_cache,
+            save_provenance,
         )
         # Cache and provenance are gitignored, so a wrong purge is otherwise
         # unrecoverable. The guarded save copies BOTH files to rotated,
@@ -431,8 +432,10 @@ def main(argv: list[str] | None = None) -> int:
             # re-runs the detector on the CACHED value, so a clean cache entry stays.
             texts = sorted({it["en"] for it in items if it["severity"] == "hard"})
             removed += prune_bad_cache_entries(cache, locale, texts, {})
-        save_mt_cache(cache)
-        save_provenance()
+        # A refused save must name its side files and exit, not print a traceback.
+        with rescue_on_refusal(cache):
+            save_mt_cache(cache)
+            save_provenance()
         print(f"purged {removed} cache entr{'y' if removed == 1 else 'ies'}; "
               "run generate_translations.py to refill them")
     if args.check:

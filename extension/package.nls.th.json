@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "โฮสต์เพื่อสแกนสําหรับ Drift Advisor เซอร์เวอร์, พยายามในลําดับ. โดยเบื้องต้นคือ [\"127.0.0.1\"] (localhost) เพิ่ม IP LAN (เช่น \"192.168.1.151\") เพื่อเข้าถึงเซอร์เวอร์ที่ทํางานนอกกรอบ เช่นบนโทรศัพท์ที่เชื่อมต่อผ่าน Wi-Fi. แต่ละรายการถูกสแกนทั่วช่วงพอร์ตด้านบน; พินพอร์ตที่แน่นอนด้วย \"host:port\" (เช่น \"192.168.1.151:9000\") เพื่อตรวจสอบแค่จุดสุดท้ายนั้น",
   "config.property.driftAdvisor.portRange.description": "ระยะการใช้งานพอร์ต [ นาที, สูงสุด] เพื่อสแกนสําหรับ Drift Advisor เซิร์ฟเวอร์ (รวม)",
   "config.property.driftAdvisor.pollIntervalMs.description": "ความถี่ในการสํารวจ Drift Advisor server สําหรับปัญหา (มิลลิสกอนด์) ตั้งค่า 0 เพื่อปิดการเลือกตั้งอัตโนมัติ (ปรับปรุงด้วยมือ)",
-  "config.property.driftAdvisor.showInProblems.description": "โพสต์ปัญหาของ Drift Advisor เป็นการวินิจฉัยในภาพปัญหาการ (แหล่ง: Saropa Drift advisor)",
+  "config.property.driftAdvisor.showInProblems.description": "โพสต์ปัญหาของ Drift Advisor เป็นการวินิจฉัยในภาพปัญหาการ (แหล่ง: Saropa Drift Advisor)",
   "config.property.driftAdvisor.authToken.description": "โทเค็นเบอร์เรอร์สำหรับการตรวจสอบตัวตนกับเซิร์ฟเวอร์ Drift Advisor จำเป็นเมื่อเซิร์ฟเวอร์ผูกกับที่อยู่ที่ไม่ใช่ loopback (ค่าเริ่มต้นที่ระบุไว้) ปล่อยว่างเพื่อเซิร์ฟเวอร์ localhost ที่ไม่ได้ตรวจสอบตัวตน",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub ต็อกเก็นการเข้าถึงส่วนตัวสําหรับ API เพิ่มขึ้นขั้นต่ําอัตรา (60/hr โดยไม่ต้อง, 5000/hr ด้วย)",

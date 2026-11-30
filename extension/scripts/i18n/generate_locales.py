@@ -10,9 +10,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re  # pure-term check in _is_pure_dnt_term
 import signal
 import sys
 import time
+from collections.abc import Callable  # shipped-value filter type
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +38,8 @@ from locale_catalog_check import (
     find_stale_dictionary_entries,
     find_unbacked_values,
 )
-from bad_translations import prune_bad_cache_entries
+from bad_translations import detect, load_blocklist, prune_bad_cache_entries
+from dnt_terms import strip_terms
 from mt_fallback import (
     active_engine_name,
     cache_lookup,
@@ -63,6 +66,7 @@ from mt_fallback import (
     request_stop,
     reset_engine_stats,
     save_mt_cache,
+    rescue_on_refusal,
     save_provenance,
     should_skip_machine_translate,
     stop_requested,
@@ -923,6 +927,13 @@ def _source_strings(root: Path) -> list[str]:
     return sorted(unique)
 
 
+def _persist(cache: dict[str, str]) -> None:
+    """Save value cache + provenance; a refused save exits via the rescue files."""
+    with rescue_on_refusal(cache):
+        save_mt_cache(cache)
+        save_provenance()
+
+
 def _run_key_command(args: argparse.Namespace, root: Path) -> int:
     """Handle --show / --set / --unset. Operates on the cache + provenance files
     only — no translation run. Returns an exit code."""
@@ -936,8 +947,7 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
             print(c("red", f"  {locale}: manifest is intentionally English; nothing stored"))
             return 1
         cache_set(cache, locale, english, translation)
-        save_mt_cache(cache)
-        save_provenance()
+        _persist(cache)
         print(c("green", f"  set [{locale}] {english!r} -> {translation!r} (manual)"))
         # Stored as written either way; say now what a run would report later.
         _report_set(root, locale, english, translation)
@@ -949,8 +959,7 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
         # Nothing removed means nothing to persist: rewriting both files for a
         # no-op unset only exposed them to a needless overwrite.
         if existed:
-            save_mt_cache(cache)
-            save_provenance()
+            _persist(cache)
         print(c("green" if existed else "yellow",
                 f"  {'removed' if existed else 'no cached entry'}: [{locale}] {english!r}"))
         return 0
@@ -1338,8 +1347,12 @@ def find_english_regressions(
     """Return key paths where ``new_tree`` would replace an existing non-English
     translation in ``old_tree`` with the English source string from ``en_tree``.
 
-    English strings in *deliberate* were set to English by the operator and are
-    not regressions."""
+    English strings in *deliberate* are meant to be written as English (operator
+    override, do-not-translate, dictionary pin, or a defective shipped value
+    being replaced) and are not regressions.
+
+    A blank old value is a hard failure, not a translation, so English may
+    replace it."""
     found: list[str] = []
 
     def walk(en: object, old: object, new: object, path: str) -> None:
@@ -1349,20 +1362,28 @@ def find_english_regressions(
                      new.get(k) if isinstance(new, dict) else None, f"{path}.{k}" if path else k)
         elif isinstance(en, str):
             if (isinstance(old, str) and isinstance(new, str)
-                    and old != en and new == en and en not in deliberate):
+                    # strip(): existing_translations skips blanks, so they never
+                    # reach *deliberate* and used to abort the locale here.
+                    and old.strip() and old != en and new == en and en not in deliberate):
                 found.append(path)
 
     walk(en_tree, old_tree, new_tree, "")
     return found
 
 
-def existing_translations(en_tree: object, old_tree: object) -> dict[str, str]:
+def existing_translations(
+    en_tree: object, old_tree: object,
+    acceptable: Callable[[str, str], bool] | None = None,
+) -> dict[str, str]:
     """Map English source string -> the non-English value already shipped for it.
 
     Used to keep a good shipped translation when a (re-)translation attempt fails
     and the engine falls back to English: without it, one failed Qwen call on a
     pruned short label ("Mobile", "Web") trips the english-overwrite guard and
-    aborts the whole locale run. First shipped value per source string wins."""
+    aborts the whole locale run. First shipped value per source string wins.
+
+    *acceptable* (english, shipped) filters out values not worth keeping, so a
+    defective first value does not hide a good one under a later key."""
     found: dict[str, str] = {}
 
     def walk(en: object, old: object) -> None:
@@ -1370,20 +1391,86 @@ def existing_translations(en_tree: object, old_tree: object) -> dict[str, str]:
             for k, v in en.items():
                 walk(v, old.get(k) if isinstance(old, dict) else None)
         elif isinstance(en, str) and isinstance(old, str) and old != en and old.strip():
-            found.setdefault(en, old)
+            if acceptable is None or acceptable(en, old):
+                found.setdefault(en, old)
 
     walk(en_tree, old_tree)
     return found
 
 
-def _shipped_values(en_tree: object, path: Path) -> dict[str, str]:
+def _shipped_values(
+    en_tree: object, path: Path,
+    acceptable: Callable[[str, str], bool] | None = None,
+) -> dict[str, str]:
     """existing_translations() for one shipped locale file; {} if absent/unreadable."""
     if not path.exists():
         return {}
     try:
-        return existing_translations(en_tree, read_json(path))
+        old_tree = read_json(path)
     except Exception:  # unreadable existing file: nothing to keep
         return {}
+    # Outside the try: a bug in *acceptable* must surface, not empty the result.
+    return existing_translations(en_tree, old_tree, acceptable)
+
+
+def _is_pure_dnt_term(source: str) -> bool:
+    """True when *source* is only do-not-translate term(s) plus separators.
+
+    Its correct translation is the English itself, so output equal to English is
+    a result, not a failure. Narrower than should_skip_machine_translate on
+    purpose: other skipped strings ("L{line}") may carry a real hand translation.
+    """
+    rest = strip_terms(source)
+    # rest == source means no term was present (plain punctuation is not a term).
+    return rest != source and re.fullmatch(r"[\s·—…▶↪]*", rest) is not None
+
+
+def _retain_shipped(
+    locale: str,
+    mapping: dict[str, str],
+    english_by_choice: set[str],
+    catalogs: list[tuple[object, Path]],
+) -> set[str]:
+    """Restore shipped translations into *mapping* where translation failed.
+
+    Output equal to English means either "the engine failed" or "English is the
+    answer". Restoring in the second case brought a bad shipped value (a
+    translated "Daemon") back on every run. A shipped value is therefore never
+    restored when English is intended (manual override, dictionary entry equal to
+    the source, do-not-translate term) or when it fails the hard checks.
+
+    *catalogs* is (English tree, shipped locale file) pairs. Returns the sources
+    allowed to replace a shipped value with English, for the overwrite guard,
+    which would otherwise abort the locale on exactly these repairs.
+    """
+    dict_table = TRANSLATIONS.get(locale, {})
+    intended = set(english_by_choice) | {
+        s for s, v in mapping.items()
+        if v == s and (dict_table.get(s) == s or _is_pure_dnt_term(s))
+    }
+    blocklist = load_blocklist()
+
+    def passes(english: str, value: str) -> bool:
+        # Only unambiguous defects disqualify; soft flags are heuristics.
+        return not any(sev == "hard" for sev, _ in detect(english, value, locale, blocklist))
+
+    shipped: set[str] = set()  # sources with any shipped translation
+    kept: dict[str, str] = {}  # sources with a shipped translation worth keeping
+    for en_tree, path in catalogs:
+        shipped |= set(_shipped_values(en_tree, path))
+        kept.update(_shipped_values(en_tree, path, passes))
+    rejected = shipped - set(kept)
+
+    for source, value in list(mapping.items()):
+        if value == source and source in kept and source not in intended:
+            mapping[source] = kept[source]
+    # Named so that a shipped translation never turns into English silently.
+    dropped = sorted(s for s in rejected - intended if mapping.get(s) == s)
+    if dropped:
+        # ascii() keeps a cp1252 console from crashing on non-Latin text.
+        print(c("yellow", f"  {locale}: {len(dropped)} defective shipped value(s) not kept; "
+                          f"writing English, e.g. {ascii(dropped[:3])}"))
+    return intended | rejected
 
 
 def _guard_english_overwrite(
@@ -1610,13 +1697,15 @@ def main() -> int:
             # Only when there is real work to translate; an all-cached locale
             # (pending == 0) prints nothing extra.
             progress = _TranslationProgress(locale) if pending else None
-            prefetch_machine_translations(
-                locale,
-                sorted_unique,
-                cache=mt_cache,
-                dict_table=dict_table,
-                progress=progress,
-            )
+            # Prefetch checkpoints to disk, so a save can be refused mid-locale.
+            with rescue_on_refusal(mt_cache):
+                prefetch_machine_translations(
+                    locale,
+                    sorted_unique,
+                    cache=mt_cache,
+                    dict_table=dict_table,
+                    progress=progress,
+                )
             # Engine mix for the strings this run actually translated.
             mix = engine_stats_for(locale)
             real = {k: v for k, v in mix.items() if k != "cached"}
@@ -1633,18 +1722,14 @@ def main() -> int:
             package_out_path = root / f"package.nls.{locale}.json"
             runtime_out_path = root / "src" / "i18n" / "locales" / f"{locale}.json"
 
-            # A string whose retranslation failed comes back as English. If the
-            # shipped file already holds a real translation for it, keep that rather
-            # than regress to English (which the guard below would abort the locale
-            # over). Only fills strings the engines left untranslated.
-            kept = {**_shipped_values(package_en, package_out_path),
-                    **_shipped_values(runtime_en, runtime_out_path)}
+            # A string whose retranslation failed comes back as English. Keep the
+            # shipped translation for it (the guard below would otherwise abort
+            # the locale), unless English is intended or the shipped value is bad.
             english_by_choice = _manual_english(mt_cache, locale, sorted_unique)
-            for s, v in list(mapping.items()):
-                # A manual value equal to English is a decision, not a failed
-                # translation, so the old shipped value must not replace it.
-                if v == s and s in kept and s not in english_by_choice:
-                    mapping[s] = kept[s]
+            english_ok = _retain_shipped(
+                locale, mapping, english_by_choice,
+                [(package_en, package_out_path), (runtime_en, runtime_out_path)],
+            )
             package_out = apply_string_map(package_en, mapping)
             runtime_out = apply_string_map(runtime_en, mapping)
 
@@ -1653,15 +1738,14 @@ def main() -> int:
             # translation made since the last periodic checkpoint, so a 319-string
             # Qwen run with 4 unrelated failures re-paid for all 319 on the retry.
             # The cache holds only engine output, so saving it here is always safe.
-            save_mt_cache(mt_cache)
-            save_provenance()
+            _persist(mt_cache)
 
             if not getattr(args, "allow_english_fallback", False):
                 regressions = (
                     _guard_english_overwrite(
-                        locale, package_en, package_out_path, package_out, english_by_choice)
+                        locale, package_en, package_out_path, package_out, english_ok)
                     + _guard_english_overwrite(
-                        locale, runtime_en, runtime_out_path, runtime_out, english_by_choice)
+                        locale, runtime_en, runtime_out_path, runtime_out, english_ok)
                 )
                 if regressions:
                     print(c("red", (
@@ -1684,8 +1768,7 @@ def main() -> int:
             missing_by_locale[locale] = missing
             # Persist after every locale so a Ctrl-C in a later locale cannot
             # discard already-paid-for MT calls. Cheap (two small JSON writes).
-            save_mt_cache(mt_cache)
-            save_provenance()
+            _persist(mt_cache)
 
             missing_tag = (
                 c("green", "ok") if stats.missing == 0 else c("yellow", f"{stats.missing} missing")
@@ -1700,15 +1783,13 @@ def main() -> int:
         # Hard abort (second Ctrl-C). Capture which locale was in flight so the
         # user can resume meaningfully; its stats are not in stats_by_locale yet.
         interrupted_locale = locales[len(stats_by_locale)] if len(stats_by_locale) < len(locales) else None
-        save_mt_cache(mt_cache)
-        save_provenance()
+        _persist(mt_cache)
 
     # Cooperative stop (first Ctrl-C): the loop broke cleanly, no exception. Flush
     # and report the same way as a hard interrupt so the run is resumable.
     if stop_requested() and interrupted_locale is None:
         interrupted_locale = locales[len(stats_by_locale)] if len(stats_by_locale) < len(locales) else None
-        save_mt_cache(mt_cache)
-        save_provenance()
+        _persist(mt_cache)
 
     if stats_by_locale:
         print_summary(stats_by_locale)

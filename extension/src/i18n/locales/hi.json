@@ -155,9 +155,9 @@
       "loadMore": "अधिक दिखाएं",
       "keyboardHint": "सीधे कुंजी के लिए नाविगेट · एंटर फ़ाइल खोलने के लिए · एस्क खोज साफ करने के लिए",
       "copiedJson": "ऑडिट JSON को क्लिपबोर्ड पर कॉपी किया गया।",
-      "exportJson": "ज़ॉन एक्सपोर्ट",
+      "exportJson": "Export JSON",
       "exportJsonTitle": "अकाउंट आउटपुट को JSON के रूप में निर्यात करें",
-      "exportJsonSaved": "जॉन एक्सपोर्ट किया गया है.",
+      "exportJsonSaved": "Audit JSON exported.",
       "exportJsonFailed": "ऑडिट JSON निर्यात नहीं किया जा सका: {message}",
       "clearRuleFilter": "साफ़ करें",
       "paginationNote": "फ़िल्टर किए गए परिणाम के लिए पृष्ठ सीमा लागू होती है।",
@@ -200,7 +200,7 @@
       "progress": "पूर्ण अवसर रिपोर्ट बनाना...",
       "noFolder": "कोई रिपोर्ट फोल्डर बनाया नहीं जा सका, इसलिए रिपोर्ट लिखी नहीं गई।",
       "failed": "अवसरों की रिपोर्ट लिखा नहीं जा सकता: {error}",
-      "large": "रिपोर्ट {megabytes} मेबी और इसे ब्राउज़ करना धीमा हो सकता है। इसके साथ जॉन फ़ाइल टूलिंग के लिए डेटा के लिए एक ही डेटा रखती है।",
+      "large": "The report is {megabytes} MB and may be slow to browse. The JSON file alongside it holds the same data for tooling.",
       "done": "अवसरों का रिपोर्ट लिखा गया है {path}"
     },
     "documentTitle": "पैकेज फीचर इन्वेंटरी",
@@ -872,7 +872,7 @@
       "colAction": "कार्यविधि",
       "typeOrphan": "अकेला",
       "typeSaropa": "Saropa",
-      "typeDaemon": "डेमन",
+      "typeDaemon": "Daemon",
       "typeProcess": "प्रक्रिया",
       "kill": "किल्ल",
       "killed": "मार दिया",
@@ -933,7 +933,7 @@
       "flutterDaemon": "Flutter डेमोन्स",
       "saropa": "Saropa Lints",
       "otherDart": "अन्य Dart प्रक्रियाएँ",
-      "modelHost": "अनुवाद इंजन (ओल्लामा)"
+      "modelHost": "Translation Engine (Ollama)"
     },
     "recommendation": {
       "heapCapTooHigh": "अनालिसिस सर्वर के हीप कैप ({capMb} मेगाबाइट) सभी अन्य चीजों के लिए इस मशीन के रैम के आधा से कम छोड़ देता है। सिफारिशी कैप: {recommendedMb} मेगाबाइट।",
@@ -960,7 +960,7 @@
     },
     "unload": {
       "succeeded": "अनलोडेड मॉडल \"{model}\"",
-      "failed": "मॉडल \"{model}\" को अनलोड नहीं किया जा सकता — ओलमा CLI के PATH पर होना आवश्यक है।"
+      "failed": "Could not unload model \"{model}\" — the Ollama CLI may not be on PATH."
     },
     "budget": {
       "title": "डेव टूल बजट",
@@ -2444,7 +2444,7 @@
       "showDriftIssues": "लाइव दिखाएँ ड्रिफ्ट मुद्दे (Drift Advisor)"
     },
     "nudge": {
-      "message": "यह परियोजना Drift Advisor का उपयोग करती है। इन स्थिर निष्कर्षों के साथ रनटाइम SQL को सहसंबंधित करने के लिए Saropa लॉग कैप्चर एक्सटेंशन स्थापित करें।",
+      "message": "This project uses Drift Advisor. Install the Saropa Log Capture extension to correlate runtime SQL with these static findings.",
       "install": "लॉग कैप्चर स्थापित करें",
       "dismiss": "खारिज करें"
     },

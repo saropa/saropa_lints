@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Hosts om te scannen voor de Drift Advisor server, geprobeerd in volgorde. Standaard is het [127.0.0.1\"] (localhost). Voeg LAN-IP's toe (bijvoorbeeld \"192.168.1.151\") om servers te bereiken die off-box draaien, zoals op telefoons verbonden via Wi-Fi. Elke invoer wordt gescand over het bovenstaande poortbereik; pin een exacte poort met \"host:port\" (bijvoorbeeld \"192.168.1.151:9000\") om precies dat eindpunt te onderzoeken.",
   "config.property.driftAdvisor.portRange.description": "Port range [min, max] om te scannen voor Drift Advisor server (inclusief).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Hoe vaak de Drift Advisor-server moet worden gecontroleerd op problemen (milliseconden). Stel op 0 om automatische stemming uit te schakelen (handmatig vernieuwen).",
-  "config.property.driftAdvisor.showInProblems.description": "Publiceer Drift Advisor-problemen als diagnostiek in de Problems view (bron: Saropa Drift adviseur).",
+  "config.property.driftAdvisor.showInProblems.description": "Publish Drift Advisor issues as diagnostics in the Problems view (source: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Bearer token voor authenticatie met de Drift Advisor server. Vereist wanneer de server gebonden is aan een niet-loopback adres (het gedocumenteerde standaard). Laat leeg voor onbeveiligde localhost servers.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub Persoonlijke toegangstoken voor verhoogde API-tarieflimieten (60 uur zonder, 5000 uur met)",

@@ -80,7 +80,7 @@
       },
       "monitoring": {
         "header": "نیو: ماشین ہیلتھ مانیٹرنگ",
-        "body": "اگرچہ اس ایکسٹنسیون اب سسٹم RAM کو نگران کرتی ہے، ہر Dart تحلیل سرور، Flutter ڈیمون، اور پس منظر پروسس — اس کے اپنے سے زیادہ۔ ایک ڈیو ٹول بجٹ اشاریہ جب ڈیو ٹولز RAM کے قابل اجرا حصے سے زیادہ ہوں تو چेतا ہے، اور گھومے ہوئے پروسسز ڈیو ٹولز کے گھٹنے والے سیشن سے شروع ہوتے ہی پتہ چلتے ہیں۔",
+        "body": "The extension now monitors system RAM, every Dart analysis server, Flutter daemon, and background process — not just its own. A Dev Tool Budget indicator warns when dev tools exceed a configurable share of RAM, and orphaned processes from crashed sessions are detected at startup.",
         "why": "بڑے پروجیکٹس کی تحلیل سرور کی بھاری مقدار میں چھوڑ دی جاتی ہے۔ اب آپ اپنی ماشین کی تیزی کم ہونے سے پہلے اس کو دیکھیں گے۔",
         "actionDashboard": "میشین ہیلتھ کھولیں",
         "actionThresholds": "تھریشولڈس کانfigure کریں"
@@ -154,11 +154,11 @@
       "filteredEmpty": "فیلٹر کے مطابق کوئی نتیجہ نہیں ملا۔",
       "loadMore": "زیادہ دکھائی دے",
       "keyboardHint": "چھوٹے کی کیاﺅں سے ناﺅٹیگ کریں · اینٹر کریں تاکہ فائل کھولی جائے · اسکی کریں تاکہ تلاش ہٹا دی جائے",
-      "copiedJson": "ٹیسٹ جی ایسون جی کاپی کریٹھ کر دیا گیا ہے۔",
+      "copiedJson": "Audit JSON copied to clipboard.",
       "exportJson": "JSON اکسپورٹ",
       "exportJsonTitle": "Audit نتائج کو JSON کے طور پر اکسپورٹ کریں",
       "exportJsonSaved": "JSON اکسپورٹ کی جانچ کی گئی۔",
-      "exportJsonFailed": "ٹسٹ کی ڈیٹا جیسٹن کو اکسپورٹ نہیں کیا جا سکتا: {message}",
+      "exportJsonFailed": "Could not export the audit JSON: {message}",
       "clearRuleFilter": "صاف کریں",
       "paginationNote": "فائل کی محدودیت فیلٹر کی گئی نتائج پر لاگو ہوتی ہے",
       "sevBarError": "{count} خطاں ({pct}%)",
@@ -761,7 +761,7 @@
       "findings": {
         "allErrors": "{count} انتشارات (سب کے غلطیاں)",
         "allErrorsOne": "1 ڈکش (ایک گلٹی)",
-        "mixed": "{errors} خطاں · {warnings} چेतاوں",
+        "mixed": "{errors} errors · {warnings} warnings",
         "noErrors": "{total} انتشارات"
       },
       "problem": {
@@ -872,7 +872,7 @@
       "colAction": "کارروائی",
       "typeOrphan": "چھوڑا ہوا",
       "typeSaropa": "Saropa",
-      "typeDaemon": "ڈیمن",
+      "typeDaemon": "Daemon",
       "typeProcess": "پروسس",
       "kill": "ختم کریں",
       "killed": "مروی",
@@ -913,7 +913,7 @@
       "missingExcludes": "$(info) {count} میں گریڈر تخلیق کی گئی ہے",
       "missingExcludesDetail": "اگرچہ اسٹرکچر کیا گیا ہے کہ فائل وچر کے اکثر استعمال ہونے والے نمونے نہیں تیار کیے گئے ہیں۔ ان کے شامل کرنا غیر ضروری یادگیری استعمال کو روکتا ہے۔",
       "hostMemory": "$(alert) ایکسٹنسن ہوست استعمال کر رہا ہے {size}",
-      "hostMemoryDetail": "اکسنسن ہوست پروسس RSS چेतاوں کی حد سے تجاوز کر گیا ہے۔ تفصیلات کے لیے پروسس ہیلتھ کھولیں۔"
+      "hostMemoryDetail": "The extension host process RSS exceeds the warning threshold. Open Process Health for details."
     }
   },
   "machineDashboard": {
@@ -960,7 +960,7 @@
     },
     "unload": {
       "succeeded": "نام نامی میڈل \"{model}\" نکال دیا گیا۔",
-      "failed": "مڈل \"{model}\" کو اتارنا ناممکن ہے — اولاما CLI پیٹھ پر نہیں ہو سکتا۔"
+      "failed": "Could not unload model \"{model}\" — the Ollama CLI may not be on PATH."
     },
     "budget": {
       "title": "ڈیو ٹول بجٹ",
@@ -1106,8 +1106,8 @@
       "moreChevron": "▾",
       "copyJsonTitle": "JSON ({count}) کے طور پر فلٹر شدہ خلاف ورزیوں کی کاپی کریں",
       "saveReportTitle": "فلٹر شدہ خلاف ورزیوں کو JSON کے طور پر رپورٹس / YYYYMMDD/ میں محفوظ کریں۔",
-      "copyEverythingJson": "کچھ بھی کاپی کریں جیسے جی این جی ایسون",
-      "copyEverythingJsonTitle": "تمام آڈیٹ نتائج کو جی ایس این کے طور پر کاپی کریں — فلٹر کیے بغیر، سuppresse شامل کریں",
+      "copyEverythingJson": "Copy everything as JSON",
+      "copyEverythingJsonTitle": "Copy ALL audit findings as JSON — unfiltered, including suppressed",
       "saveEverythingReport": "رپورٹ چیزیں بچائیں",
       "saveEverythingReportTitle": "تمام آڈٹ نتائج کو JSON کے طور پر reports/ میں بچائیں — فلٹر کیے بغیر، سuppresse شامل کریں",
       "suppressAll": "سیم کریں تمام دکھائی دینے والے",
@@ -2443,7 +2443,7 @@
       "showDriftIssues": "براہ راست دکھائیں ڈرفٹ کے مسائل (Drift Advisor)"
     },
     "nudge": {
-      "message": "یہ پروجیکٹ Drift Advisor استعمال کرتا ہے۔ ان جامد نتائج کے ساتھ رن ٹائم SQL کو ہم آہنگ کرنے کیلئے Saropa لاگ کیپچر توسیع انسٹال کریں۔",
+      "message": "This project uses Drift Advisor. Install the Saropa Log Capture extension to correlate runtime SQL with these static findings.",
       "install": "لاگ کیپچر انسٹال کریں",
       "dismiss": "مسترد کریں"
     },
@@ -2566,7 +2566,7 @@
       "pickerTitle": "Saropa Lints: تجزیہ لین سیٹ کریں",
       "pickerPlaceholder": "موجود: {lane}",
       "lightLabel": "کم (پیش فرض)",
-      "lightDescription": "صرف ~200 خطا / چेतاوں کے قواعد انڈیٹور میں چل رہے ہیں",
+      "lightDescription": "Only ~200 error/warning rules run in-editor",
       "lightDetail": "ہر چیز ایک چند سیکنڈ بعد، بچھوڑنے پر، اسکن ڈیمون کے ذریعے پہنچ جاتی ہے۔ نیار بیس لائن میموری: +0.6% RSS ایک بڑے پروجیکٹ پر مقدار ہے۔ اکثر پروجیکٹوں کے لیے تجویز کیا جاتا ہے۔",
       "fullLabel": "پورا",
       "fullDescription": "ہر ایک ایکسٹنشن کی قاعدہ ایکسپلورر کے اندر کام کرتی ہے",
@@ -2873,7 +2873,7 @@
     },
     "info": {
       "alreadyRunning": "ایک قبول ہونے والے مسائل کی جانچ جاری ہے",
-      "noList": "کسی بھی پैकیج میں ساروپا_اکسپیکٹڈ.یی ام ڈی فائل نہیں ملا۔ ایک فنڈنگ پر \"اس فائل میں قبول کریں\" کرکے شروع کریں۔",
+      "noList": "No saropa_accepted.yaml found in any package of the workspace. Use \"Accept in this file\" on a finding to start one.",
       "clean": "تسلیم شدہ مسائل: {count} مداخلات جانچے گئے، کوئی بھی پیشگی یا غلط نہیں۔",
       "issues": "تسلیم شدہ مسائل: {stale} ناکارہ اور {invalid} غلط، {count} میں سے۔ مسائل پنل کو دیکھیں۔",
       "added": "{rule} کو {file} میں {list} میں شامل کر دیا گیا ہے۔ فائل کی دوبارہ تحلیل کی جانے پر پہلے ہی واضح ہو چکے ہیں۔"

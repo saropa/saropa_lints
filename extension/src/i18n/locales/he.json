@@ -87,7 +87,7 @@
       },
       "sidebar": {
         "header": "שונה: תפריט צד ימין מופשט",
-        "body": "הסרגל הצדדי ירד ל-13 שורות על פני 4 תיבות. התoggles של רמת האזהרה, בקרות המנוע, וההגדרות הועברו ללוחות המודעות. תיבת ה-Debug נשלפה לתיבת הבריאות, ותיבת הבית הוסרה בטענה שלแถת הסטטוס ולוח הממצאים.",
+        "body": "The sidebar is down to 13 rows across 4 panels. Severity toggles, engine controls, and settings moved into their dashboards. The Debug Panel merged into Health Panel, and the Home hub was removed in favor of the status bar and Findings Dashboard.",
         "why": "אם משהו שקודם היית מקליק עליו בצד הימני נעלם, הוא עבר ללוח שליטה — לא נמחק.",
         "actionCatalog": "עיין בכל הפקודות",
         "actionWalkthrough": "פתיחה של תהליך מדריך"
@@ -308,7 +308,7 @@
     "allPackagesHint": "כל חבילה זמינה, כולל אלה שלא זוהו בפרויקט זה. אפשר לחבורה לבחור את כלליה.",
     "versionGroup": {
       "tag": "בחר גרסה אחת",
-      "tooltip": "הacks מכוונים לเวอร์סיות עיקריות שונות של אותה תלות. רק אחד מהם פעיל בכל זמן — הפעלת אחד כופה את האחרים להישתק."
+      "tooltip": "These packs target different major versions of the same dependency. Only one applies at a time — enabling one turns the others off."
     },
     "domainDesc": {
       "state-management": "בלאק, ריברפוד, פרויידר, גטX וספריות של מצב וזרקת תלותיות קשורות.",
@@ -363,7 +363,7 @@
     "configFile": {
       "analysisSettings": {
         "title": "הגדרות ניתוח",
-        "hint": "מגדר את מספר הבעיות שמוצגות ב zakładת Issues ויכולה להגדרת הכתובת שבה ייכתבรายงาน האנליזה"
+        "hint": "Controls how many issues the Problems tab shows and where the analysis report is written."
       },
       "maxIssues": {
         "label": "מקסימום בעיות",
@@ -743,7 +743,7 @@
       "pill": {
         "statusOn": "האימותים בוצעו. לחץ כדי לפתוח דוח הפגישות.",
         "findings": "פתח דוח הפגיעות",
-        "vibrancy": "פתח את לוח המחוות של הแพקג'"
+        "vibrancy": "Open the Package Dashboard."
       },
       "project": {
         "version": "גרסה",
@@ -798,7 +798,7 @@
   "systemHealth": {
     "heapCap": {
       "noneMessage": "במחשב שלך יש {totalGb} של זיכרון. לשרת הניתוח של Dart אין תקרת זיכרון, ולכן הוא יכול לגדול עד שהמחשב יאט או יתחיל להשתמש ב-swap. תקרה מומלצת: {recommendedGb}.",
-      "tooHighMessage": "המחשב שלך מחזיק {totalGb} של זיכרון. שרת האנליזה Dart מอนע למשתמש עד {capGb} (הגדר ב {location}), מה שמשאיר כ {freeGb} ל hệ אופרטיבי, VS Code ותools אחרים Dart, לכן המחשב עלול להאט או להחלף. מומלץ לשלוח: {recommendedGb}.",
+      "tooHighMessage": "Your machine has {totalGb} of memory. The Dart analysis server is allowed to use up to {capGb} (set in {location}), which leaves about {freeGb} for the OS, VS Code and other Dart tools, so the machine may slow down or swap. Recommended cap: {recommendedGb}.",
       "locationGlobal": "הגדרות המשתמש שלך",
       "locationWorkspace": "הגדרות העבודה הזו",
       "locationWorkspaceFolder": "ההגדרות של תיקיית העבודה זו",
@@ -872,7 +872,7 @@
       "colAction": "פעולה",
       "typeOrphan": "יָתוֹם",
       "typeSaropa": "Saropa",
-      "typeDaemon": "דימון",
+      "typeDaemon": "Daemon",
       "typeProcess": "תהליך",
       "kill": "הכבה",
       "killed": "מתווך",
@@ -960,7 +960,7 @@
     },
     "unload": {
       "succeeded": "מודל לא מועadow \"{model}\"",
-      "failed": "לא ניתן להוריד את המודל \"{model}\" — ייתכן שהollama CLI אינו נמצא בPATH."
+      "failed": "לא ניתן להוריד את המודל \"{model}\" — ייתכן שהOllama CLI אינו נמצא בPATH."
     },
     "budget": {
       "title": "תקציב כלי פיתוח",
@@ -2028,7 +2028,7 @@
       },
       "impact": {
         "title": "דוח השפעה (שם חלופי ישן)",
-        "desc": "פלט זה זהה לรายงาน רמה — impact_report הוא השם לפני 2026-06-05, נשמר רק כדי ש-scripts קיימים ותפקוד הרגל ימשיכו לעבוד."
+        "desc": "Identical output to Severity Report — impact_report is the pre-2026-06-05 name, kept only so existing scripts and muscle memory keep working."
       },
       "qualityGate": {
         "title": "שורת איכות",
@@ -2248,7 +2248,7 @@
       "masterOffHint": "הפעל את המנהל הראשי תחילה",
       "description": {
         "master": "החלפה כללית ל-extension (ayaropaLints.enabled setting for workspace). כאשר מופסק, הסקן בעת שמירת קובץ עוצר והסרגה מדווחת את ההרחבה כמבוטלת. ניתוח לוחות תקשורת ושרת LSP יש להם את ההחלפות שלהם.",
-        "analyzerPlugin": "מתבצע בתוך שרת האנליזה Dart — סקוויגלס חיים באדיטורขณะ שכתבת, אין צורך בסריקה. לחיצה על התoggle מחליפה את ההרחבות: בלוק ב analysis_options.yaml",
+        "analyzerPlugin": "Runs inside the Dart analysis server — live squiggles in the editor as you type, no scan needed. Toggling rewrites the plugins: block in analysis_options.yaml.",
         "scanDaemon": "תהליך רקע שסורק מחדש את כל הפרויקט בעת שמירה וכותב את reports/.saropa_lints/violations.json. כיבוי משהה אותו; השמירה הבאה מחדשת אותו.",
         "lspServer": "שרת שפה נפרד — מפרסם אבחנות לחלונית הבעיות עבור קבצים פתוחים וקבצים בסביבת העבודה. הפעלה או כיבוי כותבים את ההגדרה saropaLints.lspServer.enabled.",
         "ci": "קורא וכותב את .github/workflows/saropa-lints.yml בעץ העבודה שלך כדי להפעיל או לכבות את תהליך העבודה המצורף של GitHub Actions. זה משקף את הקובץ בענף הנוכחי שלך — העותק בענף ברירת המחדל הוא זה שבפועל חוסם בקשות משיכה, ושניהם עשויים להיפרד. החלפת המצב אף פעם לא מריצה או מוחקת את תהליך העבודה; עדיין עליך לבדוק ולבצע commit לשינוי בעצמך."
@@ -2261,7 +2261,7 @@
       },
       "scanProgress": "סריקה: {done}/{total} קבצים",
       "ci": "פעולות GitHub CI",
-      "conflictWarning": "ניתוח אקטיבי ושרת LSP שניהם פעילים. ממצאים יכולים להופיע פעמיים בפאנל בעיות, והפרויקט נבדוק פעמיים, תוך שימוש בメmoire נוסף. ש关 אחד מהם."
+      "conflictWarning": "Live Analysis and LSP Server are both on. Findings can appear twice in the Problems panel, and the project is analyzed twice, using extra memory. Turn one of them off."
     },
     "toggle": {
       "on": "עַל",
@@ -2914,7 +2914,7 @@
       "missingCreate": "תיקייה \"{folder}\" נחקרת אך אינה צריכה להיות. הוסף אותה לdart.analysisExcludedFolders (המוצר .vscode/settings.json) כדי להאיץ את השיפורים מהירים ולחסוך במשתמשת זיכרון.",
       "driftOnly": "תיקיה \"{folder}\" היא באנליזר: להוציא: של analysis_options.yaml, אשר מסתיר רק את האנאליזה שלו. גם הוסף אותו לdart.analysisExcludedFolders כדי שהשרת לא ימשיך לנתח אותו.",
       "imported": "תיקייה \"{folder}\" נראית להתרחק, אך תלות מסלול ב pubspec.yaml מצביעה אל פנימה, ולכן לא מומלץ להתרחק ממנה.",
-      "large": "העתקה של קבצים {count} Dart נעשית על מכונה עם {ram} ג'יגה בייטים של RAM. התרחקו מהתיקונים שיכולים לא לנתח כדי להפחית את השימוש ב pamięת ולקצר את איחור הแก้ไขים.",
+      "large": "{count} Dart files are analyzed on a machine with {ram} GB of RAM. Exclude folders that need no analysis to reduce memory use and quick-fix delay.",
       "largeNoRam": "העיברים {count} Dart ננתחים. התרחקו מהתיקונים שיכולים לא לנתח כדי להפחית את השימוש ב pamięת ולקצר את האיחור של תיקונים מהירים."
     },
     "quickFix": {
@@ -3093,7 +3093,7 @@
       "pluginUnverified": "הגרסה של התוסף {version} לא יכולה להיות בדvida עם הפתרון של pub. מומלץ רק על ידי הסוגריים של Dart SDK",
       "pluginOnly": "הגדר את גרסת התוסף saropa_lints ב-analysis_options.yaml ל-{version}.",
       "alignPlugin": "הגרסה של הפלוגין בanalysis_options.yaml ({plugin}) שונה מהגרסה המנוגדת saropa_lints ({locked}). קבע את גרסה הפלוגין ל{locked}.",
-      "localSource": "saropa_lints באมาจาก מקור מקומי {source}, ולכן הרחבת הפקודה מציגה עובדות בלבד ולא משנה דבר.",
+      "localSource": "saropa_lints comes from a local {source} source, so the extension shows facts only and changes nothing.",
       "noCompatible": "אין גרסה פומצ'ה saropa_lints שמתאימה לSDK של הפרויקט Dart.",
       "pinNotInstalled": "הפרויקט הזה מוצמד ל-Flutter {pinned} באמצעות FVM, אבל ה-SDK הזה אינו מותקן במחשב הזה, ולכן גרסת ה-Dart שלו אינה ידועה. לא תינתן המלצת גרסה עד שיותקן.",
       "pinMismatch": "אזהרה: החבילות נפתרו עם Flutter שונה מזה שהוצמד ב-FVM ({pinned}, Dart {dart}). pubspec.lock ו-.dart_tool מתארים את ה-SDK האחר הזה, ולכן לא ניתנת המלצת שדרוג.",
@@ -3141,7 +3141,7 @@
         "flutterToolchain": "SDK שהתקין, רשום על ידי כלי Flutter: {location}",
         "constraint": "טווח מותר (תנאי, לא גרסה שהתקנת): {location}",
         "pluginNoVersion": "תוסף היכן ללא גרסה: {location}",
-        "pluginNoEntry": "_plugins_without_a_saropa_lints_entry: {location}",
+        "pluginNoEntry": "Plugins block without a saropa_lints entry: {location}",
         "pluginNoBlock": "אין פרוגרמים פעילים שמקצרים: {location}",
         "fvmPin": "נקרא מה-SDK שהוצמד על ידי FVM: {location}"
       },

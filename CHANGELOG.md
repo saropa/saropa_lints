@@ -38,7 +38,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
    Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/spec/v2.0.0.html). Omit dates from headers, because [pub.dev](https://pub.dev/packages/saropa_lints/changelog) displays them.
 
-   **Overview** — Every release (and [Unreleased]) opens with a 2–4 sentence user-facing summary that doesn't restate the bullets. Banned: file paths, line numbers, regex snippets, internal flag names, project-specific counts or percentages, and AST or visitor terminology. End with `[log](https://github.com/saropa/saropa_lints/blob/vX.Y.Z/CHANGELOG.md)` (no preceding line break), substituting the version.
+   **Overview** — Every release (and [Unreleased]) opens with a 2–4 sentence user-facing summary that doesn't restate the bullets. Banned: file paths, line numbers, regex snippets, internal flag names, project-specific counts or percentages, and AST or visitor terminology. End with `[log](https://saropa.com/developers/saropa-lints/changelog/<major>.x/#vX-Y-Z)` (no preceding line break), substituting the major version and, in the anchor, the version with every non-alphanumeric run as `-` (`+` as `-build-`).
 
    **Bullet density (HARD RULE)** — Applies to every bullet under `### Added`, `### Changed`, `### Fixed`, `### Removed`, and their `(Extension)` variants. Write one sentence per bullet, in the order *what changed → why the user cares → what the user must do* ("No action required" when true). A second sentence is allowed only when a required user action doesn't fit in the first. Never write three; split the bullet, or move the detail to the commit message, PR, bug report, or code comment and link out. Concision edits may touch historical sections.
 
@@ -56,7 +56,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
    **Unreleased convention** — While work is in progress, the top section MUST be headed `## [X.Y.Z] — Unreleased`. Put all new entries in this ONE section: never create a second unreleased section or bump the version. The publish script strips ` — Unreleased` (and typo variants like ` - Unreleased`) via `_strip_unreleased_suffix()`. `pubspec.yaml` and `package.json` stay at the LAST PUBLISHED version until the publish script updates them. After publishing, manually add a new `## [X.Y.Z] — Unreleased` section for the next cycle. A section is published only when its git tag `vX.Y.Z` exists (`git tag -l vX.Y.Z`). If the top section has no tag, it is the unreleased section even when the ` — Unreleased` suffix is missing, so add entries there.
 
-   **Tagged changelog** — Published versions use git tag `vx.y.z`, and each section ends its summary with `[log](url)` pointing to that tag's snapshot. Compare against [current `main`](https://github.com/saropa/saropa_lints/blob/main/CHANGELOG.md).
+   **Tagged changelog** — Published versions use git tag `vx.y.z`, and each section ends its summary with `[log](url)` pointing to that release on the saropa.com changelog pages. Compare against [current `main`](https://github.com/saropa/saropa_lints/blob/main/CHANGELOG.md).
 
    **Published version** — `"version": "x.y.z"` in [package.json](./package.json).
 
@@ -66,9 +66,9 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.11.2] — Unreleased
+## [17.12.0] — Unreleased
 
-Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.2/CHANGELOG.md)
+Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-11-2)
 
 ### Added (Extension)
 
@@ -78,15 +78,27 @@ Findings from the localization rules now reach Saropa Translate, the translation
 
 - The request to rate the extension now appears at most once, with only the Marketplace and Open VSX buttons and not at all for anyone who already saw the earlier one, so it no longer keeps coming back (its new wording shows in English until translations are updated); no action required.
 
+### Fixed (Extension)
+
+- The language picker no longer shows a language as 100% translated while some of its strings are missing, so its percentage can be trusted; no action required.
+- Fixed 65 extension strings that translated or dropped a product or technical name, so names read correctly (16 are corrected in place and 49 show English until retranslated); no action required.
+- Removed leaked translation instructions and mixed-script characters from 27 extension strings, so they no longer show garbled text (all 27 show English until retranslated); no action required.
+
 ### Internal
 
+- Each release's `[log]` link in the changelogs now opens that release on the saropa.com developer changelog pages instead of a GitHub file snapshot, and the publish check requires that exact link.
 - The extension package file is now always named after the extension version rather than the package version, and publishing an existing package reads its version and pre-release channel from inside the file.
+- Regenerating the locale catalogs no longer restores a shipped value that is defective or breaks the do-not-translate list when the correct result is English.
+- Saving the translation cache or provenance is refused if another process changed the file after it was loaded, and backup rotation always keeps the largest backup.
+- A refused translation cache save now writes rescue files instead of crashing.
+- Translation cache and provenance loads and saves now hold an inter-process file lock, so two concurrent runs cannot interleave a save; a lock not freed within two minutes refuses the save and writes rescue files.
+- A blank shipped translation value no longer aborts regeneration of its locale.
 
 ---
 
 ## [17.11.1]
 
-This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
+This release makes the VS Code extension smaller, handles Traditional Chinese better and improves the reliability of the release tooling. Lint rules behave as before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-11-1)
 
 ### Fixed (Extension)
 
@@ -132,7 +144,7 @@ This release makes the VS Code extension smaller, handles Traditional Chinese be
 
 ## [17.11.0]
 
-The command-line reports and the VS Code extension now invite a rating with links to the store page and issue tracker, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://github.com/saropa/saropa_lints/blob/v17.11.0/CHANGELOG.md)
+The command-line reports and the VS Code extension now invite a rating with links to the store page and issue tracker, and the command-line request can be turned off. The release tooling is also more reliable. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-11-0)
 
 ### Added
 
@@ -171,7 +183,7 @@ The command-line reports and the VS Code extension now invite a rating with link
 
 ## [17.10.2]
 
-`require_error_widget` stops asking for an error branch that can never run, and the VS Code extension can now explain which baseline settings hide findings in a file. Accepted findings are now counted wherever suppressions are broken down by kind. [log](https://github.com/saropa/saropa_lints/blob/v17.10.2/CHANGELOG.md)
+`require_error_widget` stops asking for an error branch that can never run, and the VS Code extension can now explain which baseline settings hide findings in a file. Accepted findings are now counted wherever suppressions are broken down by kind. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-10-2)
 
 ### Fixed
 
@@ -210,7 +222,7 @@ The command-line reports and the VS Code extension now invite a rating with link
 
 > **Upgrade note:** A plain `dart run saropa_lints scan` no longer skips when the plugin block in `analysis_options.yaml` is commented out, which the language server does by default and `init` can leave behind, so git hooks and CI that passed by skipping can now report findings and fail. To keep skipping, set `"saropaLints.enabled": false` in `.vscode/settings.json` and commit that file; a switch in user settings or a `.code-workspace` file is not seen by the scan.
 
-Many lint rules report fewer false positives, covering paths, caches, async guards, parsing, secrets, long tasks, HTTP responses, and Firebase calls. The adaptive widget rule now targets different code than before. [log](https://github.com/saropa/saropa_lints/blob/v17.10.0/CHANGELOG.md)
+Many lint rules report fewer false positives, covering paths, caches, async guards, parsing, secrets, long tasks, HTTP responses, and Firebase calls. The adaptive widget rule now targets different code than before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-10-0)
 
 ### Added
 
@@ -265,7 +277,7 @@ Many lint rules report fewer false positives, covering paths, caches, async guar
 
 ## [17.9.1]
 
-Package Vibrancy is more accurate about which `dependency_overrides` entries are still needed, and now records in its log why a check was skipped instead of failing silently. [log](https://github.com/saropa/saropa_lints/blob/v17.9.1/CHANGELOG.md)
+Package Vibrancy is more accurate about which `dependency_overrides` entries are still needed, and now records in its log why a check was skipped instead of failing silently. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-9-1)
 
 ### Fixed (Extension)
 
@@ -277,7 +289,7 @@ Package Vibrancy is more accurate about which `dependency_overrides` entries are
 
 ## [17.9.0]
 
-Package Vibrancy no longer rewrites `pubspec.lock` in FVM-pinned projects, now uses the project's pinned SDK and respects `saropaLints.enabled`; `avoid_screenshot_sensitive` reports fewer false positives and catches more real authentication and verification screens; and `prefer_test_find_by_key` is now opt-in. [log](https://github.com/saropa/saropa_lints/blob/v17.9.0/CHANGELOG.md)
+Package Vibrancy no longer rewrites `pubspec.lock` in FVM-pinned projects, now uses the project's pinned SDK and respects `saropaLints.enabled`; `avoid_screenshot_sensitive` reports fewer false positives and catches more real authentication and verification screens; and `prefer_test_find_by_key` is now opt-in. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-9-0)
 
 ### Added
 
@@ -301,7 +313,7 @@ Package Vibrancy no longer rewrites `pubspec.lock` in FVM-pinned projects, now u
 
 ## [17.8.0]
 
-Fewer false positives: over 20 rules no longer flag code that was already correct (cached notifiers, loop-disposed controllers, `InkWell` hover/focus, button busy spinners, projects without an `ios/` folder and more), the VS Code LSP server stops rewriting `pubspec.lock` in FVM-pinned projects, and published rule counts and the Vietnamese comparison label are fixed. [log](https://github.com/saropa/saropa_lints/blob/v17.8.0/CHANGELOG.md)
+Fewer false positives: over 20 rules no longer flag code that was already correct (cached notifiers, loop-disposed controllers, `InkWell` hover/focus, button busy spinners, projects without an `ios/` folder and more), the VS Code LSP server stops rewriting `pubspec.lock` in FVM-pinned projects, and published rule counts and the Vietnamese comparison label are fixed. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-8-0)
 
 ### Changed
 
@@ -346,7 +358,7 @@ Fewer false positives: over 20 rules no longer flag code that was already correc
 
 ## [17.7.0]
 
-Scanning now uses your computer's cores while staying careful with its memory: large projects scan several times faster, the VS Code whole-project scan finishes in about a minute instead of tens of minutes, and a scan that would strain your machine slows itself down — and tells you how to fix it — instead of freezing it. [log](https://github.com/saropa/saropa_lints/blob/v17.7.0/CHANGELOG.md)
+Scanning now uses your computer's cores while staying careful with its memory: large projects scan several times faster, the VS Code whole-project scan finishes in about a minute instead of tens of minutes, and a scan that would strain your machine slows itself down — and tells you how to fix it — instead of freezing it. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-7-0)
 
 ### Added
 
@@ -376,7 +388,7 @@ Scanning now uses your computer's cores while staying careful with its memory: l
 
 ## [17.6.0]
 
-The extension's rating prompts, welcome panel, scan progress message and several other strings now read natively in all 24 supported languages instead of falling back to English. Eleven false positives are also fixed. [log](https://github.com/saropa/saropa_lints/blob/v17.6.0/CHANGELOG.md)
+The extension's rating prompts, welcome panel, scan progress message and several other strings now read natively in all 24 supported languages instead of falling back to English. Eleven false positives are also fixed. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-6-0)
 
 ### Fixed
 
@@ -413,7 +425,7 @@ The extension's rating prompts, welcome panel, scan progress message and several
 
 ## [17.5.0]
 
-Polish translations in the extension are refreshed, and the release tooling no longer stalls on a stale version number. [log](https://github.com/saropa/saropa_lints/blob/v17.5.0/CHANGELOG.md)
+Polish translations in the extension are refreshed, and the release tooling no longer stalls on a stale version number. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-5-0)
 
 ### Changed
 
@@ -427,7 +439,7 @@ Polish translations in the extension are refreshed, and the release tooling no l
 
 ## [17.4.9]
 
-Scan notifications are quieter: one progress notification replaces the stack of "N issues found" toasts while the workspace scan runs. The What's New panel no longer shows the red engine-change warning to fresh installs or unconfirmed upgrades, and it gains a "Rate Us" card, a rating nudge after your 5th successful scan, and Help Hub entries for the Marketplace and Open VSX review pages. [log](https://github.com/saropa/saropa_lints/blob/v17.4.9/CHANGELOG.md)
+Scan notifications are quieter: one progress notification replaces the stack of "N issues found" toasts while the workspace scan runs. The What's New panel no longer shows the red engine-change warning to fresh installs or unconfirmed upgrades, and it gains a "Rate Us" card, a rating nudge after your 5th successful scan, and Help Hub entries for the Marketplace and Open VSX review pages. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-4-9)
 
 ### Changed
 
@@ -445,7 +457,7 @@ Scan notifications are quieter: one progress notification replaces the stack of 
 
 ## [17.3.0]
 
-Rules & Tiers results and the "Explain rule" panel can now turn a rule off without a trip to the Overrides tab, and several Health Panel dashboards render correctly again after a CSP directive was silently dropping their inline style updates. The scan CLI is more reliable on large or unusual project layouts: it no longer runs out of memory with `--resolve`, and `--exclude-globs` no longer crashes when the excluded path contains a directory the scan can't read. [log](https://github.com/saropa/saropa_lints/blob/v17.3.0/CHANGELOG.md)
+Rules & Tiers results and the "Explain rule" panel can now turn a rule off without a trip to the Overrides tab, and several Health Panel dashboards render correctly again after a CSP directive was silently dropping their inline style updates. The scan CLI is more reliable on large or unusual project layouts: it no longer runs out of memory with `--resolve`, and `--exclude-globs` no longer crashes when the excluded path contains a directory the scan can't read. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-3-0)
 
 ### Added
 
@@ -491,54 +503,6 @@ Rules & Tiers results and the "Explain rule" panel can now turn a rule off witho
 - Eliminated redundant `contextFor` lookups in the resolved scan path: the analysis context is resolved once per file and passed through, removing 1-2 extra hash-map probes per file in `_scanFilesResolved` and `runResolvedWithCollection`.
 - The publish script now writes the known-issues review list to the ignored `reports/` folder and prints the queued packages, instead of committing a file to `bugs/`.
 - The Qwen translation prompt now includes a short glossary of domain terms (audit, suppress, gate, transitive, hotspot, tier, …) when a string contains them, fixing word-sense mistranslations found in a side-by-side review.
-
----
-
-## [17.2.0]
-
-Adds a rule that suggests the narrower width and height lookups on `MediaQuery`, so widgets rebuild only when the dimension they read changes. [log](https://github.com/saropa/saropa_lints/blob/v17.2.0/CHANGELOG.md)
-
-### Added
-
-- **`prefer_media_query_width_height_of`:** new rule (comprehensive tier, INFO, quick fix) that flags `MediaQuery.sizeOf(context).width` and `.height`, the `maybeSizeOf` form, and `MediaQuery.of(context).size.width`, because the whole screen size is watched when only one dimension is read; it stays silent on Flutter older than 3.35, where `widthOf` and `heightOf` do not exist, so no action is required there ([#406](https://github.com/saropa/saropa_lints/issues/406)).
-
-### Changed
-
-- **Bug report form is shorter ([#404](https://github.com/saropa/saropa_lints/issues/404)):** only the rule name, a summary, a code sample that shows the problem, expected versus actual behavior, and the saropa_lints version are required. Severity, frequency, the rule's source file and the attribution check are optional. The form says that reports without a code sample, or without replies to follow-up questions, may be closed.
-- **Rule pack lists regenerated:** the VS Code extension's pack and tier lists now include every rule. `avoid_reexports` is no longer in the "Migrate from awesome_lints" and "Migrate from DCM" packs, because neither tool has a matching rule; it stays in the architecture pack.
-
-### Fixed
-
-- **`scan --exclude-globs` and `--include-globs` match relative to the scanned folder ([#405](https://github.com/saropa/saropa_lints/issues/405)):** a pattern such as `packages/**` now matches `packages/mypackage/lib/src/x.dart` under the folder being scanned. Before, only `**/packages/**` worked. Every pattern that worked before still works.
-- **`scan` honors `analyzer: exclude:` ([#403](https://github.com/saropa/saropa_lints/issues/403)):** `dart run saropa_lints scan` now skips the paths listed under `analyzer: exclude:`. It uses the nearest `analysis_options.yaml` at or above the scanned folder, with patterns relative to that file's folder, which matches how `dart analyze` picks the options file. `--find-stale-ignores` and `--fix-stale-ignores` skip the same files. Explicit `--files` lists are not filtered, same as `--exclude-globs`. No action required.
-
-## [17.1.0]
-
-The 17 line is out of beta: this is the first stable release since the 17.0.1 betas, and it includes all of their changes. It also removes false positives from `avoid_hardcoded_colors` where colors define the theme rather than bypass it. [log](https://github.com/saropa/saropa_lints/blob/v17.1.0/CHANGELOG.md)
-
-### Upgrading from 16.x
-
-- **Requirements:** the 17 line needs Dart 3.11 or newer and analyzer 13 or 14. Projects held on analyzer 12 stay on `^16.7.0`.
-- **Rule renamed:** `deprecated_new_in_comment_reference` is now `deprecated_new_in_comment_reference_extended`. Update any `// ignore:` comments, `ignore_for_file` lines and `analysis_options.yaml` entries that use the old name. The extension's compatibility card offers to rewrite them for you.
-
-### Fixed
-
-- **New-project setup picks a current version (extension):** enabling Saropa Lints in a project that does not depend on it yet now writes the newest `saropa_lints` its Dart SDK supports (the same choice the compatibility card makes) instead of the frozen `^16.2.1`. If the Dart version or the pub.dev list cannot be read, it writes `^16.7.0`, and it does the same when the pub.dev lookup takes longer than 8 seconds. `^16.7.0` needs Dart 3.9 or newer.
-- **`avoid_hardcoded_colors`:** no longer flags colors written inside `ColorScheme`, `TextTheme`, `*ThemeData` constructors or `ThemeExtension` classes, or a private constant used only there (such as a seed passed to `ColorScheme.fromSeed`), so theme definitions stay clean. No action required.
-- **`avoid_hardcoded_colors`:** no longer flags fully transparent colors (`Colors.transparent`, alpha 0), which look the same in every theme. No action required.
-
-### Changed
-
-- **Package Vibrancy known issues:** the pricing notes for 11 hosted-service packages (AppsFlyer, CometChat, Datadog, UXCam, Mapbox, RevenueCat, Scanbot, Stream, Superwall, Syncfusion, ZEGOCLOUD) were re-checked against vendor pricing pages and reworded to plain facts. AppsFlyer and CometChat now show as freemium, as both offer a free tier. The AppsFlyer migration notes no longer recommend Firebase Dynamic Links, which Google shut down in 2025. A new optional `reasonVerified` field in the known-issues schema records the date a person last checked an entry's reason text; those 11 entries carry it. No action required.
-- **Package Vibrancy known issues:** the warnings for flutter_sticky_header, google_api_availability and blinkid_flutter were re-checked and reworded to match their changelogs and repositories (blinkid_flutter's wrapper is open source and only the Microblink SDK needs a license key), with statuses unchanged. No action required.
-
-### Internal
-
-- **Known-issues review queue is now a tracked dated file:** the publish-time report is written to `bugs/YYYY-MM-DD_known_issues_review_queue.md` on every run (even with zero entries) instead of the gitignored `plans/known_issues_review.md`; older dated files are kept.
-- **CI tests the newest analyzer:** the analyzer matrix now pins analyzer 14.7.0 (with `analysis_server_plugin` 0.3.26) for its Dart 3.13 row instead of 14.6.0, so the range users actually get on Dart 3.13 is the one tested.
-- **Known-issues review report skips recently verified paid-package warnings:** the publish-time review no longer re-lists business-model (paid/commercial) entries whose human-set `reasonVerified` date is within the last 183 days, so a warning a person just checked is not flagged again on every release. Tooling-refreshed `as_of` dates do not count.
-- **Known-issues review report skips entries verified since the latest release:** any entry (every tier) whose human-set `reasonVerified` date is on or after the package's latest pub.dev release date is no longer re-listed; a newer release brings it back. The publish step and generator write no review file when nothing needs review.
-- **CI never changes dependency versions:** jobs now run on the Dart SDK the lockfile requires, fail if installing dependencies would change the lockfile, and the formatting bot can only commit source and test files, so it can no longer push a downgraded analyzer to a pull request.
 
 ---
 

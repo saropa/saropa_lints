@@ -154,11 +154,11 @@
       "filteredEmpty": "বর্তমান ফিল্টারগুলির সাথে মেলে কোনও ফাইন্ডিং নেই।",
       "loadMore": "বেশি দেখুন",
       "keyboardHint": "সাজানো কী বাটন · এন্টার করে ফাইল খুলুন · এস্ক করে খোঁজা পরিষ্কার করুন",
-      "copiedJson": "ক্লিপবোর্ডে অডিট জেসন কপি করা হয়েছে।",
+      "copiedJson": "Audit JSON copied to clipboard.",
       "exportJson": "JSON এক্সপোর্ট",
-      "exportJsonTitle": "অ্যাউডিট ফলাফল জেসন হিসাবে এক্সপোর্ট করুন",
-      "exportJsonSaved": "জেসন এক্সপোর্ট করা হয়েছে অ্যাউডিট করুন",
-      "exportJsonFailed": "অডিট জেএসন এক্সপোর্ট করতে পারিনি: {message}",
+      "exportJsonTitle": "Export audit results as JSON",
+      "exportJsonSaved": "Audit JSON exported.",
+      "exportJsonFailed": "Could not export the audit JSON: {message}",
       "clearRuleFilter": "পরিষ্কার",
       "paginationNote": "ফিল্টার করা ফলাফলগুলির জন্য পেজ সীমা প্রয়োগ করা হয়।",
       "sevBarError": "{count} ত্রুটি ({pct}%)",
@@ -200,7 +200,7 @@
       "progress": "পূর্ণ সুযোগ রিপোর্ট তৈরি করা হচ্ছে...",
       "noFolder": "কোন রিপোর্ট ফোল্ডার তৈরি করা যায়নি, তাই রিপোর্টটি লেখা হয়নি।",
       "failed": "প্রতিবেদনটি লেখা যায়নি: {error}",
-      "large": "বিবরণটি {megabytes} MB এবং এটি পরিদর্শন করা অত্যন্ত ধীর হতে পারে। এটির সাথে অবস্থিত জেসন ফাইলটি টুলিং জন্য একই ডেটা ধারণ করে।",
+      "large": "The report is {megabytes} MB and may be slow to browse. The JSON file alongside it holds the same data for tooling.",
       "done": "সুযোগ প্রতিবেদন {path}-এ লেখা হয়েছে"
     },
     "documentTitle": "প্যাকেজ ফিচার ইনভেন্টরি",
@@ -826,7 +826,7 @@
       "result": "{count}টি অনাথ ডেমন বন্ধ করা হয়েছে, ~{size} মুক্ত হয়েছে",
       "systemLowMemory": "আপনার মেশিনে কেবলমাত্র {free} এর মান {total} এর মান RAM ফ্রিতে রয়েছে। ব্যবহার করা হয়নি উইন্ডো বা অ্যাপ্লিকেশন বন্ধ করুন।",
       "analysisServerLarge": "একটি Dart এনালাইসিস সার্ভার বর্তমানে {size} ব্যবহার করছে। মেমোরি মুক্ত করতে এটিকে পুনরাবৃত্তি করুন?",
-      "sessionStartLow": "আপনার মেশিনে মুক্ত মেমোরি আছে {free} এবং মোট মেমোরি আছে {total}। কাজ শুরু করার আগে ব্যবহার করা হয়নি VS Code ও অলামা মডেলগুলি বন্ধ করুন।"
+      "sessionStartLow": "Your machine has {free} of {total} RAM free. Consider closing unused VS Code windows or Ollama models before starting work."
     },
     "action": {
       "cleanUp": "পরিষ্কার করুন",
@@ -933,7 +933,7 @@
       "flutterDaemon": "Flutter ডেমনস",
       "saropa": "Saropa Lints",
       "otherDart": "অন্যান্য Dart প্রক্রিয়াগুলি",
-      "modelHost": "অনুবাদ ইঞ্জিন (ওলামা)"
+      "modelHost": "Translation Engine (Ollama)"
     },
     "recommendation": {
       "heapCapTooHigh": "এই সার্ভারের হিপ ক্যাপ ({capMb} এমবি) এই মেশিনের মোট র্যামের অর্ধেক থেকে কম স্থান ছেড়ে দেয় অন্য সব কাজের জন্য। পরামর্শ ক্যাপ: {recommendedMb} এমবি।",
@@ -960,7 +960,7 @@
     },
     "unload": {
       "succeeded": "অনলোড মডেল \"{model}\"",
-      "failed": "মডেল \"{model}\" বাতিল করা যায়নি — অলামা CLI পথে থাকতে পারে না।"
+      "failed": "Could not unload model \"{model}\" — the Ollama CLI may not be on PATH."
     },
     "budget": {
       "title": "ডেভ টুল বাজেট",
@@ -987,7 +987,7 @@
       "enableButton": "সক্ষম করুন",
       "learnMoreButton": "আরও জানুন Learn More",
       "runInit": "'dart run saropa_lints:init' চালান যেহেতু analysis_options_custom.yaml তৈরি করুন, তারপর shed_rules: true সেট করুন।",
-      "enabledConfirmation": "analysis_options_custom.yaml এ নিয়ম ছাড়া হওয়া সক্ষম। এনালাইজার তার অग্রাধিকার পুনরায় চালানোর সময় পরিবর্তনটি ধরে পেয়ে যাবে।"
+      "enabledConfirmation": "Rule shedding enabled in analysis_options_custom.yaml. The analyzer will pick up the change on its next reload."
     },
     "dashboard": {
       "shedSectionTitle": "শেড নিয়ম (মেমোরি চাপ)",
@@ -1106,10 +1106,10 @@
       "moreChevron": "▾",
       "copyJsonTitle": "JSON ({count}) হিসাবে ফিল্টার করা লঙ্ঘনগুলি অনুলিপি করুন।",
       "saveReportTitle": "ফিল্টার করা লঙ্ঘনগুলি JSON হিসাবে রিপোর্ট / YYYYMMDD/ এ সংরক্ষণ করুন।",
-      "copyEverythingJson": "সবকিছু জেনারেল করুন",
-      "copyEverythingJsonTitle": "সব অ্যাউডিট ফাইন্ডিং কপি করুন জেসন হিসাবে — ফিল্টার করা হয়নি, অন্তর্ভুক্ত করুন",
+      "copyEverythingJson": "Copy everything as JSON",
+      "copyEverythingJsonTitle": "Copy ALL audit findings as JSON — unfiltered, including suppressed",
       "saveEverythingReport": "সব জিনিস সংরক্ষণ করুন রিপোর্ট",
-      "saveEverythingReportTitle": "সব অ্যাউডিট ফাইন্ডিং জেসন হিসাবে সংরক্ষণ করুন reports/ এ — ফিল্টার করা হয়নি, যাচ্ছে বাদ দেওয়া",
+      "saveEverythingReportTitle": "Save ALL audit findings as JSON to reports/ — unfiltered, including suppressed",
       "suppressAll": "সব দৃশ্যমান বাদ দিন",
       "suppressAllTitle": "সব দৃশ্যমান খুঁজতে // অবহেলা: কমেন্ট দিন উপরে",
       "suppressAllConfirm": "এটি আপনার সোর্স ফাইলগুলিতে {count} // ignore: কমেন্ট স্থাপন করবে। এটি ড্যাশবোর্ড থেকে বাতিল করা যাবে না — আপনার এডিটরের undo বা ভেরসন কন্ট্রোল ব্যবহার করে পুনরায় তৈরি করুন। চালু করতে চাচ্ছেন?",

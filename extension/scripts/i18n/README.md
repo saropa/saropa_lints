@@ -29,6 +29,8 @@ New Portuguese machine translations are requested as Brazilian Portuguese.
 - Do not hand-edit generated locale files or `locale_coverage.json`.
 - A run without a working engine aborts for a locale before it would overwrite
   an existing translation with English (`--allow-english-fallback` overrides).
+  Exception: a shipped value that fails the hard checks, or whose source is a
+  do-not-translate term or dictionary-pinned English, is replaced with English.
   Missing keys with no translation are still written as English, so do not run
   the generator without machine translation enabled.
 
@@ -102,9 +104,12 @@ engine produced each, or `manual`) are git-ignored and local to one machine.
 
 - Only a missing file counts as empty. An unreadable or malformed file stops the
   run and is left untouched.
-- A save is refused if the run never loaded the file, or if it would shrink it by
-  more than half (deliberate prunes are exempt).
-- The five newest pre-save copies of each file are kept in `.cache/backups/`.
+- A save is refused if the run never loaded the file, if the file changed or was
+  deleted since the load, or if it lost any key other than through `drop_entry`.
+- The five newest pre-save copies of each file are kept in `.cache/backups/`,
+  plus up to three older ones holding keys the newer copies lack.
+- A refused save exits and writes the in-memory data to
+  `.cache/mt_strings.rescue.*.json` and `.cache/mt_provenance.rescue.*.json`.
 
 ## Do-not-translate terms
 

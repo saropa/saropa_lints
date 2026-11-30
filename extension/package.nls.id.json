@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Host untuk memindai server Drift Advisor, mencoba dalam urutan. Default untuk [\"127.0.0.1\"] (localhost). Tambahkan IP LAN (misalnya \"192.168.1.151\") untuk mencapai server yang berjalan di luar kotak, seperti pada ponsel yang terhubung melalui Wi-Fi. Setiap entri dipindai di seluruh rentang port di atas; pin port yang tepat dengan \"host:port\" (misalnya \"192.168.1.151:9000\") untuk menyelidiki hanya bahwa endpoint.",
   "config.property.driftAdvisor.portRange.description": "Jarak port [min, max] untuk memindai server Drift Advisor (termasuk).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Seberapa sering untuk polling server Drift Advisor untuk masalah (milliseconds). Setel ke 0 untuk menonaktifkan pemungutan suara otomatis (menyegarkan secara manual).",
-  "config.property.driftAdvisor.showInProblems.description": "Publikasikan masalah Drift Advisor sebagai diagnostik dalam tampilan Masalah (sumber: Saropa Drift advisor).",
+  "config.property.driftAdvisor.showInProblems.description": "Publikasikan masalah Drift Advisor sebagai diagnostik dalam tampilan Masalah (sumber: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Token pembawa untuk mengautentikasi dengan server Drift Advisor. Diperlukan ketika server terikat ke alamat non-loopback (default yang didokumentasikan). Biarkan kosong untuk server localhost yang tidak terautentikasi.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub Token Akses Pribadi untuk peningkatan batas tarif API (60 / jam tanpa, 5000 / jam dengan)",

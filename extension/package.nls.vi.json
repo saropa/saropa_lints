@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Các máy chủ để quét cho các Drift Advisor máy chủ, cố gắng theo thứ tự. Theo mặc định là [127.0.0.1\"] (localhost). Thêm IP LAN (ví dụ: \"192.168.1.151\") để tiếp cận các máy chủ chạy ngoài hộp, chẳng hạn như trên điện thoại được kết nối qua Wi-Fi. Mỗi mục được quét trên phạm vi cổng phía trên; Pin một cổng chính xác với \"host:port\" (ví dụ \"192.168.1.151:9000\") để dò chỉ điểm cuối đó.",
   "config.property.driftAdvisor.portRange.description": "Khoảng cổng [min, max] để quét tìm máy chủ Drift Advisor (bao gồm cả hai đầu).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Tần suất thăm dò các vấn đề trên máy chủ Drift Advisor (milli giây). Đặt 0 để vô hiệu hóa việc bỏ phiếu tự động (tái cập nhật thủ công).",
-  "config.property.driftAdvisor.showInProblems.description": "Xuất bản các vấn đề của Drift Advisor như là chẩn đoán trong dạng xem Vấn đề (nguồn: Saropa Cố vấn Drift).",
+  "config.property.driftAdvisor.showInProblems.description": "Publish Drift Advisor issues as diagnostics in the Problems view (source: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Token bearer để xác thực với máy chủ Drift Advisor. Yêu cầu khi máy chủ kết nối đến địa chỉ không phải loopback (giá trị mặc định được tài liệu hóa). Để trống nếu sử dụng máy chủ localhost không xác thực.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub Token truy cập cá nhân cho tăng API giới hạn tốc độ (60/hr không, 5000/hr với)",

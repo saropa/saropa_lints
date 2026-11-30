@@ -11,6 +11,7 @@ Enable: ``pip install deep-translator`` and ``SAROPA_I18N_MACHINE_TRANSLATE=1``.
 
 from __future__ import annotations
 
+import contextlib  # rescue_on_refusal, _data_file_lock
 import hashlib
 import json
 import os
@@ -19,11 +20,19 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator  # Iterator: rescue_on_refusal
 from pathlib import Path
 
 from dnt_terms import TERM_PATTERNS as _DNT_PATTERNS
 from dnt_terms import TERMS as _DNT_TERMS
+
+# OS file-locking primitive for _data_file_lock. Both are stdlib and both locks
+# belong to an open file handle, so the OS drops them when the process dies --
+# a crashed run can never leave the data files locked.
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 # Match `{token}` segments so machine translation cannot rename interpolation keys.
 _PLACEHOLDER_FULL = re.compile(r"\{[A-Za-z0-9_]+\}")
@@ -136,13 +145,17 @@ class CacheSaveRefused(RuntimeError):
 
     Raised when the file on disk was never loaded by this process (a save without
     a load, which is how an unisolated test replaced the real provenance file with
-    dummy keys) or when the save would lose a key that drop_entry did not remove.
+    dummy keys), when it changed, appeared or vanished since this process read it,
+    or when the save would lose a key that drop_entry did not remove.
     """
 
 
 # Rotated pre-save backups kept per data file. More than one, so a second save
 # (or a second purge) can never overwrite the only good copy.
 _BACKUP_KEEP = 5
+# Most older backups retained on top of those because they hold keys the newer
+# copies lost. Bounds disk use: a data file is ~17 MB.
+_BACKUP_EXTRA = 3
 # Keys of each data file as last read from or written to disk by this process,
 # minus the ones drop_entry removed since. A save that lacks any of them is
 # refused unless the caller passes allow_shrink=True: a count comparison let a
@@ -153,6 +166,106 @@ _known_keys: dict[Path, set[str]] = {}
 # Data files this process has already backed up, so a run backs a file up once
 # (before its first save) instead of copying 17 MB on every checkpoint.
 _backed_up: set[Path] = set()
+# (mtime_ns, size) of each data file as this process last loaded or wrote it;
+# None when the file did not exist at load time. The lost-key guard only knows
+# what THIS process saw, so without this a second process (a concurrent run, a
+# --set, a purge) that wrote the file after our load had its additions silently
+# replaced by our next save -- or, when the file was missing at our load, the
+# other process's whole file was replaced. A stamp mismatch refuses the save.
+_disk_stamp: dict[Path, tuple[int, int] | None] = {}
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    """Return (mtime_ns, size) of *path*, or None when it does not exist."""
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+# Longest wait for another process's lock on a data file. A save holds it for a
+# backup copy plus a streamed write of a ~17 MB file, i.e. seconds; a much longer
+# hold means a stuck run, and waiting forever would hang this one silently.
+_LOCK_TIMEOUT_SEC = 120.0
+# Retry gap while waiting. Non-blocking attempts in a loop are what make the
+# wait bounded: neither msvcrt nor flock offers a blocking lock with a timeout.
+_LOCK_POLL_SEC = 0.1
+
+
+def _lock_path(path: Path) -> Path:
+    """The sidecar file locked on behalf of data file *path*.
+
+    A separate file, not the data file itself: os.replace swaps the data file's
+    inode on every save, so a lock on the old inode would not exclude a process
+    that opened the new one. The sidecar is never replaced or deleted (deleting
+    a lock file lets two processes lock two different files).
+    """
+    return path.with_name(f"{path.name}.lock")
+
+
+def _try_lock(fd: int) -> bool:
+    """One non-blocking attempt to lock *fd* exclusively; False when held elsewhere."""
+    try:
+        if os.name == "nt":
+            # Byte 0 is locked even in an empty file: Windows allows locking past
+            # EOF. msvcrt locks from the current position, so pin it to 0.
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            # flock, not lockf: lockf locks are per process, so two threads of one
+            # run (parallel prefetch checkpoints) would not exclude each other.
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(fd: int) -> None:
+    """Release the lock taken by _try_lock (closing the fd would also release it)."""
+    if os.name == "nt":
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def _data_file_lock(path: Path, on_timeout: type[Exception]) -> Iterator[None]:
+    """Hold an exclusive inter-process lock on data file *path* for the block.
+
+    Without it, the stamp check, backup copy, streamed write and re-stamp of one
+    process could interleave with another's: both pass the stamp check, then the
+    second write silently replaces the first one's entries -- the very loss the
+    stamp guard exists to stop. Loads take it too, so a load never stamps the file
+    in the middle of another process's save.
+
+    Raises *on_timeout* (CacheSaveRefused for saves, so rescue_on_refusal still
+    keeps the run's work; CacheLoadError for loads) when the lock is not free
+    within ``_LOCK_TIMEOUT_SEC``. Not re-entrant: never nest it for one path.
+    """
+    lock = _lock_path(path)
+    # The data file's directory may not exist yet on a first run.
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        deadline = time.monotonic() + _LOCK_TIMEOUT_SEC
+        while not _try_lock(fd):
+            if time.monotonic() >= deadline:
+                raise on_timeout(
+                    f"timed out after {_LOCK_TIMEOUT_SEC:g}s waiting for {lock}: another "
+                    f"process (a generation run, --set or purge) is using {path}. "
+                    f"{path.name} was left untouched; let that run finish, then re-run. "
+                    "The lock is released automatically when its holder exits, so "
+                    "deleting the .lock file is never needed."
+                )
+            time.sleep(_LOCK_POLL_SEC)
+        try:
+            yield
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
 
 
 def _load_json_object(path: Path) -> dict:
@@ -161,10 +274,29 @@ def _load_json_object(path: Path) -> dict:
     A read error, invalid UTF-8, invalid JSON, or a non-object value raises
     CacheLoadError naming the file, so no later save can run over it.
     """
-    if not path.exists():
+    # No directory means no file and no other writer yet: read without locking so
+    # a read-only run (audit, CI) does not create .cache just to lock it. A file
+    # created after this point is still caught by the save's None-stamp check.
+    if not path.parent.is_dir():
+        return _read_json_object(path)
+    # Under the lock, so the stamp and the content read below both describe the
+    # same completed save of another process, never one in progress.
+    with _data_file_lock(path, CacheLoadError):
+        return _read_json_object(path)
+
+
+def _read_json_object(path: Path) -> dict:
+    """_load_json_object's body; the caller holds the data-file lock."""
+    # Stamped BEFORE reading: if another process writes between the stat and the
+    # read, the stamp is older than what was read and the next save is refused
+    # (the safe direction) instead of trusting a stamp newer than the data.
+    stamp = _stamp(path)
+    if stamp is None:
         # First run: genuinely nothing cached yet. Recorded as known-empty so the
-        # first save may create the file.
+        # first save may create the file -- unless another process creates it
+        # first, which the None stamp catches at save time.
         _known_keys[path] = set()
+        _disk_stamp[path] = None
         return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -182,6 +314,7 @@ def _load_json_object(path: Path) -> dict:
             "It was left untouched; fix or restore it before running again."
         )
     _known_keys[path] = set(raw)
+    _disk_stamp[path] = stamp
     return raw
 
 
@@ -206,23 +339,106 @@ def _backup_once(path: Path) -> None:
     shutil.copy2(path, target)
     _backed_up.add(path)
     # Names sort chronologically (zero-padded stamp), so the oldest come first.
-    old = sorted(backup_dir.glob(f"{path.stem}.*{path.suffix}"))
-    for stale in old[:-_BACKUP_KEEP]:
+    # The copy just made is forced last: within one second a rotated-away name
+    # can be reused, which would otherwise sort the newest copy as an old one.
+    _rotate_backups(sorted(
+        backup_dir.glob(f"{path.stem}.*{path.suffix}"),
+        key=lambda p: (p.name == target.name, p.name),
+    ))
+
+
+def _backup_keys(backup: Path) -> set[str] | None:
+    """Keys held by *backup*, or None when it cannot be read as a JSON object."""
+    try:
+        raw = json.loads(backup.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return set(raw) if isinstance(raw, dict) else None
+
+
+def _rotate_backups(backups: list[Path]) -> None:
+    """Delete surplus backups from *backups* (oldest first).
+
+    Kept: the newest ``_BACKUP_KEEP``, plus up to ``_BACKUP_EXTRA`` older ones
+    that hold keys no other retained copy has. Rotating by age alone lets later
+    runs replace the last full copy with copies of a damaged file, and comparing
+    sizes does not help once a damaged file regrows. The newest backup is the
+    live file as it was before this save, so its keys count as covered.
+
+    Limit: when more than ``_BACKUP_EXTRA`` old copies hold unique keys, those
+    with the fewest are deleted. Only keys are compared, not values.
+    """
+    stale = backups[:-_BACKUP_KEEP]
+    if not stale:
+        # Nothing to delete, so skip parsing the (large) retained copies.
+        return
+    covered: set[str] = set()
+    for kept in backups[-_BACKUP_KEEP:]:
+        covered |= _backup_keys(kept) or set()
+    candidates: dict[Path, set[str]] = {}
+    for old in stale:
+        keys = _backup_keys(old)
+        # An unreadable copy is left alone: its contents cannot be judged.
+        if keys is not None:
+            candidates[old] = keys
+    # Most unique keys first, not newest first: otherwise a few copies that each
+    # differ by one unset entry would use up the allowance and push out the
+    # full copy.
+    for _ in range(_BACKUP_EXTRA):
+        best = max(candidates, key=lambda p: len(candidates[p] - covered), default=None)
+        if best is None or not candidates[best] - covered:
+            break
+        covered |= candidates.pop(best)
+    for surplus in candidates:
         try:
-            stale.unlink()
+            surplus.unlink()
         except OSError:
             # A locked old backup is harmless; keeping one extra copy is fine.
             pass
+
+
+def _stamp_mismatch_message(path: Path, current: tuple[int, int] | None) -> str:
+    """Say what happened to *path*: a deleted file needs a different remedy."""
+    if current is None:
+        # "Changed ... left untouched; re-run" was wrong here: there is no file,
+        # and a plain re-run would start from an empty one.
+        return (
+            f"refusing to write {path}: it was deleted or moved after this process "
+            "loaded it. It was not recreated. Restore it (rotated copies live in "
+            f"{path.parent / 'backups'}) before running again."
+        )
+    return (
+        f"refusing to overwrite {path}: another process changed or created it after "
+        "this process loaded it, so saving would drop that process's entries. The "
+        "file was left untouched; re-run to pick up the newer file."
+    )
 
 
 def _save_guarded(path: Path, data: dict[str, str], *, allow_shrink: bool) -> None:
     """Write *data* to *path* only when that cannot destroy what is on disk.
 
     Refuses (CacheSaveRefused) when the file exists but this process never loaded
-    it, or when *data* lacks a known key that drop_entry did not remove and the
-    caller did not pass *allow_shrink*. Backs the file up once per process before
-    the first overwrite.
+    it, when another process changed (or created) it since this process last
+    loaded or wrote it, or when *data* lacks a known key that drop_entry did not
+    remove and the caller did not pass *allow_shrink*. Backs the file up once per
+    process before the first overwrite.
     """
+    # One lock spans check, backup, write and re-stamp: released any earlier,
+    # another process could write between our check and our write (its entries
+    # lost) or between our write and re-stamp (its write taken for ours).
+    with _data_file_lock(path, CacheSaveRefused):
+        _save_guarded_locked(path, data, allow_shrink=allow_shrink)
+
+
+def _save_guarded_locked(path: Path, data: dict[str, str], *, allow_shrink: bool) -> None:
+    """_save_guarded's body; the caller holds the data-file lock."""
+    # Checked before the exists() branch so a file another process CREATED after
+    # our load (stamp None -> real stamp) is refused too, not overwritten as if
+    # it were our first save.
+    if path in _disk_stamp:
+        current = _stamp(path)
+        if current != _disk_stamp[path]:
+            raise CacheSaveRefused(_stamp_mismatch_message(path, current))
     if path.exists():
         known = _known_keys.get(path)
         if known is None:
@@ -243,6 +459,9 @@ def _save_guarded(path: Path, data: dict[str, str], *, allow_shrink: bool) -> No
     # What is now on disk becomes the baseline, so a later loss within the same
     # run is still caught.
     _known_keys[path] = set(data)
+    # Our own write is not "another process": re-stamp so the next checkpoint
+    # save in this run compares against the file we just wrote.
+    _disk_stamp[path] = _stamp(path)
 
 
 def _expect_removal(path: Path, key: str) -> None:
@@ -386,6 +605,46 @@ def provenance_of(locale: str, text: str) -> str | None:
     """Engine that produced the cached translation for (locale, text), or None."""
     primary = _primary_engine(locale) or "google"
     return _provenance.get(_cache_key(locale, text, primary))
+
+
+def _write_rescue(path: Path, data: dict[str, str], stamp: str) -> Path:
+    """Write *data* beside *path* under a new ``.rescue.`` name and return it."""
+    target = path.with_name(f"{path.stem}.rescue.{stamp}{path.suffix}")
+    n = 1
+    # An earlier rescue may be the only copy of that run's work: never reuse it.
+    while target.exists():
+        target = path.with_name(f"{path.stem}.rescue.{stamp}_{n}{path.suffix}")
+        n += 1
+    _stream_dict_to_json(target, data)
+    return target
+
+
+@contextlib.contextmanager
+def rescue_on_refusal(cache: dict[str, str]) -> Iterator[None]:
+    """On CacheSaveRefused, keep this run's work in side files and exit.
+
+    Wrap every call that can save. Without this the refusal ended the process
+    with a traceback and the translations held only in memory were lost. *cache*
+    is the live value cache; the provenance dict is the module's own. The real
+    files are never written here.
+    """
+    try:
+        yield
+    except CacheSaveRefused as exc:
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        # dict() snapshots: a worker thread may still be inserting.
+        saved = [
+            _write_rescue(_CACHE_PATH, dict(cache), stamp),
+            _write_rescue(_PROVENANCE_PATH, dict(_provenance), stamp),
+        ]
+        # A string argument makes Python print it to stderr and exit with 1.
+        raise SystemExit(
+            f"\nSave refused: {exc}\n"
+            "This run's in-memory translations and provenance were written to:\n"
+            + "".join(f"  {p}\n" for p in saved)
+            + "Nothing reads these files automatically; merge what you need from "
+            "them before deleting them."
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1244,10 +1503,12 @@ def _prefetch_parallel(
                 # C-level copy under the GIL, so write from a snapshot.
                 save_mt_cache(dict(cache))
                 save_provenance(dict(_provenance))
-    except BaseException:
+    except BaseException as exc:
         # Hard abort (second Ctrl-C): drop queued work instead of waiting for
-        # every remaining string to run to completion.
-        pool.shutdown(wait=False, cancel_futures=True)
+        # every remaining string to run to completion. A refused checkpoint also
+        # drops queued work but waits for in-flight strings, so the rescue files
+        # include them.
+        pool.shutdown(wait=isinstance(exc, CacheSaveRefused), cancel_futures=True)
         raise
     pool.shutdown(wait=True)
 

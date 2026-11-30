@@ -2444,7 +2444,7 @@
       "showDriftIssues": "عرض مباشر قضايا الانجراف (Drift Advisor)"
     },
     "nudge": {
-      "message": "يستخدم هذا المشروع Drift Advisor. قم بتثبيت Saropa ملحق التقاط السجلات لترتيب SQL أثناء تشغيل مع هذه النتائج الثابتة.",
+      "message": "This project uses Drift Advisor. Install the Saropa Log Capture extension to correlate runtime SQL with these static findings.",
       "install": "ثبّت Log Capture",
       "dismiss": "فصله من العمل"
     },

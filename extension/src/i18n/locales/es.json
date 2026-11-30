@@ -2449,7 +2449,7 @@
       "dismiss": "Descartar"
     },
     "driftRecommend": {
-      "message": "Se ha conectado un servidor de asesoramiento a la deriva. Instale la extensión Saropa Drift Advisor independiente para obtener una experiencia completa en el panel de problemas.",
+      "message": "A Drift Advisor server is connected. Install the standalone Saropa Drift Advisor extension for the full Problems-panel experience.",
       "install": "Instalar Drift Advisor",
       "dismiss": "Descartar"
     }

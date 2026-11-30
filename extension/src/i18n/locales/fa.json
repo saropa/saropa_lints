@@ -2444,7 +2444,7 @@
       "showDriftIssues": "نمایش زنده مسائل درایو (Drift Advisor)"
     },
     "nudge": {
-      "message": "این پروژه از Drift Advisor استفاده می کند. Saropa افزونه Log Capture را برای ارتباط SQL زمان اجرا با این یافته های استاتیک نصب کنید.",
+      "message": "This project uses Drift Advisor. Install the Saropa Log Capture extension to correlate runtime SQL with these static findings.",
       "install": "نصب ضبط لاگ (Log Capture)",
       "dismiss": "اخراج از کار"
     },

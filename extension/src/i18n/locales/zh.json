@@ -872,7 +872,7 @@
       "colAction": "操作",
       "typeOrphan": "孤儿",
       "typeSaropa": "Saropa",
-      "typeDaemon": "守护进程",
+      "typeDaemon": "Daemon",
       "typeProcess": "处理",
       "kill": "杀死",
       "killed": "已终止",
@@ -2443,12 +2443,12 @@
       "showDriftIssues": "显示现场漂流问题 (Drift Advisor)"
     },
     "nudge": {
-      "message": "这个项目使用了Drift Advisor. 安装 Saropa 记录捕获扩展程序,以将运行时的 SQL 与这些静态结果相关联.",
+      "message": "This project uses Drift Advisor. Install the Saropa Log Capture extension to correlate runtime SQL with these static findings.",
       "install": "安装日志捕获的安装",
       "dismiss": "忽略"
     },
     "driftRecommend": {
-      "message": "一个漂移顾问服务器连接. 安装独立的 Saropa Drift Advisor 扩展,以获得完整的问题面板体验.",
+      "message": "A Drift Advisor server is connected. Install the standalone Saropa Drift Advisor extension for the full Problems-panel experience.",
       "install": "安装 Drift Advisor",
       "dismiss": "忽略"
     }

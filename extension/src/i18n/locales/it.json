@@ -3138,7 +3138,7 @@
       "sourceOpenFailed": "Non è possibile aprire il file: {detail}",
       "source": {
         "dartToolchain": "SDK installato, registrato dall'ultimo pub get: {location}",
-        "flutterToolchain": "SDK installato, registrato dall'工具 Flutter: {location}",
+        "flutterToolchain": "Installed SDK, recorded by the Flutter tool: {location}",
         "constraint": "Intervallo consentito (constraint, non la versione installata): {location}",
         "pluginNoVersion": "Plugin entry without a version: {location}",
         "pluginNoEntry": "Plugin bloccati senza un'entrata saropa_lints: {location}",

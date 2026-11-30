@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Ospiti per la scansione del server Drift Advisor, provato in ordine. Per impostazione predefinita, è [127.0.0.1\"] (localhost). Aggiungi IP LAN (ad esempio \"192.168.1.151\") per raggiungere i server che funzionano fuori dalla scatola, come ad esempio sui telefoni connessi tramite Wi-Fi. Ogni voce viene scansionata attraverso la gamma di porte sopra; Pinna una porta esatta con \"host:port\" (ad esempio \"192.168.1.151:9000\") per sondare solo quell'endpoint.",
   "config.property.driftAdvisor.portRange.description": "Port range [min, max] per la scansione del server Drift Advisor (inclusi).",
   "config.property.driftAdvisor.pollIntervalMs.description": "Con quale frequenza si deve indagare sul server di Drift Advisor per trovare problemi (millisecondi). Impostato su 0 per disabilitare il sondaggio automatico (aggiornamento manuale).",
-  "config.property.driftAdvisor.showInProblems.description": "Pubblica i problemi di Drift Advisor come diagnostica nella visualizzazione Problemi (fonte: Saropa Drift advisor).",
+  "config.property.driftAdvisor.showInProblems.description": "Pubblica i problemi di Drift Advisor come diagnostica nella visualizzazione Problemi (fonte: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Token Bearer per l'autenticazione con il server Drift Advisor. Richiesto quando il server si lega a un indirizzo non loopback (il valore predefinito documentato). Lasciare vuoto per server localhost non autenticati.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub Token di accesso personale per un aumento dei limiti delle tariffe API (60 / ora senza, 5000 / ora con)",

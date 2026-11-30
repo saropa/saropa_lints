@@ -241,7 +241,7 @@
   "config.property.driftAdvisor.hosts.description": "Drift Advisor sunucusu için tarama yapmak için ev sahipleri, sırayla denendi. Varsayılan olarak, [127.0.0.1\"] (localhost) seçeneği kullanılır. Wi-Fi hatasızlandırma üzerinden bağlanan telefonlarda olduğu gibi, kutu dışında çalışan sunuculara ulaşmak için LAN IP'leri ekleyin (örneğin \"192.168.1.151\"). Her giriş yukarıdaki port aralığında taranır; Sadece o uç noktasını araştırmak için \"host:port\" ile tam bir portu pinleyin (örneğin \"192.168.1.151:9000\")",
   "config.property.driftAdvisor.portRange.description": "Drift Advisor sunucusu (daha fazlası dahil) için tarama yapmak için port aralığı [min, max] .",
   "config.property.driftAdvisor.pollIntervalMs.description": "Drift Advisor sunucusunun sorunları için ne sıklıkla anket yapılması (milisaniye). Otomatik oylamayı devre dışı bırakmak için 0 olarak ayarlayın (El ile tazeleyin).",
-  "config.property.driftAdvisor.showInProblems.description": "Drift Advisor sorunlarını Problemler görünümünde tanılama olarak yayınlayın (kaynak: Saropa Drift advisor).",
+  "config.property.driftAdvisor.showInProblems.description": "Drift Advisor sorunlarını Problemler görünümünde tanılama olarak yayınlayın (kaynak: Saropa Drift Advisor).",
   "config.property.driftAdvisor.authToken.description": "Drift Advisor sunucusuyla doğrulamak için taşıyıcı belirteci. Sunucu, bir non-loopback adresine bağlanırken (belgelenmiş varsayılan) gereklidir. Doğrulamadan geçirilmemiş yerel sunucular için boş bırakın.",
   "config.section.Package.Vibrancy.title": "Package Vibrancy",
   "config.property.packageVibrancy.githubToken.description": "GitHub API oran limitlerinin arttırılması için Kişisel Erişim Tokeni (60/saat olmadan, 5000/saat ile)",
