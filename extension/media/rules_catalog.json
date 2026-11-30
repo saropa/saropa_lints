@@ -1882,7 +1882,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add an in-flight deduplication Map<String, Future<T>> and use the ??= pattern: _inFlight[key] ??= fetch(key).then((data) { ... }). Or wrap the cache access in a Lock from package:synchronized.",
-      "problemMessage": "[avoid_cache_stampede] Async method uses a Map cache without in-flight request deduplication. When multiple concurrent callers miss the cache simultaneously, each triggers a separate expensive fetch (cache stampede / thundering herd). Dart's async event loop means multiple awaits can interleave and all see the empty cache before any write completes. This causes redundant API calls, wasted bandwidth, potential server overload, and possible data corruption from race conditions. {v1}",
+      "problemMessage": "[avoid_cache_stampede] Async method uses a Map cache without in-flight request deduplication. When multiple concurrent callers miss the cache simultaneously, each triggers a separate expensive fetch (cache stampede / thundering herd). Dart's async event loop means multiple awaits can interleave and all see the empty cache before any write completes. This causes redundant API calls, wasted bandwidth, potential server overload, and possible data corruption from race conditions. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -5549,7 +5549,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Move expensive operations to initState, didChangeDependencies, or cache the result.",
-      "problemMessage": "[avoid_expensive_build] Expensive operations in build() run on every frame, causing jank and dropped frames during animations. {v3}",
+      "problemMessage": "[avoid_expensive_build] Expensive operations in build() run on every frame, causing jank and dropped frames during animations. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -9279,7 +9279,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use compute(jsonDecode, data) or Isolate.run(() => jsonDecode(data)). Profile the affected code path to confirm the improvement under realistic workloads.",
-      "problemMessage": "[avoid_json_in_main] jsonDecode on main thread blocks UI for large payloads (100KB+). jsonDecode() for large payloads (>100KB) blocks the main thread. Use compute() to parse JSON in a background isolate. {v2}",
+      "problemMessage": "[avoid_json_in_main] jsonDecode on main thread blocks UI for large payloads (100KB+). jsonDecode() for large payloads (>100KB) blocks the main thread. Use compute() to parse JSON in a background isolate. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -9748,7 +9748,7 @@
       "tags": [],
       "accuracyTarget": null,
       "correction": "Add itemExtent for uniform height, prototypeItem for a single representative size, or itemExtentBuilder when each index can have a different extent. Test on multiple screen sizes.",
-      "problemMessage": "[avoid_listview_without_item_extent] ListView.builder should specify itemExtent, prototypeItem, or itemExtentBuilder for predictable scroll layout. Omitting all three forces per-child layout measurement, which hurts jump/scrollbar accuracy and large-list performance (Flutter 3.16+ adds itemExtentBuilder for varying per-index heights). ListView.separated is excluded because its constructor does not accept these parameters. {v7}",
+      "problemMessage": "[avoid_listview_without_item_extent] ListView.builder should specify itemExtent, prototypeItem, or itemExtentBuilder for predictable scroll layout. Omitting all three forces per-child layout measurement, which hurts jump/scrollbar accuracy and large-list performance (Flutter 3.16+ adds itemExtentBuilder for varying per-index heights). ListView.separated is excluded because its constructor does not accept these parameters. {v8}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -23826,7 +23826,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "For high-frequency or large payloads, consider Protocol Buffers (package:protobuf) or MessagePack, or use compute() to offload parsing.",
-      "problemMessage": "[prefer_binary_format] jsonDecode in a hot path (timer/stream). Consider protobuf or MessagePack for better performance.",
+      "problemMessage": "[prefer_binary_format] jsonDecode in a hot path (timer/stream). Consider protobuf or MessagePack for better performance. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -25019,8 +25019,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Add clipBehavior: Clip.none or Clip.hardEdge. Test on multiple screen sizes to verify the layout adapts correctly.",
-      "problemMessage": "[prefer_clip_behavior] Widget does not specify clipBehavior explicitly. Default clipping wastes rendering performance when no overflow occurs, and obscures whether overflow is intentionally allowed or prevented. {v4}",
+      "correction": "Add clipBehavior: Clip.none to let the child paint outside the Stack, or clipBehavior: Clip.hardEdge to state that it is meant to be cut off.",
+      "problemMessage": "[prefer_clip_behavior] Stack has a positioned child but does not specify clipBehavior. The default, Clip.hardEdge, silently cuts off any part of that child that falls outside the Stack, and the code does not show whether that is intended. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -38321,8 +38321,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Call .toUtc() before storing DateTime values.",
-      "problemMessage": "[prefer_utc_for_storage] Local time stored without UTC conversion causes incorrect values when restored in different timezones. {v4}",
+      "correction": "Call .toUtc() before storing DateTime values. For a final field set by a constructor parameter, assert(field.isUtc), or assert(field == null || field.isUtc) if nullable, in the initializer list of every non-redirecting generative constructor (not allowed in a const constructor) also satisfies the rule.",
+      "problemMessage": "[prefer_utc_for_storage] Local time stored without UTC conversion causes incorrect values when restored in different timezones. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -47050,7 +47050,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use compute(_parse, data) or Isolate.run(() => _parse(data)) to run in background.",
-      "problemMessage": "[require_isolate_for_heavy] Heavy computation such as JSON decoding, image processing, or data parsing runs on the main thread, blocking the UI event loop. This prevents frame rendering, freezes animations, and makes the app unresponsive to user input. On lower-end devices, operations exceeding 16ms per frame cause visible stutter and dropped frames that degrade the user experience. {v2}",
+      "problemMessage": "[require_isolate_for_heavy] Heavy computation such as JSON decoding, image processing, or data parsing runs on the main thread, blocking the UI event loop. This prevents frame rendering, freezes animations, and makes the app unresponsive to user input. On lower-end devices, operations exceeding 16ms per frame cause visible stutter and dropped frames that degrade the user experience. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],

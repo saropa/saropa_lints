@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.13.0] — Unreleased
+## [17.13.0]
 
 The warning about cache stampedes now appears only where a shared cache is really looked up and then filled after waiting, so code that just builds a result map is left alone, and it also catches more ways of filling a cache. Your own parsing methods are no longer treated as cheap because of what they return, so some new warnings can appear. A date field that a class asserts is in universal time can now be saved without a warning. Dates returned by block-bodied serialization methods are now checked, so some new warnings can appear. Projects without a Flutter dependency are no longer told to move work off a user interface they do not have. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-13-0)
 
