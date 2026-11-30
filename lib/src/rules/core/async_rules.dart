@@ -2000,7 +2000,7 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 
 /// Warns when DateTime is stored or serialized without converting to UTC.
 ///
-/// Since: v2.0.0 | Updated: v17.13.0 | Rule version: v6
+/// Since: v2.0.0 | Updated: v17.13.0 | Rule version: v7
 ///
 /// Local DateTime values contain timezone offset information that becomes
 /// invalid when restored in a different timezone. A timestamp saved as
@@ -2014,6 +2014,14 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 /// value returned from a block-bodied `toJson`/`toMap`/`serialize`/`encode`
 /// member, also through a closure inside the returned expression. The context
 /// search never goes past the enclosing statement or declaration.
+///
+/// A member or call is a serializer when its name, after any leading `_`,
+/// starts with the whole camelCase word `encode`, `serialize`, `toJson`,
+/// `toJSON` or `toMap` (the last three also in the plural): the word must not
+/// be followed by a lowercase letter. `encode`, `encodeUser`, `_encode`,
+/// `toJsonString` and `toMapBad` count; `encodedLabel`, `serializerName` and
+/// `toMapper` do not. The words after it are not interpreted, so
+/// `serializeForLog` counts even though its name suggests log text.
 /// `millisecondsSinceEpoch` and `microsecondsSinceEpoch` are not
 /// reported: they count from the UTC epoch, so they are the same number for a
 /// local DateTime and its UTC form.
@@ -2105,7 +2113,7 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'prefer_utc_for_storage',
     '[prefer_utc_for_storage] Local time stored without UTC conversion '
-        'causes incorrect values when restored in different timezones. {v6}',
+        'causes incorrect values when restored in different timezones. {v7}',
     // The second sentence names the only escape hatch for a field whose UTC
     // value comes from the constructor's caller, which is never traced.
     correctionMessage:
@@ -2116,6 +2124,13 @@ class PreferUtcForStorageRule extends SaropaLintRule {
         'a const constructor) also satisfies the rule.',
     severity: DiagnosticSeverity.WARNING,
   );
+
+  // Serializer words, shared by the call pattern and the declaration-name
+  // match so both agree. The lookahead ends the word at a camelCase boundary:
+  // a bare prefix match reported display code such as `encodedLabel`. The
+  // match is case-sensitive because the boundary depends on letter case.
+  static const String _serializerWords =
+      r'(?:[tT]o(?:Json|JSON|Map)s?|[sS]erialize|[eE]ncode)(?![a-z])';
 
   // Storage and serialization patterns that indicate DateTime persistence.
   // Uses word boundaries (\b) to avoid false positives like 'edgeInsets',
@@ -2135,11 +2150,8 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     RegExp(r'\bstore\w*\s*\(', caseSensitive: false),
     RegExp(r'\bwrite\w*\s*\(', caseSensitive: false),
     RegExp(r'\bput\w*\s*\(', caseSensitive: false),
-    // Serialization methods
-    RegExp(r'\btoJson\w*\s*\(', caseSensitive: false),
-    RegExp(r'\btoMap\w*\s*\(', caseSensitive: false),
-    RegExp(r'\bserialize\w*\s*\(', caseSensitive: false),
-    RegExp(r'\bencode\w*\s*\(', caseSensitive: false),
+    // Serialization methods, including private ones such as `_encode`
+    RegExp('\\b_*$_serializerWords\\w*\\s*\\('),
     // Caching and persistence
     RegExp(r'\bcache\w*\s*\(', caseSensitive: false),
     RegExp(r'\bpersist\w*\s*\(', caseSensitive: false),
@@ -2150,10 +2162,7 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   // Member names whose returned value is the serialized output. Matched
   // against the declaration's NAME only, never its body source, so unrelated
   // calls elsewhere in the member cannot mark a value as stored.
-  static final RegExp _serializerName = RegExp(
-    r'^(toJson|toMap|serialize|encode)',
-    caseSensitive: false,
-  );
+  static final RegExp _serializerName = RegExp('^_*$_serializerWords');
 
   @override
   void runWithReporter(
@@ -2206,12 +2215,19 @@ class PreferUtcForStorageRule extends SaropaLintRule {
       if (_storagePatterns.any((RegExp p) => p.hasMatch(source))) return true;
       // A returned value leaves the member, so the member's name decides.
       if (current is ReturnStatement) return _returnsFromSerializer(current);
-      // `=>` bodies and field or top-level initializers have no Statement.
-      // Their declaration is scanned (keeping a name such as `toJson`) and is
-      // the last node scanned, never the enclosing class or file.
-      if (current is Statement ||
-          current is ClassMember ||
-          current is CompilationUnitMember) {
+      if (current is Statement) return false;
+      // `=>` bodies have no Statement. The name is also checked directly,
+      // because a getter or generic member has no `name(` text for the
+      // patterns above, while its block-bodied form is matched by name.
+      if (current is MethodDeclaration) {
+        return _isSerializerName(current.name.lexeme);
+      }
+      if (current is FunctionDeclaration) {
+        return _isSerializerName(current.name.lexeme);
+      }
+      // Field and top-level initializers also have no Statement. Their
+      // declaration is the last node scanned, never the enclosing class or file.
+      if (current is ClassMember || current is CompilationUnitMember) {
         return false;
       }
       current = current.parent;

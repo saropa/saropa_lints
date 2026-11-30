@@ -76,6 +76,7 @@ The warning about cache stampedes now appears only where a shared cache is reall
 - `prefer_utc_for_storage` now reports local dates returned from `toJson`/`toMap` methods written with a block body, and no longer reports display-only text because an unrelated save or update exists elsewhere in the file, so review any new warnings and add `.toUtc()` where the value is stored.
 - `prefer_utc_for_storage` no longer reports a ternary, `??` or `!` expression whose every result is a UTC value or `null`, so workarounds added for it can be removed.
 - `prefer_utc_for_storage` now reports a final date field whose getter is overridden by a subclass or implementer in the same file, because the value read can be local; add `.toUtc()` where it is stored.
+- `prefer_utc_for_storage` no longer treats names such as `encodedLabel` or `serializerName` as serializers, and now also checks private ones such as `_encode` and arrow getters such as `get toJson =>`; review any new warnings.
 - `prefer_utc_for_storage` documentation no longer claims to check `millisecondsSinceEpoch` or `microsecondsSinceEpoch`, which were not reported and are the same in every time zone; no action required.
 - The `prefer_utc_for_storage` quick fix now adds `.toUtc()` to the date instead of after `toIso8601String()`, which produced code that did not compile; no action required.
 - `avoid_cache_stampede` no longer reports async methods that have no cache, such as ones that only assemble a local result map, so its warnings point at real duplicate fetches; no action required.

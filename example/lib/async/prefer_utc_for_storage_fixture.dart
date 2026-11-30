@@ -328,6 +328,33 @@ class EventView {
   String subtitle() => when.toIso8601String();
 }
 
+// GOOD: `encoded` and `serializer` are not the serializer words `encode` and
+// `serialize`, so this display text is not storage.
+String encodedLabel(DateTime d) {
+  return 'Seen ${d.toIso8601String()}';
+}
+
+String serializerName(DateTime d) => 'Seen ${d.toIso8601String()}';
+
+// BAD: `serialize` is a whole word here; what follows it is not interpreted.
+String serializeForLog(DateTime d) {
+  // expect_lint: prefer_utc_for_storage
+  return 'Seen ${d.toIso8601String()}';
+}
+
+// BAD: a private serializer, and an arrow getter that has no parameter list.
+class PrivateSerializer {
+  PrivateSerializer(this.at);
+
+  DateTime at;
+
+  // expect_lint: prefer_utc_for_storage
+  String _encode() => at.toIso8601String();
+
+  // expect_lint: prefer_utc_for_storage
+  String get toJson => at.toIso8601String();
+}
+
 // BAD: a closure's return that becomes part of a block-bodied toJson result.
 Map<String, dynamic> toJsonAll(List<DateTime> all) {
   return {

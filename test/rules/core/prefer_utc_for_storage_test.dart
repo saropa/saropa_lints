@@ -184,4 +184,78 @@ class Other {
       fires: false,
     );
   });
+
+  // A serializer word must end at a camelCase boundary: `encodedLabel` builds
+  // display text and was reported only because it starts with "encode".
+  group('serializer names match whole camelCase words', () {
+    const List<String> serializers = <String>[
+      'encode',
+      'encodeUser',
+      '_encode',
+      'serialize',
+      // A genuine `serialize` word; the purpose after it is not interpreted.
+      'serializeForLog',
+      'toJson',
+      'toJSON',
+      'toJsonBad',
+      'toJsonString',
+      'toMap',
+      'toMapBad',
+      'toMaps',
+    ];
+    const List<String> others = <String>[
+      'encodedLabel',
+      'encoderName',
+      'encodingNote',
+      'serializedLabel',
+      'serializerName',
+      'toMapperName',
+      'toJsonschema',
+    ];
+    // Each shape reaches the name through a different path in the rule.
+    final Map<String, String Function(String)> shapes =
+        <String, String Function(String)>{
+          'block body': (String name) =>
+              '''
+String $name(DateTime d) {
+  return 'Seen \${d.toIso8601String()}';
+}
+''',
+          'arrow body': (String name) =>
+              '''
+String $name(DateTime d) => 'Seen \${d.toIso8601String()}';
+''',
+          // No parameter list follows the name, so only the name can match.
+          'arrow getter': (String name) =>
+              '''
+class View {
+  View(this.d);
+  DateTime d;
+  String get $name => 'Seen \${d.toIso8601String()}';
+}
+''',
+          'call argument': (String name) =>
+              '''
+String $name(String value) => value;
+
+void show(DateTime d) {
+  $name(d.toIso8601String());
+}
+''',
+        };
+    shapes.forEach((String shape, String Function(String) source) {
+      group(shape, () {
+        _expectEach(
+          <String, String>{for (final String n in serializers) n: n},
+          source,
+          fires: true,
+        );
+        _expectEach(
+          <String, String>{for (final String n in others) n: n},
+          source,
+          fires: false,
+        );
+      });
+    });
+  });
 }
