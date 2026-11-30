@@ -2,7 +2,7 @@
  * Extension tests for cross-file commands: argv passed to `dart run saropa_lints:cross_file`,
  * workspace root / dependency guards, and opening generated snapshot/graph/HTML artifacts.
  *
- * VS Code APIs and `runInWorkspace` are stubbed; asserts lock the CLI argument shape.
+ * VS Code APIs and `runProjectTool` (the project-SDK wrapper) are stubbed; asserts lock the CLI argument shape.
  */
 import '../vibrancy/register-vscode-mock';
 
@@ -44,7 +44,7 @@ describe('cross-file commands', () => {
 
   it('runs unused-files via cross_file with json output', async () => {
     (vscode.window as unknown as { setStatusBarMessage: (...args: unknown[]) => void }).setStatusBarMessage = () => undefined;
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: JSON.stringify({ unusedFiles: ['lib/a.dart'] }),
       stderr: '',
@@ -61,9 +61,22 @@ describe('cross-file commands', () => {
     ]);
   });
 
+  // FVM pin whose SDK is not installed: the refusal is shown whole instead of
+  // the "command failed" toast, and nothing else (status bar) follows.
+  it('shows a refused run reason on its own', async () => {
+    const statusTexts: unknown[] = [];
+    (vscode.window as unknown as { setStatusBarMessage: (...args: unknown[]) => void }).setStatusBarMessage = (t: unknown) => statusTexts.push(t);
+    sandbox.stub(setup, 'runProjectTool').returns({ ok: false, stdout: '', stderr: 'Not run: pinned SDK missing.', refused: true });
+
+    await vscode.commands.executeCommand('saropaLints.crossFile.unusedFiles');
+
+    assert.deepStrictEqual(messageMock.errors, ['Not run: pinned SDK missing.']);
+    assert.deepStrictEqual(statusTexts, []);
+  });
+
   it('runs unused-l10n via cross_file with json output', async () => {
     (vscode.window as unknown as { setStatusBarMessage: (...args: unknown[]) => void }).setStatusBarMessage = () => undefined;
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: JSON.stringify({ unusedL10nKeys: ['oldGreeting'], arbPaths: ['lib/l10n/app_en.arb'] }),
       stderr: '',
@@ -82,7 +95,7 @@ describe('cross-file commands', () => {
 
   it('runs duplicates via cross_file with json output', async () => {
     (vscode.window as unknown as { setStatusBarMessage: (...args: unknown[]) => void }).setStatusBarMessage = () => undefined;
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: JSON.stringify({
         duplicateBlocks: [{ lineCount: 3, occurrences: [{ path: 'lib/a.dart', startLine: 1 }] }],
@@ -108,7 +121,7 @@ describe('cross-file commands', () => {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, '{}', 'utf8');
 
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: '',
       stderr: '',
@@ -128,7 +141,7 @@ describe('cross-file commands', () => {
 
   it('runs dead-imports via cross_file with json output', async () => {
     (vscode.window as unknown as { setStatusBarMessage: (...args: unknown[]) => void }).setStatusBarMessage = () => undefined;
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: JSON.stringify({ deadImports: { 'lib/a.dart': ['b.dart'] } }),
       stderr: '',
@@ -168,7 +181,7 @@ describe('cross-file commands', () => {
     fs.mkdirSync(outputDir, { recursive: true });
     fs.writeFileSync(path.join(outputDir, 'import_graph.dot'), 'digraph {}', 'utf8');
 
-    const runStub = sandbox.stub(setup, 'runInWorkspace').returns({
+    const runStub = sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: '',
       stderr: '',
@@ -192,7 +205,7 @@ describe('cross-file commands', () => {
     fs.mkdirSync(outputDir, { recursive: true });
     fs.writeFileSync(path.join(outputDir, 'index.html'), '<html></html>', 'utf8');
 
-    sandbox.stub(setup, 'runInWorkspace').returns({
+    sandbox.stub(setup, 'runProjectTool').returns({
       ok: true,
       stdout: '',
       stderr: '',
@@ -205,7 +218,7 @@ describe('cross-file commands', () => {
   });
 
   it('surfaces command failure from stderr', async () => {
-    sandbox.stub(setup, 'runInWorkspace').returns({
+    sandbox.stub(setup, 'runProjectTool').returns({
       ok: false,
       stdout: '',
       stderr: 'dart: command not found',

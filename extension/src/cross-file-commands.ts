@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runInWorkspace, getSharedOutputChannel } from './setup';
+import { runProjectTool, showToolRefusal, getSharedOutputChannel } from './setup';
 import { getProjectRoot } from './projectRoot';
 import { hasSaropaLintsDep } from './pubspecReader';
 import { l10n } from './i18n/runtime';
@@ -63,7 +63,11 @@ export function registerCrossFileCommands(context: vscode.ExtensionContext): voi
           'json',
           spec.command,
         ];
-        const result = runInWorkspace(root, 'dart', args, true);
+        // Project SDK (FVM pin / Dart-Code settings): PATH `dart run` would
+        // re-resolve a pinned project with a different SDK.
+        const result = runProjectTool(root, 'dart', args, true);
+        // Pinned SDK missing: its own message, not the truncated failure toast.
+        if (result.refused) return showToolRefusal(result.stderr);
         getSharedOutputChannel().show(true);
         if (!result.ok) {
           const message = summarizeError(result.stderr);
@@ -96,7 +100,11 @@ export function registerCrossFileCommands(context: vscode.ExtensionContext): voi
         '--output-dir',
         outputDir,
       ];
-      const result = runInWorkspace(root, 'dart', args, true);
+      // Project SDK (FVM pin / Dart-Code settings): PATH `dart run` would
+      // re-resolve a pinned project with a different SDK.
+      const result = runProjectTool(root, 'dart', args, true);
+      // Pinned SDK missing: its own message, not the truncated failure toast.
+      if (result.refused) return showToolRefusal(result.stderr);
       getSharedOutputChannel().show(true);
       if (!result.ok) {
         const message = summarizeError(result.stderr);
@@ -131,7 +139,11 @@ export function registerCrossFileCommands(context: vscode.ExtensionContext): voi
         '--output-dir',
         outputDir,
       ];
-      const result = runInWorkspace(root, 'dart', args, true);
+      // Project SDK (FVM pin / Dart-Code settings): PATH `dart run` would
+      // re-resolve a pinned project with a different SDK.
+      const result = runProjectTool(root, 'dart', args, true);
+      // Pinned SDK missing: its own message, not the truncated failure toast.
+      if (result.refused) return showToolRefusal(result.stderr);
       getSharedOutputChannel().show(true);
       if (!result.ok) {
         const message = summarizeError(result.stderr);
@@ -180,7 +192,11 @@ export function registerCrossFileCommands(context: vscode.ExtensionContext): voi
         '--snapshot-out',
         outPath,
       ];
-      const result = runInWorkspace(root, 'dart', args, true);
+      // Project SDK (FVM pin / Dart-Code settings): PATH `dart run` would
+      // re-resolve a pinned project with a different SDK.
+      const result = runProjectTool(root, 'dart', args, true);
+      // Pinned SDK missing: its own message, not the truncated failure toast.
+      if (result.refused) return showToolRefusal(result.stderr);
       getSharedOutputChannel().show(true);
       if (!result.ok) {
         const message = summarizeError(result.stderr);

@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import * as vscode from 'vscode';
 import { resolveCliCwd, killProcessTree } from '../views/devCliRoot';
 import { l10n } from '../i18n/runtime';
+import { autoProjectToolSpawn, type ToolSpawn } from '../compat/projectTool';
 import { applyWindowsPriority, lowPrioritySpec } from '../scanResources/lowPriority';
 import { readScanResourceSettings } from '../scanResources/scanResourceConfig';
 
@@ -274,7 +275,28 @@ export function createScanLifecycle(
  * failure (spawn error, non-{0,1} exit, unparsable stdout) so a single bad
  * save never crashes the save-triggered controller's queue loop.
  */
-export function runScanOnSave(
+export async function runScanOnSave(
+  projectRoot: string,
+  filePaths: readonly string[],
+  tier: string,
+  resolve: boolean,
+  cancellationToken?: vscode.CancellationToken,
+): Promise<ScanOnSaveResult> {
+  if (filePaths.length === 0) {
+    return { payload: { version: 1, diagnostics: [] }, exitCode: 0 };
+  }
+  // Nobody clicked this run, so in an FVM-pinned project it must neither use
+  // the PATH SDK nor let `dart run`'s implicit pub get rewrite pubspec.lock.
+  // A refusal settles as a failed scan, which the controller shows (status
+  // bar + warning) with this localized reason.
+  const tool = await autoProjectToolSpawn(resolveCliCwd(projectRoot), 'dart', SPAWN_USE_SHELL);
+  if (!tool.ok) return { payload: null, exitCode: -1, errorMessage: tool.reason };
+  return spawnScanOnSave(tool.spawn, projectRoot, filePaths, tier, resolve, cancellationToken);
+}
+
+/** The spawn half of {@link runScanOnSave}, run with the already-vetted [tool]. */
+function spawnScanOnSave(
+  tool: ToolSpawn,
   projectRoot: string,
   filePaths: readonly string[],
   tier: string,
@@ -282,19 +304,15 @@ export function runScanOnSave(
   cancellationToken?: vscode.CancellationToken,
 ): Promise<ScanOnSaveResult> {
   return new Promise((resolvePromise) => {
-    if (filePaths.length === 0) {
-      resolvePromise({ payload: { version: 1, diagnostics: [] }, exitCode: 0 });
-      return;
-    }
     const args = buildScanOnSaveArgs(projectRoot, filePaths, tier, resolve);
     const cliCwd = resolveCliCwd(projectRoot);
     // Reduced CPU priority (setting `saropaLints.scan.lowPriority`, default
     // on) keeps the editor responsive while the scan runs.
     const lowPriority = readScanResourceSettings().lowPriority;
-    const spec = lowPrioritySpec('dart', ['run', 'saropa_lints:scan', ...args], lowPriority);
+    const spec = lowPrioritySpec(tool.command, ['run', 'saropa_lints:scan', ...args], lowPriority);
     const child = spawn(spec.command, [...spec.args], {
       cwd: cliCwd,
-      shell: SPAWN_USE_SHELL,
+      shell: tool.shell,
     });
     applyWindowsPriority(child.pid, lowPriority);
     let stdout = '';

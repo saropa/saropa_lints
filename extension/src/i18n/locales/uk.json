@@ -3094,6 +3094,13 @@
       "alignPlugin": "Версія плагіну в analysis_options.yaml ({plugin}) відрізняється від заблокованої версії saropa_lints ({locked}). Встановіть версію плагіну в {locked}.",
       "localSource": "saropa_lints походить від локального {source} джерела, тому розширення показує лише факти та не змінює нічого.",
       "noCompatible": "Ніяка опублікована версія saropa_lints не працює з цим проектом Dart SDK.",
+      "pinNotInstalled": "Цей проєкт закріплено на Flutter {pinned} через FVM, але цей SDK не встановлено на цьому комп’ютері, тому його версія Dart невідома. Порад щодо версії не буде, доки його не встановлено.",
+      "pinMismatch": "Попередження: пакети було розв’язано іншим Flutter, а не закріпленим у FVM ({pinned}, Dart {dart}). pubspec.lock і .dart_tool описують той інший SDK, тому поради щодо оновлення не надаються.",
+      "blockerResolvedDart": "Останній pub get виконувався з Dart {resolvedDart}, а не із закріпленим Dart {dart}.",
+      "blockerResolvedFlutter": "Останній pub get виконувався з Flutter {resolvedFlutter}, а не із закріпленим Flutter {pinned}.",
+      "blockerResolvedRoot": "Останній pub get використав Flutter SDK у {resolvedRoot}, а не закріплений SDK.",
+      "fixResolveWithPin": "Виконайте fvm flutter pub get, щоб пакети було розв’язано закріпленим Flutter {pinned}, потім натисніть «Перевірити знову».",
+      "fixInstallPin": "Виконайте fvm install {pinned}, потім натисніть «Перевірити знову».",
       "noVersions": "Немає доступних версій saropa_lints для рекомендації.",
       "probeFailed": "Не вдалося перевірити, яку версію saropa_lints може використовувати цей проект, оскільки інструменти Dart не виконалися ({detail}). Переконайтесь, що dart або flutter встановлені в PATH, та ви онлайн, потім перевірте знову.",
       "staleVersions": "Список версій не може бути оновлений (офлайн), тому ця порада може бути застарілою.",
@@ -3132,6 +3139,9 @@
         "plugin": "Плагін у analysis_options.yaml лише",
         "both": "Залежність та плагін",
         "none": "Неможливо змінити"
+      },
+      "source": {
+        "fvmPin": "Прочитано з SDK, закріпленого у FVM: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "Версія зміни не вдалася: {detail} Файли не можуть бути відновлені автоматично; перевірте pubspec.yaml та analysis_options.yaml.",
       "cancelledRestored": "Зміна версії була скасована. pubspec.yaml та analysis_options.yaml були відновлені до попереднього вмісту.",
       "cancelledNotRestored": "Версія змін відмінена, але файли не можна відновити автоматично; перевірте pubspec.yaml і analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Не запущено: цей проєкт закріплено на Flutter {pinned} через FVM, а цей SDK не встановлено. {tool} із PATH заново розв’язав би пакети іншим SDK. Спершу виконайте fvm install {pinned}.",
+      "autoRunSkipped": "Автоматичне сканування пропущено, щоб не перезаписати pubspec.lock: {reason} Виконайте fvm flutter pub get і спробуйте ще раз."
     }
   },
   "lintsSwitch": {

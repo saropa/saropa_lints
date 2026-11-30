@@ -9,11 +9,18 @@
  * workspace SDK (Dart-Code settings, `.fvm/flutter_sdk`) and, when that finds
  * nothing but a pin exists, the pinned SDK in the FVM cache. A pin whose SDK
  * is not installed refuses to run rather than fall back to PATH.
+ *
+ * `projectToolSpawn` (user-started runs) and `autoProjectToolSpawn` (runs
+ * nobody clicked, which also refuse when they could rewrite pubspec.lock)
+ * turn that decision into spawn arguments for every `dart run` site.
  */
 import * as path from 'node:path';
 import type { ResolvedDart } from '../debug/lspResolution';
 import { l10n } from '../i18n/runtime';
-import { resolveDartForProject, resolveFlutterForProject } from '../vibrancy/services/sdk-toolchain';
+import {
+  describeGuard, guardPubCommand, resolveDartForProject, resolveFlutterForProject, shellSafeCommand,
+  workspaceFolderOf, type SdkGuardResult,
+} from '../vibrancy/services/sdk-toolchain';
 import { findFvmPin, type FvmPin } from './fvmPin';
 
 export type ProjectTool = { ok: true; exe: ResolvedDart } | { ok: false; reason: string };
@@ -56,4 +63,87 @@ export function resolveProjectTool(
   if (!pin) return { ok: true, exe };
   if (pin.sdkDir) return { ok: true, exe: sdkExecutable(pin.sdkDir, tool, deps.platform) };
   return { ok: false, reason: l10n('compat.sdk.pinNotInstalledRefused', { pinned: pin.pinned ?? '', tool }) };
+}
+
+/** A ready-to-spawn command: already shell-quoted when `shell` is true. */
+export interface ToolSpawn {
+  readonly command: string;
+  readonly shell: boolean;
+}
+
+export type ToolSpawnResult = { ok: true; spawn: ToolSpawn } | { ok: false; reason: string };
+
+/**
+ * Turns a resolved executable into spawn arguments. A bare PATH tool keeps the
+ * caller's own shell choice (`pathShell`) so unpinned projects spawn exactly as
+ * before (same `.bat` / PATHEXT handling); an absolute SDK executable uses the
+ * resolver's shell decision and is quoted when a shell would split it.
+ */
+function toSpawn(exe: ResolvedDart, tool: 'dart' | 'flutter', pathShell: boolean): ToolSpawn {
+  if (exe.source === 'path') return { command: tool, shell: pathShell };
+  return { command: shellSafeCommand(exe.command, exe.useShell), shell: exe.useShell };
+}
+
+/**
+ * Spawn arguments for a run the user started (a click or a command), or the
+ * localized reason it must not run. Bug fix: cross-file, stale-ignore, audit,
+ * Project Health / Map / Code Health and similar runners spawned bare PATH
+ * `dart run`, which in an FVM-pinned project re-resolved packages with a
+ * different SDK and rewrote pubspec.lock.
+ */
+export function projectToolSpawn(
+  root: string,
+  tool: 'dart' | 'flutter',
+  pathShell: boolean,
+  deps: ProjectToolDeps = realDeps,
+): ToolSpawnResult {
+  const sdk = resolveProjectTool(root, tool, deps);
+  // Refusal (pinned SDK not installed) passes its localized reason through.
+  if (!sdk.ok) return sdk;
+  return { ok: true, spawn: toSpawn(sdk.exe, tool, pathShell) };
+}
+
+/** Collaborators for {@link autoProjectToolSpawn}; the guard is injectable for tests. */
+export interface AutoRunDeps extends ProjectToolDeps {
+  readonly guard: (root: string, exe: ResolvedDart) => Promise<SdkGuardResult>;
+}
+
+const realAutoDeps: AutoRunDeps = {
+  ...realDeps,
+  // Not recorded: these skips must not replace Vibrancy's "last skip" record.
+  guard: (root, exe) => guardPubCommand(root, exe, { stopAt: workspaceFolderOf(root), record: false }),
+};
+
+/**
+ * Spawn arguments for a run nobody clicked (scan-on-save, the scan daemon,
+ * the background baseline scan), or the localized reason it was skipped.
+ *
+ * Beyond {@link projectToolSpawn}: in a pinned project the run is skipped when
+ * `dart run` would re-resolve packages (stale lock, or the project was
+ * resolved with a different SDK), because that implicit `pub get` would
+ * rewrite pubspec.lock without the user asking. Unpinned projects skip the
+ * guard so they behave exactly as before.
+ */
+export async function autoProjectToolSpawn(
+  root: string,
+  tool: 'dart' | 'flutter',
+  pathShell: boolean,
+  deps: AutoRunDeps = realAutoDeps,
+): Promise<ToolSpawnResult> {
+  const sdk = resolveProjectTool(root, tool, deps);
+  if (!sdk.ok) return sdk;
+  // Only a pinned project gains the lock guard (non-pinned: previous behavior).
+  if (deps.findPin(root)) {
+    let guard: SdkGuardResult;
+    try {
+      guard = await deps.guard(root, sdk.exe);
+    } catch {
+      // A guard that cannot decide must not let the run touch the lock.
+      guard = { safe: false, reasonKey: 'pubGuard.staleLock' };
+    }
+    if (!guard.safe) {
+      return { ok: false, reason: l10n('compat.sdk.autoRunSkipped', { reason: describeGuard(guard) }) };
+    }
+  }
+  return { ok: true, spawn: toSpawn(sdk.exe, tool, pathShell) };
 }

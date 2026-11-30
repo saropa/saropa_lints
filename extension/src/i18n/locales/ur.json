@@ -3094,6 +3094,13 @@
       "alignPlugin": "analysis_options.yaml میں پلگ ان ورژن ({plugin}) مقفل saropa_lints ورژن ({locked}) سے مختلف ہے۔ پلگ ان ورژن {locked} پر سیٹ کریں۔",
       "localSource": "saropa_lints محلی {source} ذرائع سے آتا ہے، اس لیے ایکسٹینشن صرف حقائق دکھاتا ہے اور کچھ نہیں تبدیل کرتا۔",
       "noCompatible": "یہ پروجیکٹ کے Dart SDK سے کام کرنے والی کوئی پبلیش کی گئی saropa_lints ورژن موجود نہیں ہے۔",
+      "pinNotInstalled": "یہ پروجیکٹ FVM کے ذریعے Flutter {pinned} پر مقرر ہے، لیکن وہ SDK اس مشین پر انسٹال نہیں ہے، اس لیے اس کا Dart ورژن نامعلوم ہے۔ انسٹال ہونے تک ورژن کی کوئی تجویز نہیں دی جائے گی۔",
+      "pinMismatch": "انتباہ: پیکجز FVM میں مقرر کردہ ({pinned}، Dart {dart}) سے مختلف Flutter کے ساتھ حل کیے گئے۔ pubspec.lock اور .dart_tool اسی دوسرے SDK کو بیان کرتے ہیں، اس لیے اپ گریڈ کی کوئی تجویز نہیں دی جاتی۔",
+      "blockerResolvedDart": "آخری pub get مقرر کردہ Dart {dart} کے بجائے Dart {resolvedDart} کے ساتھ چلا۔",
+      "blockerResolvedFlutter": "آخری pub get مقرر کردہ Flutter {pinned} کے بجائے Flutter {resolvedFlutter} کے ساتھ چلا۔",
+      "blockerResolvedRoot": "آخری pub get نے مقرر کردہ SDK کے بجائے {resolvedRoot} پر موجود Flutter SDK استعمال کیا۔",
+      "fixResolveWithPin": "fvm flutter pub get چلائیں تاکہ پیکجز مقرر کردہ Flutter {pinned} کے ساتھ حل ہوں، پھر دوبارہ جانچیں پر کلک کریں۔",
+      "fixInstallPin": "fvm install {pinned} چلائیں، پھر دوبارہ جانچیں پر کلک کریں۔",
       "noVersions": "کوئی saropa_lints ورژن دستیاب نہیں ہے جس کو تجویز کیا جا سکے۔",
       "probeFailed": "saropa_lints کی کون سی ورژن استعمال کی جا سکتی ہے اس پروجیکٹ کی جانچ نہیں کی جا سکی کیونکہ Dart ایکٹو کیا گیا نہیں ہے ({detail})۔ dart یا flutter کو آپ کے PATH میں ہونا چاہیے اور آپ آن لائن ہونا چاہیے، پھر دوبارہ جانچ لیجیے۔",
       "staleVersions": "فہرست کو آف لائن کی وجہ سے تازہ نہیں کیا جا سکا، اس لیے یہ مشورہ قدیم ہو سکتا ہے۔",
@@ -3132,6 +3139,9 @@
         "plugin": "پلاگ ان ہی analysis_options.yaml میں ہی",
         "both": "اعتماد اور پلاگ ان",
         "none": "ممکن ہے کوئی تبدیلی"
+      },
+      "source": {
+        "fvmPin": "FVM کے مقرر کردہ SDK سے پڑھا گیا: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "ویژن چینج فیلڈ: {detail} فائلز کو اتھا ہیں؛ pubspec.yaml اور analysis_options.yaml کو چیک کریں۔",
       "cancelledRestored": "ویژن کی تبدیلی منسوخ کردی گئی۔ pubspec.yaml اور analysis_options.yaml پہلے کی سیکھ کی حالت میں لوٹا لی گئی۔",
       "cancelledNotRestored": "ویژن چینج کی تبدیلی منسوخ کر دی گئی، لیکن فائلیں اتومیٹک طور پر بحال نہیں کی جا سکیں؛ pubspec.yaml اور analysis_options.yaml کو چیک کریں۔"
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "نہیں چلایا گیا: یہ پروجیکٹ FVM کے ذریعے Flutter {pinned} پر مقرر ہے، اور وہ SDK انسٹال نہیں ہے۔ PATH پر موجود {tool} پیکجز کو کسی دوسرے SDK کے ساتھ دوبارہ حل کر دے گا۔ پہلے fvm install {pinned} چلائیں۔",
+      "autoRunSkipped": "خودکار اسکین چھوڑ دیا گیا تاکہ pubspec.lock دوبارہ نہ لکھی جائے: {reason} fvm flutter pub get چلائیں، پھر دوبارہ کوشش کریں۔"
     }
   },
   "lintsSwitch": {

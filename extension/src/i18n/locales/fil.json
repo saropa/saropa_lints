@@ -3095,6 +3095,13 @@
       "alignPlugin": "Ang bersyon ng plugin sa analysis_options.yaml ({plugin}) ay nangangahulugan sa nakakabit na bersyon ng saropa_lints ({locked}). I-set ang bersyon ng plugin sa {locked}.",
       "localSource": "saropa_lints ay nagsisimula mula sa lokal na {source} source, kaya ang extension ay nagpapakita lamang ng mga katotohanan at walang anumang pagbabago.",
       "noCompatible": "Walang inilabas na bersyon ng saropa_lints ang gumagana sa Dart SDK ng proyekto.",
+      "pinNotInstalled": "Naka-pin ang proyektong ito sa Flutter {pinned} gamit ang FVM, pero hindi naka-install ang SDK na iyon sa makinang ito, kaya hindi alam ang bersyon ng Dart nito. Walang payo sa bersyon hangga't hindi ito naka-install.",
+      "pinMismatch": "Babala: na-resolve ang mga package gamit ang ibang Flutter kaysa sa FVM pin ({pinned}, Dart {dart}). Inilalarawan ng pubspec.lock at .dart_tool ang ibang SDK na iyon, kaya walang ibinibigay na payo sa pag-upgrade.",
+      "blockerResolvedDart": "Tumakbo ang huling pub get gamit ang Dart {resolvedDart}, hindi ang naka-pin na Dart {dart}.",
+      "blockerResolvedFlutter": "Tumakbo ang huling pub get gamit ang Flutter {resolvedFlutter}, hindi ang naka-pin na Flutter {pinned}.",
+      "blockerResolvedRoot": "Ginamit ng huling pub get ang Flutter SDK sa {resolvedRoot}, hindi ang naka-pin na SDK.",
+      "fixResolveWithPin": "Patakbuhin ang fvm flutter pub get para ma-resolve ang mga package gamit ang naka-pin na Flutter {pinned}, pagkatapos ay i-click ang Suriin muli.",
+      "fixInstallPin": "Patakbuhin ang fvm install {pinned}, pagkatapos ay i-click ang Suriin muli.",
       "noVersions": "Walang mga bersyon ng saropa_lints na available para irekomenda.",
       "probeFailed": "Hindi maitanong kung ano ang bersyon ng saropa_lints na pwedeng gamitin ang proyekto dahil ang tooling ng Dart ay hindi pa nagsimula ({detail}). Siguraduhin na ang dart o flutter ay nasa iyong PATH at ikaw ay online, pagkatapos i-check muli.",
       "staleVersions": "Ang listahan ng mga bersyon ay hindi maitatagpo (offline), kaya ang payo ay maaaring nangungunang hindi nakakabatid.",
@@ -3135,7 +3142,8 @@
         "constraint": "Pahintulot na limitahan (pangangalaga, hindi ang inilagay na bersyon): {location}",
         "pluginNoVersion": "Pamamahala ng plugin nang walang bersyon: {location}",
         "pluginNoEntry": "Plugins na nagsisimula nang walang entry ng saropa_lints: {location}",
-        "pluginNoBlock": "Walang aktibong plug-in na nagsisimula: {location}"
+        "pluginNoBlock": "Walang aktibong plug-in na nagsisimula: {location}",
+        "fvmPin": "Binasa mula sa SDK na naka-pin ng FVM: {location}"
       },
       "routeLabel": "I-install ang route",
       "routes": {
@@ -3153,6 +3161,10 @@
       "failedNotRestored": "Nagkabanggit ang pagbabago ng bersyon: {detail} Ang mga file ay hindi maaaring i-restore nang automatic; tingnan ang pubspec.yaml at analysis_options.yaml.",
       "cancelledRestored": "Ang pagbabago ng bersyon ay ipinagbawal. Ang pubspec.yaml at analysis_options.yaml ay ibinalik sa kanilang dating nilalaman.",
       "cancelledNotRestored": "Ang pagbabago ng bersyon ay ipinagbabawal, ngunit ang mga file ay hindi maaaring i-restore nang automatic; tingnan ang pubspec.yaml at analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Hindi pinatakbo: naka-pin ang proyektong ito sa Flutter {pinned} gamit ang FVM, at hindi naka-install ang SDK na iyon. Ire-resolve muli ng {tool} sa PATH ang mga package gamit ang ibang SDK. Patakbuhin muna ang fvm install {pinned}.",
+      "autoRunSkipped": "Nilaktawan ang awtomatikong scan para hindi ma-rewrite ang pubspec.lock: {reason} Patakbuhin ang fvm flutter pub get, pagkatapos ay subukang muli."
     }
   },
   "lintsSwitch": {

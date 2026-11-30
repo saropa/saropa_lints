@@ -3094,6 +3094,13 @@
       "alignPlugin": "analysis_options.yaml'daki eklenti sürümü ({plugin}), kilidi olan saropa_lints sürümünden ({locked}) farklı. Eklenti sürümünü {locked} olarak ayarlayın.",
       "localSource": "saropa_lints yerel {source} kaynaklarından gelir, bu yüzden eklenti sadece bilgileri gösterir ve hiçbir şeyi değiştirmez.",
       "noCompatible": "Bu projenin Dart SDK'sı ile çalışan hiçbir yayınlanan saropa_lints sürümü yok.",
+      "pinNotInstalled": "Bu proje FVM ile Flutter {pinned} sürümüne sabitlenmiş, ancak bu SDK bu makinede kurulu değil, bu nedenle Dart sürümü bilinmiyor. Kurulana kadar sürüm önerisi verilmez.",
+      "pinMismatch": "Uyarı: paketler FVM sabitlemesinden ({pinned}, Dart {dart}) farklı bir Flutter ile çözümlendi. pubspec.lock ve .dart_tool o diğer SDK'yı tanımlıyor, bu nedenle yükseltme önerisi verilmiyor.",
+      "blockerResolvedDart": "Son pub get, sabitlenmiş Dart {dart} yerine Dart {resolvedDart} ile çalıştı.",
+      "blockerResolvedFlutter": "Son pub get, sabitlenmiş Flutter {pinned} yerine Flutter {resolvedFlutter} ile çalıştı.",
+      "blockerResolvedRoot": "Son pub get, sabitlenmiş SDK yerine {resolvedRoot} konumundaki Flutter SDK'sını kullandı.",
+      "fixResolveWithPin": "Paketlerin sabitlenmiş Flutter {pinned} ile çözümlenmesi için fvm flutter pub get komutunu çalıştırın, ardından Yeniden kontrol et düğmesine tıklayın.",
+      "fixInstallPin": "fvm install {pinned} komutunu çalıştırın, ardından Yeniden kontrol et düğmesine tıklayın.",
       "noVersions": "saropa_lints sürümü önerilemeyen.",
       "probeFailed": "Bu proje için kullanılacak olan saropa_lints sürümünü kontrol edemedi çünkü Dart araçları çalışmadı ({detail}). Lütfen dart veya flutter'ın PATH'inizde olduğundan ve çevrimiçi olduğunuzdan emin olun ve tekrar kontrol edin.",
       "staleVersions": "Versiyon listesi yenilenemedi (çevrimdışı), bu tavsiye geçersiz olabilir.",
@@ -3132,6 +3139,9 @@
         "plugin": "Plugin sadece analysis_options.yaml'da",
         "both": "Bağımlılık ve eklenti",
         "none": "Değişiklik mümkün değil"
+      },
+      "source": {
+        "fvmPin": "FVM tarafından sabitlenen SDK'dan okundu: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "Versiyon değişikliği başarısız: {detail} Dosyalar otomatik olarak geri yüklenemedi; lütfen pubspec.yaml ve analysis_options.yaml'ı kontrol edin.",
       "cancelledRestored": "Versiyon değişikliği iptal edildi. pubspec.yaml ve analysis_options.yaml önceki içeriğe geri döndürüldü.",
       "cancelledNotRestored": "Versiyon değişikliği iptal edildi, ancak dosyalar otomatik olarak geri yüklenemedi; pubspec.yaml ve analysis_options.yaml'ı kontrol edin."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Çalıştırılmadı: bu proje FVM ile Flutter {pinned} sürümüne sabitlenmiş ve bu SDK kurulu değil. PATH üzerindeki {tool}, paketleri farklı bir SDK ile yeniden çözümlerdi. Önce fvm install {pinned} komutunu çalıştırın.",
+      "autoRunSkipped": "pubspec.lock dosyasının yeniden yazılmaması için otomatik tarama atlandı: {reason} fvm flutter pub get komutunu çalıştırın, ardından tekrar deneyin."
     }
   },
   "lintsSwitch": {

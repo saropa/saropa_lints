@@ -14,6 +14,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { resolveCliCwd, killProcessTree } from '../views/devCliRoot';
 import { l10n } from '../i18n/runtime';
+import { autoProjectToolSpawn, type ToolSpawn } from '../compat/projectTool';
 import { parseScanOnSaveOutput, type ScanOnSavePayload } from '../scanOnSave/scanOnSaveRunner';
 import { applyWindowsPriority, lowPrioritySpec } from './lowPriority';
 import {
@@ -83,19 +84,35 @@ export interface FastBaselineResult {
 }
 
 /** Runs the fast baseline scan. Never rejects. */
-export function runFastBaselineScan(
+export async function runFastBaselineScan(
+  projectRoot: string,
+  tier: string,
+  options: FastBaselineOptions,
+): Promise<FastBaselineResult> {
+  // Started from the scan-on-save flow, not a direct `dart run` click: in an
+  // FVM-pinned project it must use the pinned SDK and must not let `dart
+  // run`'s implicit pub get rewrite pubspec.lock. The caller shows a refusal
+  // as a failed baseline with this localized reason.
+  const tool = await autoProjectToolSpawn(resolveCliCwd(projectRoot), 'dart', SPAWN_USE_SHELL);
+  if (!tool.ok) return { payload: null, exitCode: -1, errorMessage: tool.reason, canceled: false };
+  return spawnFastBaseline(tool.spawn, projectRoot, tier, options);
+}
+
+/** The spawn half of {@link runFastBaselineScan}, run with the vetted [tool]. */
+function spawnFastBaseline(
+  tool: ToolSpawn,
   projectRoot: string,
   tier: string,
   options: FastBaselineOptions,
 ): Promise<FastBaselineResult> {
   return new Promise((resolvePromise) => {
     const args = ['run', 'saropa_lints:scan', ...buildFastBaselineArgs(projectRoot, tier, options.resources, options.maxIssues ?? 0)];
-    const spec = lowPrioritySpec('dart', args, options.lowPriority);
+    const spec = lowPrioritySpec(tool.command, args, options.lowPriority);
     let child: ChildProcess;
     try {
       child = spawn(spec.command, [...spec.args], {
         cwd: resolveCliCwd(projectRoot),
-        shell: SPAWN_USE_SHELL,
+        shell: tool.shell,
       });
     } catch (err) {
       resolvePromise({

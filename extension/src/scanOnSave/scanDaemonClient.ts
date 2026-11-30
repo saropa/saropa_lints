@@ -17,6 +17,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { resolveCliCwd, killProcessTree } from '../views/devCliRoot';
 import { l10n } from '../i18n/runtime';
+import type { ToolSpawn } from '../compat/projectTool';
 import { applyWindowsPriority, lowPrioritySpec } from '../scanResources/lowPriority';
 import { readScanResourceSettings } from '../scanResources/scanResourceConfig';
 import type { ScanOnSavePayload, ScanOnSaveResult } from './scanOnSaveRunner';
@@ -119,6 +120,9 @@ export class ScanDaemonClient {
     private readonly _projectRoot: string,
     private readonly _tier: string,
     private readonly _onUnexpectedExit: () => void,
+    // The vetted `dart` to spawn (project SDK, see ScanDaemonManager). The
+    // default is the previous bare PATH `dart`, for callers that pass none.
+    private readonly _tool: ToolSpawn = { command: 'dart', shell: SPAWN_USE_SHELL },
   ) {}
 
   get isAlive(): boolean {
@@ -139,10 +143,10 @@ export class ScanDaemonClient {
     // Complete results by default; the daemon would otherwise inherit the IDE's
     // 500-issue cap and leave the Problems panel silently incomplete.
     args.push('--max-issues', String(settings.maxIssues));
-    const spec = lowPrioritySpec('dart', args, settings.lowPriority);
+    const spec = lowPrioritySpec(this._tool.command, args, settings.lowPriority);
     const child = spawn(spec.command, [...spec.args], {
       cwd: resolveCliCwd(this._projectRoot),
-      shell: SPAWN_USE_SHELL,
+      shell: this._tool.shell,
     });
     applyWindowsPriority(child.pid, settings.lowPriority);
     this._child = child;

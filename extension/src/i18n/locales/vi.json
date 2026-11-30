@@ -3094,6 +3094,13 @@
       "alignPlugin": "Phiên bản plugin trong analysis_options.yaml ({plugin}) khác với phiên bản đã khóa saropa_lints ({locked}). Đặt phiên bản plugin thành {locked}.",
       "localSource": "saropa_lints đến từ một nguồn {source} địa phương, vì vậy tiện ích chỉ hiển thị thông tin thực tế và không thay đổi gì.",
       "noCompatible": "Không có phiên bản saropa_lints nào được phát hành hoạt động với SDK Dart của dự án này.",
+      "pinNotInstalled": "Dự án này được ghim vào Flutter {pinned} bằng FVM, nhưng SDK đó chưa được cài đặt trên máy này, nên không xác định được phiên bản Dart của nó. Sẽ không có đề xuất phiên bản cho đến khi SDK được cài đặt.",
+      "pinMismatch": "Cảnh báo: các gói đã được phân giải bằng một Flutter khác với bản ghim của FVM ({pinned}, Dart {dart}). pubspec.lock và .dart_tool mô tả SDK khác đó, nên không đưa ra đề xuất nâng cấp.",
+      "blockerResolvedDart": "Lần pub get gần nhất chạy bằng Dart {resolvedDart}, không phải Dart {dart} đã ghim.",
+      "blockerResolvedFlutter": "Lần pub get gần nhất chạy bằng Flutter {resolvedFlutter}, không phải Flutter {pinned} đã ghim.",
+      "blockerResolvedRoot": "Lần pub get gần nhất dùng Flutter SDK tại {resolvedRoot}, không phải SDK đã ghim.",
+      "fixResolveWithPin": "Chạy fvm flutter pub get để phân giải các gói bằng Flutter {pinned} đã ghim, sau đó nhấp Kiểm tra lại.",
+      "fixInstallPin": "Chạy fvm install {pinned}, sau đó nhấp Kiểm tra lại.",
       "noVersions": "Không có phiên bản saropa_lints nào có thể được đề xuất.",
       "probeFailed": "Không thể kiểm tra phiên bản saropa_lints nào mà dự án này có thể sử dụng vì công cụ Dart chưa chạy ({detail}). Hãy đảm bảo dart hoặc flutter đã được thêm vào PATH và bạn đang có kết nối internet, sau đó kiểm tra lại.",
       "staleVersions": "Danh sách phiên bản không thể được cập nhật (không có kết nối internet), vì vậy lời khuyên này có thể đã lỗi thời.",
@@ -3132,6 +3139,9 @@
         "plugin": "Tải plugin vào analysis_options.yaml chỉ",
         "both": "Phụ thuộc và plugin",
         "none": "Không thể thay đổi"
+      },
+      "source": {
+        "fvmPin": "Đọc từ SDK được FVM ghim: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "Phiên bản thay đổi thất bại: {detail} Các tệp không thể được khôi phục tự động; hãy kiểm tra pubspec.yaml và analysis_options.yaml.",
       "cancelledRestored": "Phiên bản thay đổi đã bị hủy bỏ. pubspec.yaml và analysis_options.yaml đã được khôi phục lại nội dung trước đó.",
       "cancelledNotRestored": "Phiên bản thay đổi đã bị hủy bỏ, nhưng các tệp không thể được khôi phục tự động; hãy kiểm tra pubspec.yaml và analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Không chạy: dự án này được ghim vào Flutter {pinned} bằng FVM, và SDK đó chưa được cài đặt. {tool} trên PATH sẽ phân giải lại các gói bằng một SDK khác. Hãy chạy fvm install {pinned} trước.",
+      "autoRunSkipped": "Đã bỏ qua lần quét tự động để không ghi đè pubspec.lock: {reason} Chạy fvm flutter pub get, rồi thử lại."
     }
   },
   "lintsSwitch": {

@@ -73,7 +73,7 @@ describe('explain baseline: manifest and catalog', () => {
 });
 
 describe('explain baseline: running the command', () => {
-  type RunResult = { ok: boolean; stderr: string; stdout: string; cancelled: boolean };
+  type RunResult = { ok: boolean; stderr: string; stdout: string; cancelled: boolean; refused?: boolean };
   const OK: RunResult = { ok: true, stderr: '', stdout: '', cancelled: false };
   // The mock `window` lacks these two members; they are added per test.
   const win = vscode.window as unknown as Record<string, unknown>;
@@ -102,7 +102,9 @@ describe('explain baseline: running the command', () => {
       'name: app\ndev_dependencies:\n  saropa_lints: any\n',
     );
     file = path.join(root, 'lib', 'a.dart');
-    run = sinon.stub(setup, 'runInWorkspaceAsync').resolves(OK);
+    // The command runs through the project-SDK wrapper (FVM pin fix), so the
+    // wrapper is the seam; the PATH tool name reaches it unchanged.
+    run = sinon.stub(setup, 'runProjectToolAsync').resolves(OK);
     status = [];
     win.setStatusBarMessage = (text: string) => status.push(text);
     registration = registerBaselineExplainCommand();
@@ -158,6 +160,14 @@ describe('explain baseline: running the command', () => {
     assert.deepStrictEqual(messageMock.errors, [
       'Could not explain the baseline: ERROR: file not found: x',
     ]);
+  });
+
+  // FVM pin whose SDK is not installed: the reason is shown whole, not wrapped
+  // in "Could not explain the baseline" and cut to its first line.
+  it('shows a refused run reason on its own', async () => {
+    run.resolves({ ...OK, ok: false, stderr: 'Not run: pinned SDK missing.', refused: true });
+    await invoke(file);
+    assert.deepStrictEqual(messageMock.errors, ['Not run: pinned SDK missing.']);
   });
 
   it('shows no error after Cancel', async () => {

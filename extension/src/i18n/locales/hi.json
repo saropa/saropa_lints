@@ -3095,6 +3095,13 @@
       "alignPlugin": "analysis_options.yaml में प्लगइन संस्करण ({plugin}) लॉक किए गए saropa_lints संस्करण ({locked}) से अलग है। प्लगइन संस्करण को {locked} तक सेट करें।",
       "localSource": "saropa_lints एक स्थानीय {source} स्रोत से आता है, इसलिए एक्सटेंशन केवल तथ्य दिखाता है और कुछ भी बदलता नहीं।",
       "noCompatible": "इस प्रोजेक्ट के Dart SDK से काम करने वाला कोई संकलित saropa_lints संस्करण नहीं है।",
+      "pinNotInstalled": "यह प्रोजेक्ट FVM के ज़रिए Flutter {pinned} पर पिन है, लेकिन वह SDK इस मशीन पर इंस्टॉल नहीं है, इसलिए उसका Dart संस्करण अज्ञात है। इंस्टॉल होने तक संस्करण संबंधी कोई सलाह नहीं दी जाएगी।",
+      "pinMismatch": "चेतावनी: पैकेज FVM पिन ({pinned}, Dart {dart}) से अलग Flutter के साथ हल किए गए थे। pubspec.lock और .dart_tool उसी दूसरे SDK का वर्णन करते हैं, इसलिए अपग्रेड की कोई सलाह नहीं दी जाती।",
+      "blockerResolvedDart": "पिछला pub get पिन किए गए Dart {dart} के बजाय Dart {resolvedDart} के साथ चला।",
+      "blockerResolvedFlutter": "पिछला pub get पिन किए गए Flutter {pinned} के बजाय Flutter {resolvedFlutter} के साथ चला।",
+      "blockerResolvedRoot": "पिछले pub get ने पिन किए गए SDK के बजाय {resolvedRoot} पर स्थित Flutter SDK का उपयोग किया।",
+      "fixResolveWithPin": "fvm flutter pub get चलाएँ ताकि पैकेज पिन किए गए Flutter {pinned} के साथ हल हों, फिर पुनः जांच करें पर क्लिक करें।",
+      "fixInstallPin": "fvm install {pinned} चलाएँ, फिर पुनः जांच करें पर क्लिक करें।",
       "noVersions": "कोई भी saropa_lints संस्करण उपलब्ध नहीं हैं जिन्हें सिफारिश किया जा सके।",
       "probeFailed": "किसी भी saropa_lints संस्करण के लिए इस प्रोजेक्ट की जांच नहीं की जा सकती क्योंकि Dart टूलिंग नहीं चली ({detail})। कृपया dart या flutter आपके PATH पर हो और आप ऑनलाइन हों, फिर से जांच करें।",
       "staleVersions": "संस्कृति सूची को ऑफलाइन मोड में अपडेट नहीं किया जा सका, इसलिए यह सलाह पुरानी हो सकती है।",
@@ -3135,7 +3142,8 @@
         "constraint": "अनुमत श्रेणी (अवरोध, स्थापित संस्करण के बजाय): {location}",
         "pluginNoVersion": "संस्थापन एंट्री बिना संस्करण के: {location}",
         "pluginNoEntry": "प्लगइन ब्लॉक बिना saropa_lints प्रविष्टि: {location}",
-        "pluginNoBlock": "कोई सक्रिय प्लगइन ब्लॉक नहीं: {location}"
+        "pluginNoBlock": "कोई सक्रिय प्लगइन ब्लॉक नहीं: {location}",
+        "fvmPin": "FVM द्वारा पिन किए गए SDK से पढ़ा गया: {location}"
       },
       "routeLabel": "इंस्टॉल रूट",
       "routes": {
@@ -3153,6 +3161,10 @@
       "failedNotRestored": "संस्करण परिवर्तन असफल रहा: {detail} फ़ाइलें स्वचालित रूप से बहाल नहीं की जा सकतीं; pubspec.yaml और analysis_options.yaml की जांच करें।",
       "cancelledRestored": "संस्करण के परिवर्तन को रद्द कर दिया गया। pubspec.yaml और analysis_options.yaml पहले की सामग्री में वापस कर दिए गए।",
       "cancelledNotRestored": "संस्करण के परिवर्तन को रद्द कर दिया गया, लेकिन फ़ाइलें स्वचालित रूप से बहाल नहीं की जा सकतीं; pubspec.yaml और analysis_options.yaml की जांच करें।"
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "नहीं चलाया गया: यह प्रोजेक्ट FVM के ज़रिए Flutter {pinned} पर पिन है, और वह SDK इंस्टॉल नहीं है। PATH पर मौजूद {tool} पैकेज को किसी दूसरे SDK के साथ फिर से हल कर देगा। पहले fvm install {pinned} चलाएँ।",
+      "autoRunSkipped": "स्वचालित स्कैन छोड़ दिया गया ताकि pubspec.lock फिर से न लिखा जाए: {reason} fvm flutter pub get चलाएँ, फिर दोबारा कोशिश करें।"
     }
   },
   "lintsSwitch": {

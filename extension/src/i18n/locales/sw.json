@@ -3094,6 +3094,13 @@
       "alignPlugin": "Sauti ya plugin katika analysis_options.yaml ({plugin}) inatoa kati ya sauti ya saropa_lints inayolipwa ({locked}). Tafuta sauti ya plugin kwa {locked}.",
       "localSource": "saropa_lints inatoa kwa mbali ya {source}, hivyo extension inatoa matokeo ya kipato kwa kipato kati na inapungua kosa yoyote.",
       "noCompatible": "Hakuna versi ya saropa_lints ya kuchapisha ina kuchapisha na SDK ya Dart ya project hili.",
+      "pinNotInstalled": "Mradi huu umebanwa kwenye Flutter {pinned} kwa FVM, lakini SDK hiyo haijasakinishwa kwenye mashine hii, kwa hivyo toleo lake la Dart halijulikani. Hakuna ushauri wa toleo hadi isakinishwe.",
+      "pinMismatch": "Onyo: vifurushi vilitatuliwa kwa Flutter tofauti na ile iliyobanwa na FVM ({pinned}, Dart {dart}). pubspec.lock na .dart_tool zinaeleza SDK hiyo nyingine, kwa hivyo hakuna ushauri wa kusasisha unaotolewa.",
+      "blockerResolvedDart": "pub get ya mwisho iliendeshwa kwa Dart {resolvedDart}, si Dart iliyobanwa {dart}.",
+      "blockerResolvedFlutter": "pub get ya mwisho iliendeshwa kwa Flutter {resolvedFlutter}, si Flutter iliyobanwa {pinned}.",
+      "blockerResolvedRoot": "pub get ya mwisho ilitumia Flutter SDK iliyoko {resolvedRoot}, si SDK iliyobanwa.",
+      "fixResolveWithPin": "Endesha fvm flutter pub get ili vifurushi vitatuliwe kwa Flutter iliyobanwa {pinned}, kisha bofya Tafuta tena.",
+      "fixInstallPin": "Endesha fvm install {pinned}, kisha bofya Tafuta tena.",
       "noVersions": "Hakuna matoleo ya saropa_lints yanayopatikana ya kupendekeza.",
       "probeFailed": "Hakikisha kuzingatia vesion ya saropa_lints ya project inatokea kwa sababu tooling ya Dart haletwa ({detail}). Tafakari dart au flutter ina kufungua kwenye PATH wako na unataka kufungua, kisha tafakari tena.",
       "staleVersions": "Unganisha kipengele cha wersion hauweka (offline), kwa hiyo matokeo haya mbalimbali hauweka.",
@@ -3132,6 +3139,9 @@
         "plugin": "Plugin katika analysis_options.yaml tamati",
         "both": "Dependensi na plugin",
         "none": "Hakuna mabadiliko yanayowezekana"
+      },
+      "source": {
+        "fvmPin": "Imesomwa kutoka kwa SDK iliyobanwa na FVM: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "Unganisha version ya kipindi kifanyikwa: {detail} Kipindi ya faili haukufanywa kwa mstari; tafuta pubspec.yaml na analysis_options.yaml.",
       "cancelledRestored": "Mabadiliko ya toleo yalighairiwa. pubspec.yaml na analysis_options.yaml zilirejeshwa kwenye maudhui yake ya awali.",
       "cancelledNotRestored": "Unganisha muda wa version ilifunguka, lakini faili zilisaidia kufungua kwa mhimili; tafuta pubspec.yaml na analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Haikuendeshwa: mradi huu umebanwa kwenye Flutter {pinned} kwa FVM, na SDK hiyo haijasakinishwa. {tool} iliyo kwenye PATH ingetatua vifurushi upya kwa SDK tofauti. Endesha fvm install {pinned} kwanza.",
+      "autoRunSkipped": "Uchanganuzi wa kiotomatiki umerukwa ili usiandike upya pubspec.lock: {reason} Endesha fvm flutter pub get, kisha ujaribu tena."
     }
   },
   "lintsSwitch": {

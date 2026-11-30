@@ -28,7 +28,7 @@ import { getPubVersions } from './compat/pubVersions';
 import { parseDartVersion, pubspecDeclaresSaropaLints } from './compat/projectFacts';
 import { detectDartVersion } from './vibrancy/services/sdk-detector';
 import { shellSafeCommand } from './vibrancy/services/sdk-toolchain';
-import { resolveProjectTool } from './compat/projectTool';
+import { projectToolSpawn, resolveProjectTool } from './compat/projectTool';
 import { findFvmPin } from './compat/fvmPin';
 // Shared path-segment constants/helpers — keeps 'reports'/'.saropa_lints' in one place.
 import { REPORTS_DIR } from './reportsPaths';
@@ -516,17 +516,55 @@ export async function runProjectToolAsync(
   tool: 'dart' | 'flutter',
   args: string[],
   options: Parameters<typeof runInWorkspaceAsync>[3] = {},
-): Promise<{ ok: boolean; stderr: string; stdout: string; cancelled: boolean }> {
+): Promise<{ ok: boolean; stderr: string; stdout: string; cancelled: boolean; refused?: boolean }> {
   const sdk = resolveProjectTool(workspaceRoot, tool);
   if (!sdk.ok) {
     getOutputChannel().appendLine(sdk.reason);
     logReport(`- ${tool} ${args.join(' ')} not run: ${sdk.reason}`);
-    return { ok: false, stderr: sdk.reason, stdout: '', cancelled: false };
+    // `refused` lets a caller show the reason on its own instead of inside a
+    // generic "command failed" toast that truncates it (see showToolRefusal).
+    return { ok: false, stderr: sdk.reason, stdout: '', cancelled: false, refused: true };
   }
   // PATH tool: keep the caller's shell choice (and its ENOENT retry) unchanged.
   if (sdk.exe.source === 'path') return runInWorkspaceAsync(workspaceRoot, tool, args, options);
   const command = shellSafeCommand(sdk.exe.command, sdk.exe.useShell);
   return runInWorkspaceAsync(workspaceRoot, command, args, { ...options, shell: sdk.exe.useShell });
+}
+
+/**
+ * Synchronous `runInWorkspace` with the project's own SDK, for the remaining
+ * blocking callers (composite scaffold, cross-file commands). Bug fix: they
+ * ran bare PATH `dart run`, which in an FVM-pinned project re-resolved
+ * packages with a different SDK and rewrote pubspec.lock. Same refusal rule as
+ * `runProjectToolAsync`; `runInWorkspace` always spawns through a shell, so
+ * the absolute SDK path is quoted for it.
+ */
+export function runProjectTool(
+  workspaceRoot: string,
+  tool: 'dart' | 'flutter',
+  args: string[],
+  logToOutput = true,
+): { ok: boolean; stderr: string; stdout: string; refused?: boolean } {
+  // pathShell true: runInWorkspace always used a shell for the PATH tool.
+  const sdk = projectToolSpawn(workspaceRoot, tool, true);
+  if (!sdk.ok) {
+    getOutputChannel().appendLine(sdk.reason);
+    logReport(`- ${tool} ${args.join(' ')} not run: ${sdk.reason}`);
+    return { ok: false, stderr: sdk.reason, stdout: '', refused: true };
+  }
+  // runInWorkspace spawns with shell: true, so quote for a shell regardless
+  // of the resolver's own choice (a native dart.exe runs fine through cmd).
+  return runInWorkspace(workspaceRoot, shellSafeCommand(sdk.spawn.command, true), args, logToOutput);
+}
+
+/**
+ * Shows a refused run's localized reason as its own error and reveals the
+ * Output channel. Used instead of the caller's generic failure toast, whose
+ * one-line summary would cut the reason (and its `fvm install` fix) short.
+ */
+export function showToolRefusal(reason: string): void {
+  void vscode.window.showErrorMessage(reason);
+  getOutputChannel().show(true);
 }
 
 export async function resolveDependencies(
@@ -1904,8 +1942,15 @@ export async function runEmitCompositePluginScaffold(): Promise<boolean> {
         '--target',
         workspaceRoot,
       ];
-      const result = runInWorkspace(workspaceRoot, 'dart', args);
+      // `dart run` re-resolves when the SDK differs: use the project's SDK.
+      const result = runProjectTool(workspaceRoot, 'dart', args);
       ok = result.ok;
+      // Pinned SDK not installed: show the reason itself, not "scaffold failed".
+      if (result.refused) {
+        flushReport(workspaceRoot);
+        showToolRefusal(result.stderr);
+        return;
+      }
       if (ok) {
         logReport(`- Wrote scaffold under ${trimmed}`);
         flushReport(workspaceRoot);

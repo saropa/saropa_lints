@@ -3094,6 +3094,13 @@
       "alignPlugin": "插件版本在 analysis_options.yaml ({plugin}) 中与锁定的 saropa_lints 版本 ({locked}) 不同。将插件版本设置为 {locked}。",
       "localSource": "saropa_lints 来自本地 {source} 源，因此该扩展仅显示事实信息且不进行任何更改。",
       "noCompatible": "没有发布版本的 saropa_lints 可以与该项目的 Dart SDK 兼容。",
+      "pinNotInstalled": "此项目通过 FVM 固定为 Flutter {pinned}，但本机未安装该 SDK，因此其 Dart 版本未知。安装之前不提供版本建议。",
+      "pinMismatch": "警告：软件包是用与 FVM 固定版本（{pinned}，Dart {dart}）不同的 Flutter 解析的。pubspec.lock 和 .dart_tool 描述的是那个 SDK，因此不提供升级建议。",
+      "blockerResolvedDart": "上次 pub get 使用的是 Dart {resolvedDart}，而不是固定的 Dart {dart}。",
+      "blockerResolvedFlutter": "上次 pub get 使用的是 Flutter {resolvedFlutter}，而不是固定的 Flutter {pinned}。",
+      "blockerResolvedRoot": "上次 pub get 使用的是位于 {resolvedRoot} 的 Flutter SDK，而不是固定的 SDK。",
+      "fixResolveWithPin": "运行 fvm flutter pub get，使用固定的 Flutter {pinned} 解析软件包，然后点击“重新检查”。",
+      "fixInstallPin": "运行 fvm install {pinned}，然后点击“重新检查”。",
       "noVersions": "没有可用的saropa_lints版本推荐。",
       "probeFailed": "无法检查此项目可以使用的 saropa_lints 版本，因为 Dart 工具未运行（{detail}）。请确保 dart 或 flutter 已添加到您的 PATH 中并且您已联网，然后重新检查。",
       "staleVersions": "版本列表无法刷新（离线），因此此建议可能已过时。",
@@ -3132,6 +3139,9 @@
         "plugin": "仅在 analysis_options.yaml 中使用插件",
         "both": "依赖和插件",
         "none": "无可能更改"
+      },
+      "source": {
+        "fvmPin": "读取自 FVM 固定的 SDK：{location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "版本更改失败: {detail} 无法自动还原文件; 请检查 pubspec.yaml 和 analysis_options.yaml。",
       "cancelledRestored": "版本更改已取消。pubspec.yaml 和 analysis_options.yaml 已恢复为之前的内容。",
       "cancelledNotRestored": "版本更改已取消，但无法自动恢复文件；请检查 pubspec.yaml 和 analysis_options.yaml。"
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "未运行：此项目通过 FVM 固定为 Flutter {pinned}，但未安装该 SDK。PATH 上的 {tool} 会用其他 SDK 重新解析软件包。请先运行 fvm install {pinned}。",
+      "autoRunSkipped": "已跳过自动扫描，以免重写 pubspec.lock：{reason} 请运行 fvm flutter pub get，然后重试。"
     }
   },
   "lintsSwitch": {

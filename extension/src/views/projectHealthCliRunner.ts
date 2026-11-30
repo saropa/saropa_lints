@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import type * as vscode from 'vscode';
 import type { VibrancyScanEvent } from './projectVibrancyTypes';
 import { killProcessTree } from './devCliRoot';
+import { projectToolSpawn } from '../compat/projectTool';
 
 /** Pause/resume/cancel handle for an in-flight streaming Project Health scan. */
 export interface ProjectHealthScanControl {
@@ -135,7 +136,17 @@ export function runProjectHealthScan(
     const streaming = handlers !== undefined;
     const controlPath = streaming ? createControlFile() : undefined;
     const args = buildProjectHealthArgs(root, outputDir, streaming, controlPath);
-    const child = cp.spawn('dart', args, { cwd: cliCwd, shell: true });
+    // Project SDK (FVM pin / Dart-Code settings). Bug fix: bare PATH `dart run`
+    // re-resolved a pinned project with a different SDK and rewrote its lock.
+    // shell: true stays the PATH-tool choice (unpinned projects unchanged).
+    const tool = projectToolSpawn(cliCwd, 'dart', true);
+    if (!tool.ok) {
+      // Pinned SDK not installed: reported like a start failure, which the
+      // caller toasts with this localized reason.
+      resolve({ ok: false, cancelled: false, exitCode: null, firstStderrLine: '', spawnErrorMessage: tool.reason });
+      return;
+    }
+    const child = cp.spawn(tool.spawn.command, args, { cwd: cliCwd, shell: tool.spawn.shell });
     let stderr = '';
     let cancelled = false;
     // Buffers an incomplete trailing line between chunks so streamed output

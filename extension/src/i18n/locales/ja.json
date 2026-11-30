@@ -3094,6 +3094,13 @@
       "alignPlugin": "analysis_options.yaml にあるプラグインのバージョン ({plugin}) は、ロックされた saropa_lints バージョン ({locked}) と異なります。プラグインのバージョンを {locked} に設定してください。",
       "localSource": "saropa_lintsはローカルの{source}ソースから来ているため、拡張機能は事実のみを表示し、何の変更も行いません。",
       "noCompatible": "このプロジェクトのDart SDKと互換性のある公開されたsaropa_lintsバージョンは存在しません。",
+      "pinNotInstalled": "このプロジェクトは FVM で Flutter {pinned} に固定されていますが、その SDK はこのマシンにインストールされていないため、Dart のバージョンが不明です。インストールされるまでバージョンの推奨は行いません。",
+      "pinMismatch": "警告: パッケージは FVM の固定 ({pinned}、Dart {dart}) とは異なる Flutter で解決されました。pubspec.lock と .dart_tool はその別の SDK を示しているため、アップグレードの推奨は行いません。",
+      "blockerResolvedDart": "最後の pub get は、固定された Dart {dart} ではなく Dart {resolvedDart} で実行されました。",
+      "blockerResolvedFlutter": "最後の pub get は、固定された Flutter {pinned} ではなく Flutter {resolvedFlutter} で実行されました。",
+      "blockerResolvedRoot": "最後の pub get は、固定された SDK ではなく {resolvedRoot} にある Flutter SDK を使用しました。",
+      "fixResolveWithPin": "fvm flutter pub get を実行して固定された Flutter {pinned} でパッケージを解決し、[再確認] をクリックしてください。",
+      "fixInstallPin": "fvm install {pinned} を実行し、[再確認] をクリックしてください。",
       "noVersions": "saropa_lintsバージョンは推奨できません。",
       "probeFailed": "指定されたsaropa_lintsバージョンを確認できませんでした。 Dartツールが実行されなかったためです（{detail}）。 PATHにdartまたはflutterが含まれていること、オンラインであることを確認し、再度確認してください。",
       "staleVersions": "バージョン一覧が更新できませんでした（オフライン）、そのためこのアドバイスは古くなっている可能性があります。",
@@ -3132,6 +3139,9 @@
         "plugin": "analysis_options.yaml にプラグインを追加する only",
         "both": "依存関係およびプラグイン",
         "none": "変更不可"
+      },
+      "source": {
+        "fvmPin": "FVM で固定された SDK から読み取り: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "バージョン変更に失敗しました: {detail} ファイルが自動的に復元できませんでした; pubspec.yaml と analysis_options.yaml を確認してください。",
       "cancelledRestored": "バージョン変更はキャンセルされました。pubspec.yaml および analysis_options.yaml は以前の内容に戻されました。",
       "cancelledNotRestored": "バージョン変更はキャンセルされました、ただしファイルは自動的に復元できませんでした; pubspec.yaml と analysis_options.yaml を確認してください。"
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "実行されませんでした: このプロジェクトは FVM で Flutter {pinned} に固定されていますが、その SDK はインストールされていません。PATH 上の {tool} は別の SDK でパッケージを再解決してしまいます。先に fvm install {pinned} を実行してください。",
+      "autoRunSkipped": "pubspec.lock を書き換えないよう、自動スキャンをスキップしました: {reason} fvm flutter pub get を実行してから、もう一度お試しください。"
     }
   },
   "lintsSwitch": {

@@ -3095,6 +3095,13 @@
       "alignPlugin": "النسخة الخاصة بالملحق في analysis_options.yaml ({plugin}) تختلف عن النسخة المغلقة saropa_lints ({locked}). ضع نسخة الملحق إلى {locked}.",
       "localSource": "يأتي saropa_lints من مصدر محلي {source}، لذا تُعرض المُلحق فقط حقائق و لا يُغيّر شيئًا.",
       "noCompatible": "لا تعمل أي نسخة من نوع saropa_lints المنشورة مع هذا المشروع's Dart SDK.",
+      "pinNotInstalled": "هذا المشروع مقيّد بإصدار Flutter {pinned} عبر FVM، لكن حزمة SDK هذه غير مثبّتة على هذا الجهاز، لذا فإن إصدار Dart الخاص بها غير معروف. لن تُقدَّم توصيات بشأن الإصدار حتى يتم تثبيتها.",
+      "pinMismatch": "تحذير: تم حل الحزم باستخدام إصدار Flutter مختلف عن الإصدار المقيّد في FVM ({pinned}، Dart {dart}). يصف pubspec.lock و .dart_tool حزمة SDK الأخرى تلك، لذا لا تُقدَّم توصيات بالترقية.",
+      "blockerResolvedDart": "تم تشغيل آخر pub get باستخدام Dart {resolvedDart}، وليس Dart المقيّد {dart}.",
+      "blockerResolvedFlutter": "تم تشغيل آخر pub get باستخدام Flutter {resolvedFlutter}، وليس Flutter المقيّد {pinned}.",
+      "blockerResolvedRoot": "استخدم آخر pub get حزمة Flutter SDK الموجودة في {resolvedRoot}، وليس حزمة SDK المقيّدة.",
+      "fixResolveWithPin": "شغّل fvm flutter pub get لحل الحزم باستخدام Flutter المقيّد {pinned}، ثم انقر على إعادة التحقق.",
+      "fixInstallPin": "شغّل fvm install {pinned}، ثم انقر على إعادة التحقق.",
       "noVersions": "لا توجد إصدارات saropa_lints متاحة للإقتراح.",
       "probeFailed": "لم يتم التحقق من إصدار saropa_lints الذي يمكن استخدامه لهذا المشروع لأن أداة Dart لم تُنفذ ({detail}). تأكد من أن dart أو flutter موجودة في مسارك (PATH) وأنك متصل بالإنترنت، ثم قم بالتحقق مرة أخرى.",
       "staleVersions": "قائمة الإصدارات لا يمكن تحديثها (غير متصلة بالإنترنت)، لذا قد تكون هذه النصيحة قديمة.",
@@ -3135,7 +3142,8 @@
         "constraint": "المدى المسموح به (القيود، وليس الإصدار المثبت): {location}",
         "pluginNoVersion": "الملحق الدخول دون إصدار: {location}",
         "pluginNoEntry": "Plugins block without a saropa_lints entry: {location}",
-        "pluginNoBlock": "لا توجد إضافات نشطة تمنع: {location}"
+        "pluginNoBlock": "لا توجد إضافات نشطة تمنع: {location}",
+        "fvmPin": "تمت القراءة من حزمة SDK المقيّدة بواسطة FVM: {location}"
       },
       "routeLabel": "تثبيت مسار",
       "routes": {
@@ -3153,6 +3161,10 @@
       "failedNotRestored": "التحديث الفاشل: {detail} لا يمكن استعادة الملفات تلقائيًا؛ راجع pubspec.yaml و analysis_options.yaml.",
       "cancelledRestored": "تم إلغاء تغيير الإصدار. تم استعادة pubspec.yaml و analysis_options.yaml إلى محتواها السابق.",
       "cancelledNotRestored": "تم إلغاء تغيير الإصدار، ولكن لم يتم استعادة الملفات تلقائيًا؛ راجع pubspec.yaml و analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "لم يتم التشغيل: هذا المشروع مقيّد بإصدار Flutter {pinned} عبر FVM، وحزمة SDK هذه غير مثبّتة. سيعيد {tool} الموجود في PATH حل الحزم باستخدام حزمة SDK مختلفة. شغّل fvm install {pinned} أولاً.",
+      "autoRunSkipped": "تم تخطي الفحص التلقائي حتى لا تتم إعادة كتابة pubspec.lock: {reason} شغّل fvm flutter pub get، ثم حاول مرة أخرى."
     }
   },
   "lintsSwitch": {

@@ -11,6 +11,8 @@
 import { ScanDaemonClient } from './scanDaemonClient';
 import { resolveExcludeLane, resetLivenessCache } from '../config/laneConfig';
 import { l10n } from '../i18n/runtime';
+import { autoProjectToolSpawn } from '../compat/projectTool';
+import { resolveCliCwd } from '../views/devCliRoot';
 import type { ScanOnSaveResult } from './scanOnSaveRunner';
 
 export const RESPAWN_BACKOFF_BASE_MS = 1_000;
@@ -20,6 +22,15 @@ export const RESPAWN_BACKOFF_MAX_MS = 30_000;
 export function respawnBackoffMs(consecutiveFailures: number): number {
   if (consecutiveFailures <= 0) return 0;
   return Math.min(RESPAWN_BACKOFF_MAX_MS, RESPAWN_BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1));
+}
+
+// Same PATH-tool shell rule as ScanDaemonClient (bare `dart` on Windows is a
+// .bat that needs a shell); used only when the project SDK is the PATH one.
+const SPAWN_USE_SHELL = process.platform === 'win32';
+
+/** A daemon spawn the project's SDK rules refused, with the localized reason. */
+export interface DaemonRefusal {
+  readonly refused: string;
 }
 
 export class ScanDaemonManager {
@@ -54,7 +65,12 @@ export class ScanDaemonManager {
    * Never rejects; failures settle with `payload: null` + `errorMessage`.
    */
   async scan(root: string, files: readonly string[], tier: string): Promise<ScanOnSaveResult> {
-    const client = this._ensureClient(root, tier);
+    const client = await this._ensureClient(root, tier);
+    // Pinned SDK missing, or the spawn could rewrite pubspec.lock: a failed
+    // scan carrying the reason, which the controller shows.
+    if (client && 'refused' in client) {
+      return { payload: null, exitCode: -1, errorMessage: client.refused };
+    }
     if (!client) {
       return {
         payload: null,
@@ -77,9 +93,11 @@ export class ScanDaemonManager {
    * calls. Null on daemon-down/backoff, matching {@link scan}'s never-reject
    * contract.
    */
-  async listFiles(root: string, tier: string): Promise<string[] | null> {
-    const client = this._ensureClient(root, tier);
+  async listFiles(root: string, tier: string): Promise<string[] | null | DaemonRefusal> {
+    const client = await this._ensureClient(root, tier);
     if (!client) return null;
+    // Passed through so the baseline scan reports the reason, not "daemon down".
+    if ('refused' in client) return client;
     return client.listFiles();
   }
 
@@ -101,14 +119,27 @@ export class ScanDaemonManager {
     this._client = undefined;
   }
 
-  private _ensureClient(root: string, tier: string): ScanDaemonClient | undefined {
+  /** The live client for [root]/[tier] when there is one, without spawning. */
+  private _currentClient(root: string, tier: string): ScanDaemonClient | undefined {
     const current = this._client;
-    if (current?.isAlive && this._clientRoot === root && this._clientTier === tier) {
-      return current;
-    }
+    return current?.isAlive && this._clientRoot === root && this._clientTier === tier ? current : undefined;
+  }
+
+  private async _ensureClient(root: string, tier: string): Promise<ScanDaemonClient | DaemonRefusal | undefined> {
+    const current = this._currentClient(root, tier);
+    if (current) return current;
     if (Date.now() < this._blockedUntilEpochMs) return undefined;
+    // Only a NEW daemon needs vetting: its `dart run` is the step that can
+    // re-resolve packages. In an FVM-pinned project it must use the pinned
+    // SDK and must not rewrite pubspec.lock (nobody clicked this run). A
+    // refusal is not a crash, so it never feeds the respawn backoff.
+    const tool = await autoProjectToolSpawn(resolveCliCwd(root), 'dart', SPAWN_USE_SHELL);
+    if (!tool.ok) return { refused: tool.reason };
+    // A concurrent call may have spawned the daemon while the guard ran.
+    const raced = this._currentClient(root, tier);
+    if (raced) return raced;
     this._dropClient();
-    const client = new ScanDaemonClient(root, tier, () => this._onUnexpectedExit());
+    const client = new ScanDaemonClient(root, tier, () => this._onUnexpectedExit(), tool.spawn);
     client.start();
     this._client = client;
     this._clientRoot = root;

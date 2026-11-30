@@ -13,7 +13,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runInWorkspaceAsync, getSharedOutputChannel } from './setup';
+import { runProjectToolAsync, showToolRefusal, getSharedOutputChannel } from './setup';
 import { getProjectRoot } from './projectRoot';
 import { hasSaropaLintsDep } from './pubspecReader';
 import { l10n } from './i18n/runtime';
@@ -211,7 +211,8 @@ async function runFindScan(
       // child process tree is flat and cannot interfere with the Flutter daemon
       // (see plans/history/2026.09/2026.09.07/bug_prune_ignores_crashes_flutter_daemon.md). Suppress
       // analytics to further reduce SDK side-effects during the scan.
-      return runInWorkspaceAsync(root, 'dart', args, {
+      // Project SDK: PATH `dart run` re-resolved FVM-pinned projects.
+      return runProjectToolAsync(root, 'dart', args, {
         logToOutput: true,
         token,
         shell: false,
@@ -221,6 +222,11 @@ async function runFindScan(
   );
 
   if (result.cancelled) return null;
+  // Pinned SDK not installed: show the reason itself, not "find failed".
+  if (result.refused) {
+    showToolRefusal(result.stderr);
+    return null;
+  }
 
   // The CLI exits 0 when no stale ignores found, 1 when some exist — both
   // are success from our perspective. A genuine error produces stderr output
@@ -419,7 +425,8 @@ async function runFixScan(
       ];
       // shell: false — same rationale as runFindScan: avoid cmd.exe wrapper to
       // prevent Flutter daemon interference on Windows.
-      return runInWorkspaceAsync(root, 'dart', args, {
+      // Project SDK: PATH `dart run` re-resolved FVM-pinned projects.
+      return runProjectToolAsync(root, 'dart', args, {
         logToOutput: true,
         token,
         shell: false,
@@ -429,6 +436,11 @@ async function runFixScan(
   );
 
   if (result.cancelled) return null;
+  // Pinned SDK not installed: show the reason itself; null = nothing to report.
+  if (result.refused) {
+    showToolRefusal(result.stderr);
+    return null;
+  }
   return result;
 }
 

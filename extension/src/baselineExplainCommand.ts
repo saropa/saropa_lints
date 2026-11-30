@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runInWorkspaceAsync, getSharedOutputChannel } from './setup';
+import { runProjectToolAsync, showToolRefusal, getSharedOutputChannel } from './setup';
 import { findProjectRootIn } from './projectRoot';
 import { findPackageRoot } from './acceptedFindingsModel';
 import { hasSaropaLintsDep } from './pubspecReader';
@@ -134,7 +134,8 @@ async function runExplain(clicked: vscode.Uri | undefined): Promise<void> {
       (_progress, token) =>
         // shell: false keeps the path literal; the quoted form is only for the
         // fallback taken when `dart` is a .bat (Flutter SDK on Windows).
-        runInWorkspaceAsync(host, 'dart', args, {
+        // Project SDK: PATH `dart run` re-resolved FVM-pinned projects.
+        runProjectToolAsync(host, 'dart', args, {
           token,
           shell: false,
           shellFallbackArgs: shellArgs,
@@ -143,6 +144,8 @@ async function runExplain(clicked: vscode.Uri | undefined): Promise<void> {
     );
     // A cancel is the user's own action and is already logged in the channel.
     if (result.ok || result.cancelled) return;
+    // Pinned SDK not installed: the reason itself, not the failure summary.
+    if (result.refused) return showToolRefusal(result.stderr);
     const text = explainFailureMessage(result.stderr, shellArgs, process.platform);
     void vscode.window.showErrorMessage(text);
   });

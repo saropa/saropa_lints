@@ -3094,6 +3094,13 @@
       "alignPlugin": "เวอร์ชันปลั๊กอินใน analysis_options.yaml ({plugin}) ต่างจากเวอร์ชันที่ล็อกไว้ saropa_lints ({locked}) ตั้งเวอร์ชันปลั๊กอินให้เป็น {locked}",
       "localSource": "saropa_lints มาจากแหล่งข้อมูลท้องถิ่น {source} ดังนั้นตัวขยายจึงแสดงข้อมูลเท่านั้นและไม่เปลี่ยนแปลงอะไร",
       "noCompatible": "เวอร์ชัน saropa_lints ที่เผยแพร่แล้วไม่มีเวอร์ชันใดที่ทำงานร่วมกับ SDK Dart ของโครงการนี้",
+      "pinNotInstalled": "โปรเจกต์นี้ถูกปักหมุดไว้ที่ Flutter {pinned} ด้วย FVM แต่ SDK นั้นไม่ได้ติดตั้งบนเครื่องนี้ จึงไม่ทราบเวอร์ชัน Dart ของมัน จะไม่มีคำแนะนำเรื่องเวอร์ชันจนกว่าจะติดตั้ง",
+      "pinMismatch": "คำเตือน: แพ็กเกจถูกระบุเวอร์ชันด้วย Flutter ที่ต่างจากที่ FVM ปักหมุดไว้ ({pinned}, Dart {dart}) pubspec.lock และ .dart_tool อ้างอิง SDK อื่นนั้น จึงไม่มีคำแนะนำในการอัปเกรด",
+      "blockerResolvedDart": "pub get ครั้งล่าสุดทำงานด้วย Dart {resolvedDart} ไม่ใช่ Dart {dart} ที่ปักหมุดไว้",
+      "blockerResolvedFlutter": "pub get ครั้งล่าสุดทำงานด้วย Flutter {resolvedFlutter} ไม่ใช่ Flutter {pinned} ที่ปักหมุดไว้",
+      "blockerResolvedRoot": "pub get ครั้งล่าสุดใช้ Flutter SDK ที่ {resolvedRoot} ไม่ใช่ SDK ที่ปักหมุดไว้",
+      "fixResolveWithPin": "เรียกใช้ fvm flutter pub get เพื่อระบุเวอร์ชันแพ็กเกจด้วย Flutter {pinned} ที่ปักหมุดไว้ แล้วคลิก ตรวจสอบอีกครั้ง",
+      "fixInstallPin": "เรียกใช้ fvm install {pinned} แล้วคลิก ตรวจสอบอีกครั้ง",
       "noVersions": "ไม่มีเวอร์ชัน saropa_lints ที่สามารถแนะนำได้",
       "probeFailed": "ไม่สามารถตรวจสอบเวอร์ชัน saropa_lints ที่โครงการนี้สามารถใช้ได้ เพราะเครื่องมือ Dart ไม่ได้ทำงาน ({detail}) โปรดตรวจสอบว่า dart หรือ flutter อยู่ใน PATH ของคุณ และคุณเชื่อมต่ออินเทอร์เน็ตแล้ว จากนั้นลองตรวจสอบอีกครั้ง",
       "staleVersions": "รายการเวอร์ชันไม่สามารถอัปเดตได้ (ออฟไลน์) ดังนั้นคำแนะนำนี้อาจมีอายุมากแล้ว",
@@ -3132,6 +3139,9 @@
         "plugin": "ติดตั้งปลั๊กอินใน analysis_options.yaml เท่านั้น",
         "both": "กฎที่เข้มงวด:",
         "none": "ไม่มีการเปลี่ยนแปลงที่เป็นไปได้"
+      },
+      "source": {
+        "fvmPin": "อ่านจาก SDK ที่ FVM ปักหมุดไว้: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "การเปลี่ยนเวอร์ชันล้มเหลว: {detail} ไฟล์ไม่สามารถกู้คืนอัตโนมัติได้; ตรวจสอบ pubspec.yaml และ analysis_options.yaml",
       "cancelledRestored": "การเปลี่ยนเวอร์ชันถูกยกเลิก ไฟล์ pubspec.yaml และ analysis_options.yaml ถูกกู้คืนกลับสู่เนื้อหาเดิม",
       "cancelledNotRestored": "การเปลี่ยนเวอร์ชันถูกยกเลิก แต่ไฟล์ไม่สามารถกู้คืนอัตโนมัติได้; ตรวจสอบ pubspec.yaml และ analysis_options.yaml"
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "ไม่ได้เรียกใช้: โปรเจกต์นี้ถูกปักหมุดไว้ที่ Flutter {pinned} ด้วย FVM และ SDK นั้นไม่ได้ติดตั้ง {tool} บน PATH จะระบุเวอร์ชันแพ็กเกจใหม่ด้วย SDK อื่น ให้เรียกใช้ fvm install {pinned} ก่อน",
+      "autoRunSkipped": "ข้ามการสแกนอัตโนมัติเพื่อไม่ให้เขียน pubspec.lock ใหม่: {reason} เรียกใช้ fvm flutter pub get แล้วลองอีกครั้ง"
     }
   },
   "lintsSwitch": {

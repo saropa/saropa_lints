@@ -3331,11 +3331,14 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
 from manual_translations import build as _build_manual  # noqa: E402
 from manual_translations_gaps import build as _build_gaps  # noqa: E402
 from manual_translations_surfaces import build as _build_surfaces  # noqa: E402
+# FVM-pinned SDK strings (compat card, refused / skipped `dart run`).
+from manual_translations_fvm_pin import build as _build_fvm_pin  # noqa: E402
 
 for _loc, _entries in [
     *_build_manual().items(),
     *_build_gaps().items(),
     *_build_surfaces().items(),
+    *_build_fvm_pin().items(),
 ]:
     for _src, _tr in _entries.items():
         TRANSLATIONS.setdefault(_loc, {}).setdefault(_src, _tr)

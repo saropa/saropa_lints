@@ -15,15 +15,19 @@
 - `views/ruleCountCliRunner.ts`: the Welcome, About and rules-dashboard rule count uses the project's SDK. It is skipped when `guardPubCommand` says `dart run` could rewrite the lock (`record: false` added to `GuardOptions`).
 - Decision for a pinned SDK that is not installed: report the Flutter version from the numeric pin, report Dart as unknown, give no advice, and never fall back to PATH or `.dart_tool/`.
 
-## Not fixed (click-required PATH `dart run` sites, outside this change)
+## Follow-up: remaining PATH `dart run` sites
 
-Composite scaffold (`setup.ts` sync `runInWorkspace`), cross-file, stale-ignore, accepted-findings, baseline-explain, audit, project-health, project-map and project-vibrancy CLI runners, scan-on-save, and the scan daemon all still spawn PATH `dart run`. Each needs a click or is gated by `saropaLints.enabled`.
+- `compat/projectTool.ts`: `projectToolSpawn` (user-started runs) and `autoProjectToolSpawn` (runs nobody clicked) turn `resolveProjectTool` into spawn arguments. A bare PATH tool keeps the caller's shell choice, so unpinned projects spawn as before. `autoProjectToolSpawn` also runs `guardPubCommand` (not recorded) in a pinned project and refuses with `compat.sdk.autoRunSkipped` when `dart run` would re-resolve and rewrite `pubspec.lock`.
+- `setup.ts`: `runProjectTool` (sync, for the composite scaffold and cross-file), `refused` on `runProjectToolAsync` results, and `showToolRefusal`, which shows the reason as its own error instead of inside a truncated failure toast.
+- User-started sites now on the project SDK: composite scaffold, the 4 cross-file commands, Find / Fix stale ignores, Check Accepted Findings, Explain Baseline, Audit, Project Health, Project Map report cards, Code Health (project vibrancy), and the Package Vibrancy `flutter pub get` / `flutter test` / guarded `dart pub` queries (`flutter-cli.ts`, which now also reaches the FVM cache).
+- Automatic sites: scan on save (`scanOnSaveRunner.ts`), the scan daemon (`scanDaemonManager.ts` vets each new spawn; a refusal is not a crash and never feeds the respawn backoff; `listFiles` passes the refusal to `baselineScanRunner.ts`) and the fast baseline scan (`fastBaselineRunner.ts`). A refusal surfaces through the existing scan-failure status bar and warning.
+- Left on PATH on purpose: Scan with Latest Engine (`externalEngine`) runs `dart pub global` with a separately configured SDK and never resolves the project; the Vibrancy save task runs a user-written terminal command; `dart --version` / `flutter --version` probes cannot touch the lock.
 
 ## Tests
 
-`extension/src/test/compat/fvmPin.test.ts` covers the bug report fixture, the pin lookup, the mismatch, the pubspec floor and the executable choice.
+`extension/src/test/compat/projectToolSpawn.test.ts` covers the spawn decision (unpinned unchanged, FVM cache path, Windows quoting, refusal, the automatic-run guard). The cross-file, stale-ignore, accepted-findings and Explain Baseline suites stub the new wrappers, and the cross-file, Explain Baseline and baseline-scan suites cover a refused run. `extension/src/test/compat/fvmPin.test.ts` covers the bug report fixture, the pin lookup, the mismatch, the pubspec floor and the executable choice.
 
 ## Open
 
-- The locale catalogs need regenerating for 9 new `en.json` keys: `py -3 d:\src\saropa_lints\extension\scripts\generate_translations.py`. Until then the runtime locale parity tests fail on those keys.
-- Visual check at F5 has not been done.
+- Translations: the 9 keys from this fix and `compat.sdk.autoRunSkipped` are hand-written for all 24 runtime locales in `extension/scripts/i18n/manual_translations_fvm_pin.py` (merged by `dictionaries.py`, so a regeneration keeps them) and written to `extension/src/i18n/locales/*.json`. Unverified by native speakers.
+- Visual check at F5 has not been done (compat card pin warnings; each refusal toast; scan-on-save warning in a pinned project with a stale lock).

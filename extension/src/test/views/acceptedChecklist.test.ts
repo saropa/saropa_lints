@@ -110,7 +110,7 @@ function checkList(name: string, entries: number, stale: number, invalid = 0): A
  */
 function arrangeCheck(lists: AcceptedCheckList[]): { diags: any; runs: string[][] } {
   const runs: string[][] = [];
-  stub(setup, 'runInWorkspaceAsync', async (_cwd: string, _cmd: string, args: string[]) => {
+  stub(setup, 'runProjectToolAsync', async (_cwd: string, _cmd: string, args: string[]) => {
     runs.push(args);
     const sum = (k: 'entryCount' | 'stale' | 'problemCount'): number =>
       lists.reduce((n, l) => n + l.summary[k], 0);

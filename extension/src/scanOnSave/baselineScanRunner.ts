@@ -83,7 +83,21 @@ export async function runBaselineScan(
     beforeChunk?: () => Promise<'continue' | 'cancel'>;
   },
 ): Promise<BaselineScanResult> {
-  const files = await daemonManager.listFiles(root, tier);
+  const listed = await daemonManager.listFiles(root, tier);
+  // The daemon was not spawned because the project's SDK rules refused it
+  // (FVM pin not installed, or `dart run` would rewrite pubspec.lock): report
+  // that localized reason instead of the generic "daemon down".
+  if (listed !== null && !Array.isArray(listed)) {
+    return {
+      completed: false,
+      canceled: false,
+      errorMessage: listed.refused,
+      filesScanned: 0,
+      totalFiles: 0,
+      diagnostics: [],
+    };
+  }
+  const files = listed;
   if (files === null) {
     return {
       completed: false,

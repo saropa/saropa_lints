@@ -3094,6 +3094,13 @@
       "alignPlugin": "De plugin-versie in analysis_options.yaml ({plugin}) verschilt van de gelocked version saropa_lints ({locked}). Stel de plugin-versie in op {locked}.",
       "localSource": "saropa_lints komt van een lokale {source} bron, dus de extensie toont alleen feiten en wijzigt niets.",
       "noCompatible": "Geen gepubliceerde saropa_lints versie werkt met deze projecten Dart SDK.",
+      "pinNotInstalled": "Dit project is met FVM vastgezet op Flutter {pinned}, maar die SDK is niet op deze computer geïnstalleerd, dus de Dart-versie ervan is onbekend. Geen versieadvies totdat die is geïnstalleerd.",
+      "pinMismatch": "Waarschuwing: de pakketten zijn opgelost met een andere Flutter dan de FVM-pin ({pinned}, Dart {dart}). pubspec.lock en .dart_tool beschrijven die andere SDK, dus er wordt geen upgradeadvies gegeven.",
+      "blockerResolvedDart": "De laatste pub get draaide met Dart {resolvedDart}, niet met de vastgezette Dart {dart}.",
+      "blockerResolvedFlutter": "De laatste pub get draaide met Flutter {resolvedFlutter}, niet met de vastgezette Flutter {pinned}.",
+      "blockerResolvedRoot": "De laatste pub get gebruikte de Flutter-SDK in {resolvedRoot}, niet de vastgezette SDK.",
+      "fixResolveWithPin": "Voer fvm flutter pub get uit zodat de pakketten worden opgelost met de vastgezette Flutter {pinned}, en klik daarna op Herchecken.",
+      "fixInstallPin": "Voer fvm install {pinned} uit en klik daarna op Herchecken.",
       "noVersions": "Geen saropa_lints versies zijn beschikbaar om te aanbevelen.",
       "probeFailed": "Kon niet bepalen welke saropa_lints versie dit project kan gebruiken omdat het Dart tooling niet is uitgevoerd ({detail}). Zorg ervoor dat dart of flutter op je PATH staat en dat je online bent, en controleer opnieuw.",
       "staleVersions": "De versie lijst kon niet worden vernieuwd (offline), dus dit advies kan verouderd zijn.",
@@ -3132,6 +3139,9 @@
         "plugin": "Plug-in in analysis_options.yaml alleen",
         "both": "Afhankelijkheid en plugin",
         "none": "Geen wijzigingen mogelijk"
+      },
+      "source": {
+        "fvmPin": "Gelezen uit de door FVM vastgezette SDK: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "De versieverandering is mislukt: {detail} De bestanden konden niet automatisch hersteld worden; controleer pubspec.yaml en analysis_options.yaml.",
       "cancelledRestored": "De versieverandering is geannuleerd. pubspec.yaml en analysis_options.yaml zijn hersteld naar hun vorige inhoud.",
       "cancelledNotRestored": "De versieverandering is geannuleerd, maar de bestanden konden niet automatisch hersteld worden; controleer pubspec.yaml en analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Niet uitgevoerd: dit project is met FVM vastgezet op Flutter {pinned}, en die SDK is niet geïnstalleerd. De {tool} op het PATH zou de pakketten opnieuw oplossen met een andere SDK. Voer eerst fvm install {pinned} uit.",
+      "autoRunSkipped": "Automatische scan overgeslagen zodat pubspec.lock niet wordt herschreven: {reason} Voer fvm flutter pub get uit en probeer het opnieuw."
     }
   },
   "lintsSwitch": {

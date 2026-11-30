@@ -12,6 +12,7 @@ import * as cp from 'node:child_process';
 import * as vscode from 'vscode';
 import { killProcessTree, resolveCliCwd } from '../views/devCliRoot';
 import { l10n } from '../i18n/runtime';
+import { projectToolSpawn } from '../compat/projectTool';
 import { normalizeLegacyImpact, type Violation, type ViolationsData } from '../violationsReader';
 
 /** Cross-platform tree-kill for the spawned audit CLI process — see doc comment in the original audit-command.ts. */
@@ -104,9 +105,20 @@ export function spawnAuditCli(
       args.push('--include-suppressed');
     }
 
-    const child = cp.spawn('dart', args, {
-      cwd: resolveCliCwd(root),
-      shell: true,
+    const cliCwd = resolveCliCwd(root);
+    // Project SDK (FVM pin / Dart-Code settings). Bug fix: bare PATH `dart run`
+    // re-resolved a pinned project with a different SDK and rewrote its lock.
+    // shell: true stays the PATH-tool choice (unpinned projects unchanged).
+    const tool = projectToolSpawn(cliCwd, 'dart', true);
+    if (!tool.ok) {
+      // Pinned SDK not installed: the caller toasts and renders this reason.
+      onFailure(tool.reason, false);
+      resolve(null);
+      return;
+    }
+    const child = cp.spawn(tool.spawn.command, args, {
+      cwd: cliCwd,
+      shell: tool.spawn.shell,
       // POSIX only (no-op on win32, where killProcessTree's `taskkill /T`
       // walks the tree by PID instead). Makes the spawned shell the leader
       // of a NEW process group, so the dart grandchild it launches shares

@@ -3163,7 +3163,8 @@
       "cancelledNotRestored": "The version change was cancelled, but the files could not be restored automatically; check pubspec.yaml and analysis_options.yaml."
     },
     "sdk": {
-      "pinNotInstalledRefused": "Not run: this project is pinned to Flutter {pinned} with FVM, and that SDK is not installed. The {tool} on PATH would re-resolve packages with a different SDK. Run fvm install {pinned} first."
+      "pinNotInstalledRefused": "Not run: this project is pinned to Flutter {pinned} with FVM, and that SDK is not installed. The {tool} on PATH would re-resolve packages with a different SDK. Run fvm install {pinned} first.",
+      "autoRunSkipped": "Automatic scan skipped so it does not rewrite pubspec.lock: {reason} Run fvm flutter pub get, then try again."
     }
   },
   "lintsSwitch": {

@@ -18,6 +18,7 @@ import type {
 } from './projectVibrancyTypes';
 import { killProcessTree, resolveCliCwd } from './devCliRoot';
 import { l10n } from '../i18n/runtime';
+import { projectToolSpawn } from '../compat/projectTool';
 
 export interface ProjectVibrancyScanResult {
   readonly payload: ProjectVibrancyPayload | null;
@@ -32,12 +33,6 @@ export interface ProjectVibrancyScanResult {
 // flag values + projectRoot) — no untrusted user shell text — so cmd-quoting
 // remains safe.
 const SPAWN_USE_SHELL = process.platform === 'win32';
-
-function dartCommandForPlatform(): string {
-  // With shell:true on Windows, plain "dart" works because the shell consults
-  // PATHEXT; on POSIX it's just the binary name.
-  return 'dart';
-}
 
 function normalizeMinGrade(value: string | undefined): string {
   // Keep gate input bounded to known report grades so invalid settings fail
@@ -139,6 +134,21 @@ export function runProjectVibrancyScan(
   handlers?: VibrancyScanHandlers,
 ): Promise<ProjectVibrancyScanResult> {
   return new Promise((resolve) => {
+    // cwd decides which saropa_lints CLI runs (see resolveCliCwd): the project's
+    // own version in production, or the in-development repo CLI under F5.
+    const cliCwd = resolveCliCwd(projectRoot);
+    // Project SDK (FVM pin / Dart-Code settings). Bug fix: bare PATH `dart run`
+    // re-resolved a pinned project with a different SDK and rewrote its lock.
+    // For the PATH tool, shell:true on Windows is still required for .bat/.cmd
+    // resolution; see the SPAWN_USE_SHELL comment above (CVE-2024-27980).
+    // Checked first, so a refusal leaves no control file behind.
+    const tool = projectToolSpawn(cliCwd, 'dart', SPAWN_USE_SHELL);
+    if (!tool.ok) {
+      // Pinned SDK not installed: a visible, localized reason instead of a run.
+      void vscode.window.showErrorMessage(tool.reason);
+      resolve({ payload: null, rawStdout: '', exitCode: -1 });
+      return;
+    }
     const args = buildProjectVibrancyDartArgs(projectRoot);
     // Streaming mode: opt in to NDJSON progress on stderr + a control file the
     // dashboard rewrites for pause/cancel. Absent handlers, the invocation is
@@ -149,13 +159,8 @@ export function runProjectVibrancyScan(
       args.push('--progress');
       if (controlPath) args.push('--control', controlPath);
     }
-    const command = dartCommandForPlatform();
-    // cwd decides which saropa_lints CLI runs (see resolveCliCwd): the project's
-    // own version in production, or the in-development repo CLI under F5.
-    const cliCwd = resolveCliCwd(projectRoot);
-    // shell:true on Windows is required for .bat/.cmd resolution; see
-    // SPAWN_USE_SHELL comment above for the CVE-2024-27980 reason.
-    const child = spawn(command, args, { cwd: cliCwd, shell: SPAWN_USE_SHELL });
+    const command = tool.spawn.command;
+    const child = spawn(command, args, { cwd: cliCwd, shell: tool.spawn.shell });
     let stdout = '';
     let stderr = '';
     let stderrLine = ''; // carries an incomplete trailing NDJSON line between chunks

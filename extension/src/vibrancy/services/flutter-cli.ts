@@ -14,6 +14,7 @@ import {
     describeGuard, guardPubCommand, resolveDartForProject, workspaceFolderOf, resolveFlutterForProject,
     shellSafeCommand,
 } from './sdk-toolchain';
+import { resolveProjectTool } from '../../compat/projectTool';
 
 /** Result of a Flutter CLI command execution. */
 export interface CommandResult {
@@ -62,7 +63,24 @@ function spawnCommand(
 function runFlutterCommand(
     args: string[], cwd: string, timeout: number,
 ): Promise<CommandResult> {
-    return spawnCommand(resolveFlutterForProject(cwd), args, cwd, timeout);
+    // resolveProjectTool adds the FVM-cache step: a pin with no
+    // `.fvm/flutter_sdk` link used to fall through to the PATH Flutter.
+    return spawnProjectTool('flutter', args, cwd, timeout);
+}
+
+/**
+ * Spawns [tool] with the project's SDK (settings -> `.fvm/flutter_sdk` -> FVM
+ * cache -> PATH when unpinned). A pin whose SDK is not installed is reported
+ * as a failed command with the localized reason instead of running PATH.
+ */
+function spawnProjectTool(
+    tool: 'dart' | 'flutter', args: string[], cwd: string, timeout: number,
+): Promise<CommandResult> {
+    const sdk = resolveProjectTool(cwd, tool);
+    if (!sdk.ok) {
+        return Promise.resolve({ success: false, output: sdk.reason, errorMessage: sdk.reason });
+    }
+    return spawnCommand(sdk.exe, args, cwd, timeout);
 }
 
 /**
@@ -76,7 +94,11 @@ function runFlutterCommand(
 async function runDartCommand(
     args: string[], cwd: string, timeout: number,
 ): Promise<CommandResult> {
-    const dart = resolveDartForProject(cwd);
+    // Project SDK incl. the FVM cache; a pin that is not installed is a failed
+    // command with its localized reason (never the PATH SDK).
+    const sdk = resolveProjectTool(cwd, 'dart');
+    if (!sdk.ok) return { success: false, output: '', errorMessage: sdk.reason };
+    const dart = sdk.exe;
     const guard = await guardPubCommand(cwd, dart, { stopAt: workspaceFolderOf(cwd) });
     if (!guard.safe) {
         // The guard already recorded this skip (status-bar item + "Explain Last
@@ -152,5 +174,7 @@ export function planPubGet(cwd: string): PubGetPlan {
  * rewriting the lock is its job.
  */
 export function runPubGetWithProjectSdk(cwd: string): Promise<CommandResult> {
-    return spawnCommand(planPubGet(cwd).exe, ['pub', 'get'], cwd, 120_000);
+    // Same tool choice as planPubGet, resolved with the FVM-cache step so an
+    // unlinked pin still runs its own SDK (or refuses when not installed).
+    return spawnProjectTool(planPubGet(cwd).tool, ['pub', 'get'], cwd, 120_000);
 }

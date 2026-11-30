@@ -60,7 +60,7 @@ describe('stale-ignore commands', () => {
 
   it('runs find-stale-ignores with the exact CLI argument shape', async () => {
     const jsonPath = path.join(root, 'reports', '.saropa_lints', 'stale_ignores.json');
-    const runStub = sandbox.stub(setup, 'runInWorkspaceAsync').callsFake(async () => {
+    const runStub = sandbox.stub(setup, 'runProjectToolAsync').callsFake(async () => {
       // Simulate the CLI writing its JSON output file before resolving.
       fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
       fs.writeFileSync(
@@ -92,7 +92,7 @@ describe('stale-ignore commands', () => {
 
   it('shows "none found" when find-stale-ignores reports zero results', async () => {
     const jsonPath = path.join(root, 'reports', '.saropa_lints', 'stale_ignores.json');
-    sandbox.stub(setup, 'runInWorkspaceAsync').callsFake(async () => {
+    sandbox.stub(setup, 'runProjectToolAsync').callsFake(async () => {
       fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
       fs.writeFileSync(
         jsonPath,
@@ -108,7 +108,7 @@ describe('stale-ignore commands', () => {
   });
 
   it('publishes a warning for a genuine find-stale-ignores failure', async () => {
-    sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: false,
       stdout: '',
       stderr: 'Unhandled exception: bad state',
@@ -124,7 +124,7 @@ describe('stale-ignore commands', () => {
     // The CLI exits 1 when stale ignores ARE found — this is expected, not
     // an error. See isExpectedNonZeroExit in stale-ignore-commands.ts.
     const jsonPath = path.join(root, 'reports', '.saropa_lints', 'stale_ignores.json');
-    sandbox.stub(setup, 'runInWorkspaceAsync').callsFake(async () => {
+    sandbox.stub(setup, 'runProjectToolAsync').callsFake(async () => {
       fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
       fs.writeFileSync(
         jsonPath,
@@ -154,7 +154,7 @@ describe('stale-ignore commands', () => {
 
   it('runs fix-stale-ignores with the exact CLI argument shape after confirmation', async () => {
     sandbox.stub(vscode.window, 'showWarningMessage').resolves('Remove stale ignores' as unknown as undefined);
-    const runStub = sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    const runStub = sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: true,
       stdout: 'Fixed 1 stale ignore(s) in 1 file(s)',
       stderr: '',
@@ -172,7 +172,7 @@ describe('stale-ignore commands', () => {
 
   it('does not run fix-stale-ignores when the user declines confirmation', async () => {
     sandbox.stub(vscode.window, 'showWarningMessage').resolves(undefined);
-    const runStub = sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    const runStub = sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: true,
       stdout: '',
       stderr: '',
@@ -190,7 +190,7 @@ describe('stale-ignore commands', () => {
     // prints that failure to stdout, not stderr. A prior bug here reused
     // find's isExpectedNonZeroExit and swallowed this as a false success.
     sandbox.stub(vscode.window, 'showWarningMessage').resolves('Remove stale ignores' as unknown as undefined);
-    sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: false,
       stdout: 'Detected 1 stale ignore(s) but no files were modified.',
       stderr: '',
@@ -225,7 +225,7 @@ describe('stale-ignore commands', () => {
     // broke — not "clean, no findings". A prior version of this handler
     // treated ANY read failure as "no stale ignores found", silently hiding
     // a corrupted-write or permissions failure as a false success.
-    sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: true,
       stdout: '',
       stderr: '',
@@ -251,7 +251,7 @@ describe('stale-ignore commands', () => {
       new Diagnostic(new vscode.Range(4, 0, 4, 10), 'stale', DiagnosticSeverity.Warning as unknown as vscode.DiagnosticSeverity),
     ]);
 
-    const runStub = sandbox.stub(setup, 'runInWorkspaceAsync').callsFake(async (_root, _cmd, args) => {
+    const runStub = sandbox.stub(setup, 'runProjectToolAsync').callsFake(async (_root, _cmd, args) => {
       const argv = args as string[];
       if (argv.includes('--fix-stale-ignores')) {
         return { ok: true, stdout: 'Fixed 1 stale ignore(s) in 1 file(s)', stderr: '', cancelled: false };
@@ -299,7 +299,7 @@ describe('stale-ignore commands', () => {
   it('does not run fix-stale-ignores-in-file without a confirmation dialog (single-file blast radius)', async () => {
     const fileUri = vscode.Uri.file(path.join(root, 'lib', 'a.dart'));
     const warnStub = sandbox.stub(vscode.window, 'showWarningMessage');
-    sandbox.stub(setup, 'runInWorkspaceAsync').resolves({
+    sandbox.stub(setup, 'runProjectToolAsync').resolves({
       ok: true, stdout: '', stderr: '', cancelled: false,
     });
 

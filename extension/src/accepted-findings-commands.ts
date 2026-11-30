@@ -14,7 +14,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runInWorkspaceAsync, getSharedOutputChannel } from './setup';
+import { runProjectToolAsync, showToolRefusal, getSharedOutputChannel } from './setup';
 import { findProjectRootIn } from './projectRoot';
 import { type CheckRun, planCheckRuns } from './acceptedCheckRoots';
 import { hasSaropaLintsDep } from './pubspecReader';
@@ -192,8 +192,9 @@ async function runCheckScan(run: CheckRun): Promise<AcceptedCheckResult | null> 
     },
     (_progress, token) =>
       // shell: false and no analytics, same as the stale-ignore scan: keeps
-      // the child process tree flat beside the Flutter daemon.
-      runInWorkspaceAsync(
+      // the child process tree flat beside the Flutter daemon. Project SDK:
+      // PATH `dart run` re-resolved FVM-pinned projects.
+      runProjectToolAsync(
         host,
         'dart',
         ['run', 'saropa_lints:scan', target, '--check-accepted', '--format', 'json', '--json-file-path', jsonPath, '-q'],
@@ -201,6 +202,11 @@ async function runCheckScan(run: CheckRun): Promise<AcceptedCheckResult | null> 
       ),
   );
   if (result.cancelled) return null;
+  // Pinned SDK not installed: show the reason itself, not "check failed".
+  if (result.refused) {
+    showToolRefusal(result.stderr);
+    return null;
+  }
   // Exit 1 means "stale or invalid entries", which is a result, not a failure.
   if (!result.ok && !isExpectedNonZeroExit(result.stderr)) {
     return showCheckError(summarizeError(result.stderr));

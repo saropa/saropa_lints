@@ -26,7 +26,7 @@ describe('chunkFiles', () => {
 });
 
 describe('runBaselineScan', () => {
-  function fakeManager(files: string[] | null, scanResults: ScanOnSaveResult[]) {
+  function fakeManager(files: string[] | null | { refused: string }, scanResults: ScanOnSaveResult[]) {
     let callIndex = 0;
     const scannedChunks: string[][] = [];
     return {
@@ -48,6 +48,19 @@ describe('runBaselineScan', () => {
     });
     assert.strictEqual(result.completed, false);
     assert.strictEqual(result.errorMessage, 'notify.commands.scanOnSaveDaemonDown');
+    assert.strictEqual(scannedChunks.length, 0);
+  });
+
+  // FVM-pin fix: a daemon the project's SDK rules refused reports its own
+  // localized reason (pinned SDK missing / lock would be rewritten), not the
+  // generic daemon-down text, and nothing is scanned.
+  it('reports the refusal reason when the daemon spawn was refused', async () => {
+    const { manager, scannedChunks } = fakeManager({ refused: 'Automatic scan skipped.' }, []);
+    const result = await runBaselineScan(manager, '/root', 'recommended', {
+      isCanceled: () => false,
+    });
+    assert.strictEqual(result.completed, false);
+    assert.strictEqual(result.errorMessage, 'Automatic scan skipped.');
     assert.strictEqual(scannedChunks.length, 0);
   });
 

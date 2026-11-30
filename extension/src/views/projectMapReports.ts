@@ -26,6 +26,7 @@ import * as cp from 'node:child_process';
 import * as vscode from 'vscode';
 import { escapeHtml } from '../vibrancy/views/html-utils';
 import { killProcessTree, resolveCliCwd } from './devCliRoot';
+import { projectToolSpawn } from '../compat/projectTool';
 import { l10n } from '../i18n/runtime';
 import { saropaLintsDataPath } from '../reportsPaths';
 
@@ -218,7 +219,18 @@ export function runReportCli(
   handlers: ReportRunHandlers,
 ): ReportRunControl {
   const args = ['run', `saropa_lints:${spec.binary}`, ...spec.buildArgs(root)];
-  const child = cp.spawn('dart', args, { cwd: resolveCliCwd(root), shell: SPAWN_USE_SHELL });
+  const cliCwd = resolveCliCwd(root);
+  // Project SDK (FVM pin / Dart-Code settings). Bug fix: bare PATH `dart run`
+  // re-resolved a pinned project with a different SDK and rewrote its lock.
+  const tool = projectToolSpawn(cliCwd, 'dart', SPAWN_USE_SHELL);
+  if (!tool.ok) {
+    // Pinned SDK not installed: the card's live output shows the reason and
+    // the run ends as failed (null exit), the same path as a spawn error.
+    handlers.onLine(tool.reason, 'stderr');
+    handlers.onDone(null);
+    return { cancel: () => undefined };
+  }
+  const child = cp.spawn(tool.spawn.command, args, { cwd: cliCwd, shell: tool.spawn.shell });
   let stdoutBuf = '';
   let stderrBuf = '';
 

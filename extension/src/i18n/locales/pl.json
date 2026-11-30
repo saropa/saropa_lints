@@ -3094,6 +3094,13 @@
       "alignPlugin": "Wersja wtyczki w analysis_options.yaml ({plugin}) różni się od zablokowanej wersji saropa_lints ({locked}). Ustaw wersję wtyczki na {locked}.",
       "localSource": "saropa_lints pochodzi z lokalnego {source} źródła, więc rozszerzenie pokazuje tylko fakty i nie zmienia niczego.",
       "noCompatible": "Brak opublikowanej wersji saropa_lints kompatybilnej z tym projektem Dart SDK.",
+      "pinNotInstalled": "Ten projekt jest przypięty do Flutter {pinned} za pomocą FVM, ale ten SDK nie jest zainstalowany na tym komputerze, więc jego wersja Dart jest nieznana. Brak zaleceń dotyczących wersji, dopóki nie zostanie zainstalowany.",
+      "pinMismatch": "Ostrzeżenie: pakiety zostały rozwiązane innym Flutter niż przypięty przez FVM ({pinned}, Dart {dart}). pubspec.lock i .dart_tool opisują tamten SDK, więc nie są podawane zalecenia aktualizacji.",
+      "blockerResolvedDart": "Ostatnie pub get uruchomiono z Dart {resolvedDart}, a nie z przypiętym Dart {dart}.",
+      "blockerResolvedFlutter": "Ostatnie pub get uruchomiono z Flutter {resolvedFlutter}, a nie z przypiętym Flutter {pinned}.",
+      "blockerResolvedRoot": "Ostatnie pub get użyło SDK Flutter z {resolvedRoot}, a nie przypiętego SDK.",
+      "fixResolveWithPin": "Uruchom fvm flutter pub get, aby pakiety zostały rozwiązane przypiętym Flutter {pinned}, a następnie kliknij Sprawdź ponownie.",
+      "fixInstallPin": "Uruchom fvm install {pinned}, a następnie kliknij Sprawdź ponownie.",
       "noVersions": "Brak dostępnych wersji saropa_lints do rekomendacji.",
       "probeFailed": "Nie można sprawdzić, która wersja saropa_lints może być używana w tym projekcie, ponieważ narzędzie Dart nie zostało uruchomione ({detail}). Upewnij się, że dart lub flutter znajduje się na ścieżce PATH, oraz że jesteś online, a następnie ponownie sprawdź.",
       "staleVersions": "Lista wersji nie mogła zostać odświeżona (offline), więc to doradztwo może być przestarzałe.",
@@ -3132,6 +3139,9 @@
         "plugin": "Wtyczka w analysis_options.yaml tylko",
         "both": "Zależność i plugin",
         "none": "Brak możliwości zmian"
+      },
+      "source": {
+        "fvmPin": "Odczytano z SDK przypiętego przez FVM: {location}"
       }
     },
     "apply": {
@@ -3142,6 +3152,10 @@
       "failedNotRestored": "Zmiana wersji nie powiodła się: {detail} Pliki nie mogą być automatycznie przywrócone; sprawdź pubspec.yaml i analysis_options.yaml.",
       "cancelledRestored": "Zmiana wersji została anulowana. pubspec.yaml i analysis_options.yaml zostały przywrócone do poprzedniego zawartości.",
       "cancelledNotRestored": "Zmiana wersji została anulowana, ale pliki nie mogły zostać przywrócone automatycznie; sprawdź pubspec.yaml i analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Nie uruchomiono: ten projekt jest przypięty do Flutter {pinned} za pomocą FVM, a ten SDK nie jest zainstalowany. {tool} z PATH rozwiązałby pakiety ponownie innym SDK. Najpierw uruchom fvm install {pinned}.",
+      "autoRunSkipped": "Pominięto automatyczne skanowanie, aby nie nadpisać pubspec.lock: {reason} Uruchom fvm flutter pub get, a następnie spróbuj ponownie."
     }
   },
   "lintsSwitch": {

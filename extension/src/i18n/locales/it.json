@@ -3095,6 +3095,13 @@
       "alignPlugin": "La versione del plugin in analysis_options.yaml ({plugin}) differisce dalla versione bloccata saropa_lints ({locked}). Imposta la versione del plugin su {locked}.",
       "localSource": "saropa_lints proviene da una sorgente locale {source}, quindi l'estensione mostra solo fatti e non modifica nulla.",
       "noCompatible": "Nessuna versione saropa_lints pubblicata funziona con questo progetto's Dart SDK.",
+      "pinNotInstalled": "Questo progetto è fissato a Flutter {pinned} con FVM, ma quell’SDK non è installato su questo computer, quindi la sua versione di Dart è sconosciuta. Nessun consiglio sulla versione finché non viene installato.",
+      "pinMismatch": "Attenzione: i pacchetti sono stati risolti con un Flutter diverso da quello fissato da FVM ({pinned}, Dart {dart}). pubspec.lock e .dart_tool descrivono quell’altro SDK, quindi non viene dato alcun consiglio di aggiornamento.",
+      "blockerResolvedDart": "L’ultimo pub get è stato eseguito con Dart {resolvedDart}, non con il Dart fissato {dart}.",
+      "blockerResolvedFlutter": "L’ultimo pub get è stato eseguito con Flutter {resolvedFlutter}, non con il Flutter fissato {pinned}.",
+      "blockerResolvedRoot": "L’ultimo pub get ha usato l’SDK Flutter in {resolvedRoot}, non l’SDK fissato.",
+      "fixResolveWithPin": "Esegui fvm flutter pub get per risolvere i pacchetti con il Flutter fissato {pinned}, poi fai clic su Ricontrolla.",
+      "fixInstallPin": "Esegui fvm install {pinned}, poi fai clic su Ricontrolla.",
       "noVersions": "Non sono disponibili versioni saropa_lints da consigliare.",
       "probeFailed": "Non è stato possibile verificare quale versione saropa_lints questo progetto possa utilizzare perché lo strumento Dart non è stato eseguito ({detail}). Assicurati che dart o flutter sia nel tuo PATH e che tu sia connesso a internet, quindi riprova.",
       "staleVersions": "La lista delle versioni non può essere aggiornata (offline), quindi questo consiglio potrebbe non essere aggiornato.",
@@ -3135,7 +3142,8 @@
         "constraint": "Intervallo consentito (constraint, non la versione installata): {location}",
         "pluginNoVersion": "Plugin entry without a version: {location}",
         "pluginNoEntry": "Plugin bloccati senza un'entrata saropa_lints: {location}",
-        "pluginNoBlock": "Nessun plugin attivo blocca: {location}"
+        "pluginNoBlock": "Nessun plugin attivo blocca: {location}",
+        "fvmPin": "Letto dall’SDK fissato da FVM: {location}"
       },
       "routeLabel": "Installa route",
       "routes": {
@@ -3153,6 +3161,10 @@
       "failedNotRestored": "La modifica della versione è fallita: {detail} I file non possono essere ripristinati automaticamente; verifica pubspec.yaml e analysis_options.yaml.",
       "cancelledRestored": "La modifica della versione è stata annullata. pubspec.yaml e analysis_options.yaml sono stati ripristinati al loro contenuto precedente.",
       "cancelledNotRestored": "La modifica della versione è stata annullata, ma i file non possono essere ripristinati automaticamente; verifica pubspec.yaml e analysis_options.yaml."
+    },
+    "sdk": {
+      "pinNotInstalledRefused": "Non eseguito: questo progetto è fissato a Flutter {pinned} con FVM e quell’SDK non è installato. Il {tool} nel PATH risolverebbe di nuovo i pacchetti con un SDK diverso. Esegui prima fvm install {pinned}.",
+      "autoRunSkipped": "Scansione automatica saltata per non riscrivere pubspec.lock: {reason} Esegui fvm flutter pub get, poi riprova."
     }
   },
   "lintsSwitch": {

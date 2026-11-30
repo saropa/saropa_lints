@@ -70,6 +70,10 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 This release improves the reliability of the release tooling. Lint rules and the VS Code extension behave as before. [log](https://github.com/saropa/saropa_lints/blob/v17.11.1/CHANGELOG.md)
 
+### Fixed (Extension)
+
+- In an FVM-pinned project, the commands that still ran `dart run` with the Dart on PATH (cross-file reports, Find and Fix stale ignores, Check Accepted Findings, Explain Baseline, Audit, Project Health, the Project Map report cards, Code Health and the composite plugin scaffold) and the Package Vibrancy `pub get` now use the pinned SDK, and show the reason instead of running when it is not installed. Scan on save, its scan daemon and the background baseline scan also skip with a warning when running would rewrite `pubspec.lock`; unpinned projects run as before.
+
 ### Internal
 
 - The publish script sets test concurrency from the CPU count, capped at 8 and lowered when free memory is short, so tests start without a tuning step. Set `SAROPA_TEST_MAX_J` to override it.
