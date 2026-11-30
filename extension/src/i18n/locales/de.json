@@ -3186,11 +3186,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "War dieser Finding Saropa Lints hilfreich? Ein schnelles Bewertung oder Feedback hilft anderen Entwicklern, es zu finden, und motiviert wirklich die Menschen, die es erstellen. Jeder zählt! Falls es noch hilfreicher sein könnte, bitte einen Issue erstellen. [Storeseite ansehen]({storeUrl}) · [Issue melden]({issuesUrl})",
       "marketplace": "Im Marketplace bewerten",
-      "openVsx": "Auf Open VSX bewerten",
-      "dismiss": "Nicht jetzt",
-      "never": "Nicht mehr fragen"
+      "openVsx": "Auf Open VSX bewerten"
     },
     "helpHub": {
       "marketplace": {

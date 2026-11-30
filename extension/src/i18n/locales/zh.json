@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints 免费且开源。快速评分或评论能帮助其他开发者发现它，而在 GitHub 上的反馈和错误报告会让它不断改进。",
       "marketplace": "在 Marketplace 上评分",
-      "openVsx": "在 Open VSX 上评分",
-      "dismiss": "现在不处理",
-      "never": "不再询问"
+      "openVsx": "在 Open VSX 上评分"
     },
     "helpHub": {
       "marketplace": {

@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints ni bure na chanzo huria. Ukadiriaji au maoni ya haraka huwasaidia wasanidi wengine kuigundua — na maoni na ripoti za hitilafu kwenye GitHub huifanya iendelee kuwa bora.",
       "marketplace": "Kadiria kwenye Marketplace",
-      "openVsx": "Kadiria kwenye Open VSX",
-      "dismiss": "Si sasa",
-      "never": "Usiulize tena"
+      "openVsx": "Kadiria kwenye Open VSX"
     },
     "helpHub": {
       "marketplace": {

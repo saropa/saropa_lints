@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints miễn phí và mã nguồn mở. Một đánh giá hoặc nhận xét nhanh giúp các nhà phát triển khác khám phá nó, còn phản hồi và báo cáo lỗi trên GitHub giúp nó ngày càng tốt hơn.",
       "marketplace": "Đánh giá trên Marketplace",
-      "openVsx": "Đánh giá trên Open VSX",
-      "dismiss": "Để sau",
-      "never": "Không hỏi lại"
+      "openVsx": "Đánh giá trên Open VSX"
     },
     "helpHub": {
       "marketplace": {

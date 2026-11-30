@@ -3186,11 +3186,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Trouvez-vous utile le finding Saropa Lints ? Un petit avis ou une note aide les autres développeurs à le découvrir, et cela motive vraiment les personnes qui le construisent. Chacun compte ! Si cela pourrait être plus utile, veuillez ouvrir un rapport de problème. [Voir la page du magasin]({storeUrl}) · [Signaler un problème]({issuesUrl})",
       "marketplace": "Noter sur le Marketplace",
-      "openVsx": "Noter sur Open VSX",
-      "dismiss": "Pas maintenant",
-      "never": "Ne plus demander"
+      "openVsx": "Noter sur Open VSX"
     },
     "helpHub": {
       "marketplace": {

@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints jest darmowy i open source. Szybka ocena lub recenzja pomaga innym programistom go odkryć, a opinie i zgłoszenia błędów na GitHubie sprawiają, że jest coraz lepszy.",
       "marketplace": "Oceń w Marketplace",
-      "openVsx": "Oceń w Open VSX",
-      "dismiss": "Nie teraz",
-      "never": "Nie pytaj ponownie"
+      "openVsx": "Oceń w Open VSX"
     },
     "helpHub": {
       "marketplace": {

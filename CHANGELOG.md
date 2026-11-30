@@ -74,6 +74,10 @@ Findings from the localization rules now reach Saropa Translate, the translation
 
 - Findings from the Localization rules (hardcoded UI text, locale-blind formatting, joined message strings) are marked as translation findings in the file the extension shares with the other Saropa tools, so Saropa Translate can show them as text not yet in a catalog; no action required.
 
+### Changed (Extension)
+
+- The request to rate the extension now appears at most once, with only the Marketplace and Open VSX buttons and not at all for anyone who already saw the earlier one, so it no longer keeps coming back (its new wording shows in English until translations are updated); no action required.
+
 ### Internal
 
 - The extension package file is now always named after the extension version rather than the package version, and publishing an existing package reads its version and pre-release channel from inside the file.

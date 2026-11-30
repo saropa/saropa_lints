@@ -116,12 +116,9 @@ void main() {
 
   test('URLs match extension/src/ratePrompt.ts', () {
     final ts = File('extension/src/ratePrompt.ts').readAsStringSync();
-    for (final url in [
-      kMarketplaceListingUrl,
-      kMarketplaceReviewUrl,
-      kOpenVsxReviewUrl,
-      kIssuesUrl,
-    ]) {
+    // Only the review URLs are shared: the extension has no store listing or
+    // issue tracker link in its rating popup.
+    for (final url in [kMarketplaceReviewUrl, kOpenVsxReviewUrl]) {
       expect(ts, contains("'$url'"));
     }
     final pubspec = File('pubspec.yaml').readAsStringSync();

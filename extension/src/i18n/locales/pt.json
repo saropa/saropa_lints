@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "O Saropa Lints é gratuito e de código aberto. Uma avaliação ou resenha rápida ajuda outros desenvolvedores a descobri-lo, e feedback e relatórios de bugs no GitHub o mantêm em constante melhoria.",
       "marketplace": "Avaliar no Marketplace",
-      "openVsx": "Avaliar no Open VSX",
-      "dismiss": "Agora não",
-      "never": "Não perguntar novamente"
+      "openVsx": "Avaliar no Open VSX"
     },
     "helpHub": {
       "marketplace": {

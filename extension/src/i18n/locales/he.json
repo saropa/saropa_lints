@@ -3186,11 +3186,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "האם מצאת את ה-Finding Saropa Lints מועיל? דירוג או ביקורת מהירה עוזרים למש발ים אחרים למצוא את זה, ומעודדים את האנשים שמייצרים אותו. כל אחד חשוב! אם הוא יכול להיות יותר מועיל, אנא הגיש דוח בעיה. [הצגת דף המוצרים]({storeUrl}) · [דיווח על בעיה]({issuesUrl})",
       "marketplace": "דרגו ב-Marketplace",
-      "openVsx": "דרגו ב-Open VSX",
-      "dismiss": "לא עכשיו",
-      "never": "אל תשאל שוב"
+      "openVsx": "דרגו ב-Open VSX"
     },
     "helpHub": {
       "marketplace": {

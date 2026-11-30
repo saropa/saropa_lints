@@ -3186,11 +3186,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "¿Encuentra útil el hallazgo Saropa Lints? Una calificación rápida o reseña ayuda a otros desarrolladores a encontrarlo, y realmente motiva a las personas que lo construyen. Cada uno cuenta! Si pudiera ser más útil, por favor, abra un informe de problema. [Ver la página de la tienda]({storeUrl}) · [Reportar un problema]({issuesUrl})",
       "marketplace": "Valorar en Marketplace",
-      "openVsx": "Valorar en Open VSX",
-      "dismiss": "No ahora",
-      "never": "No volver a preguntar"
+      "openVsx": "Valorar en Open VSX"
     },
     "helpHub": {
       "marketplace": {

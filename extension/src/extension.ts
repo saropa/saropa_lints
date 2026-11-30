@@ -1009,8 +1009,8 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
           updateAllStatusBars(data);
           updateContext(getConfig().get<boolean>('enabled', true) ?? true, issuesProvider.hasViolations());
           runCelebrationIfNeeded(context.workspaceState, root, history, appended);
-          // After a successful scan, check whether the user has hit the
-          // threshold to be asked for a store rating / review.
+          // After a successful scan, ask for a store rating (once ever), so the
+          // user has seen results before being asked.
           void maybePromptForRating(context);
 
           // Fire the deferred tier-change toast now that live diagnostics

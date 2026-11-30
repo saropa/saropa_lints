@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints ใช้ฟรีและเป็นโอเพนซอร์ส การให้คะแนนหรือรีวิวสั้น ๆ ช่วยให้นักพัฒนาคนอื่นค้นพบได้ และข้อเสนอแนะกับรายงานบั๊กบน GitHub ช่วยให้ดียิ่งขึ้นเรื่อย ๆ",
       "marketplace": "ให้คะแนนบน Marketplace",
-      "openVsx": "ให้คะแนนบน Open VSX",
-      "dismiss": "ไม่ตอนนี้",
-      "never": "ไม่ต้องถามอีก"
+      "openVsx": "ให้คะแนนบน Open VSX"
     },
     "helpHub": {
       "marketplace": {

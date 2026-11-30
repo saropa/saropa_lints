@@ -3186,11 +3186,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Temukan Saropa Lints bermanfaat? Penilaian atau ulasan singkat membantu pengembang lain menemukannya, dan benar-benar memotivasi orang-orang yang membangunnya. Setiap satu berarti banyak! Jika bisa lebih bermanfaat, mohon laporkan masalahnya. [Lihat halaman toko]({storeUrl}) · [Laporkan masalah]({issuesUrl})",
       "marketplace": "Beri peringkat di Marketplace",
-      "openVsx": "Beri peringkat di Open VSX",
-      "dismiss": "Tidak sekarang",
-      "never": "Jangan tanya lagi"
+      "openVsx": "Beri peringkat di Open VSX"
     },
     "helpHub": {
       "marketplace": {

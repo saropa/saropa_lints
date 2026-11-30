@@ -3177,11 +3177,8 @@
   },
   "rate": {
     "nudge": {
-      "message": "Saropa Lints مفت اور اوپن سورس ہے۔ ایک فوری ریٹنگ یا جائزہ دوسرے ڈویلپرز کو اسے دریافت کرنے میں مدد دیتا ہے، اور GitHub پر رائے اور بگ رپورٹس اسے مسلسل بہتر بناتی ہیں۔",
       "marketplace": "Marketplace پر ریٹ کریں",
-      "openVsx": "Open VSX پر ریٹ کریں",
-      "dismiss": "نہ اب",
-      "never": "دوبارہ نہ پوچھیں"
+      "openVsx": "Open VSX پر ریٹ کریں"
     },
     "helpHub": {
       "marketplace": {

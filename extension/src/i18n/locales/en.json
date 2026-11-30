@@ -3186,11 +3186,9 @@
   },
   "rate": {
     "nudge": {
-      "message": "Finding Saropa Lints helpful? A quick rating or review helps other developers find it, and it really motivates the people building it. Every one counts! If it could be more helpful, please raise an issue report. [View the store page]({storeUrl}) · [Report an issue]({issuesUrl})",
+      "message": "Finding {name} helpful? A quick rating or review helps other developers find it, and it really motivates the people building it. Every one counts!",
       "marketplace": "Rate on Marketplace",
-      "openVsx": "Rate on Open VSX",
-      "dismiss": "Not now",
-      "never": "Don’t ask again"
+      "openVsx": "Rate on Open VSX"
     },
     "helpHub": {
       "marketplace": {

@@ -11,8 +11,7 @@ import 'package:path/path.dart' as p;
 
 import '../config/top_level_scalar.dart';
 
-/// Store listing page (not the review tab). Must equal
-/// `MARKETPLACE_LISTING_URL` in `extension/src/ratePrompt.ts`.
+/// Store listing page (not the review tab). Used by the CLI notice only.
 const String kMarketplaceListingUrl =
     'https://marketplace.visualstudio.com/items?itemName=saropa.saropa-lints';
 
@@ -33,8 +32,7 @@ const String kNoRatePromptFlag = '--no-rate-prompt';
 const String kRatePromptConfigKey = 'rate_prompt';
 
 /// Where to report what would make the package more helpful. Must equal
-/// `issue_tracker` in `pubspec.yaml` and `ISSUES_URL` in
-/// `extension/src/ratePrompt.ts`.
+/// `issue_tracker` in `pubspec.yaml` (a test fails if they drift).
 const String kIssuesUrl = 'https://github.com/saropa/saropa_lints/issues';
 
 /// The exact notice printed: why it matters, where to go, how to stop it.
