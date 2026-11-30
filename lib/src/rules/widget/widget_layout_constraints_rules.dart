@@ -12,6 +12,8 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+// DartObject: reading evaluated constant insets in PreferClipBehaviorRule.
+import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 import '../../saropa_lint_rule.dart';
@@ -3327,24 +3329,40 @@ class AvoidOpacityMisuseRule extends SaropaLintRule {
   }
 }
 
-/// Warns when widgets don't specify clipBehavior for performance.
+/// Warns when a `Stack` with a positioned child omits `clipBehavior`.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v4
+/// Since: v1.4.2 | Updated: v17.13.0 | Rule version: v5
 ///
-/// Explicit clipBehavior helps optimize rendering.
+/// `Stack` defaults to `Clip.hardEdge`, so a positioned child that reaches
+/// outside the stack is cut off without any code saying so. Stating
+/// `clipBehavior` records whether that is intended.
+///
+/// Not reported, because the default has no visible effect or is the point of
+/// the widget:
+/// - `Stack` with no positioned child. `RenderStack` tests only positioned
+///   children for overflow, so nothing else can cause a clip.
+/// - Positioned children whose insets on all four sides are non-negative
+///   constants (including `Positioned.fill`). Accepted miss: a `left`/`top`
+///   inset larger than the stack itself still places the child outside
+///   (`RenderStack` clamps its size to zero but keeps that offset), and the
+///   stack's size is not known statically.
+/// - Children that cannot be identified from the source: custom widgets, list
+///   variables, and generated children (`map(...).toList()`, `List.generate`).
+/// - `Container`, whose default is already `Clip.none`.
+/// - `ClipRect` / `ClipRRect` / `ClipOval`, which exist to clip.
 ///
 /// **BAD:**
 /// ```dart
 /// Stack(
-///   children: [OverflowingWidget()],
+///   children: [Positioned(top: -4, right: -4, child: badge)],
 /// )
 /// ```
 ///
 /// **GOOD:**
 /// ```dart
 /// Stack(
-///   clipBehavior: Clip.none, // Intentionally allow overflow
-///   children: [OverflowingWidget()],
+///   clipBehavior: Clip.none, // The badge is meant to hang over the edge
+///   children: [Positioned(top: -4, right: -4, child: badge)],
 /// )
 /// ```
 class PreferClipBehaviorRule extends SaropaLintRule {
@@ -3371,18 +3389,21 @@ class PreferClipBehaviorRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_clip_behavior',
-    '[prefer_clip_behavior] Widget does not specify clipBehavior explicitly. Default clipping wastes rendering performance when no overflow occurs, and obscures whether overflow is intentionally allowed or prevented. {v4}',
+    '[prefer_clip_behavior] Stack has a positioned child but does not specify clipBehavior. The default, Clip.hardEdge, silently cuts off any part of that child that falls outside the Stack, and the code does not show whether that is intended. {v5}',
     correctionMessage:
-        'Add clipBehavior: Clip.none or Clip.hardEdge. Test on multiple screen sizes to verify the layout adapts correctly.',
+        'Add clipBehavior: Clip.none to let the child paint outside the Stack, or clipBehavior: Clip.hardEdge to state that it is meant to be cut off.',
     severity: DiagnosticSeverity.INFO,
   );
 
-  static const Set<String> _clippableWidgets = <String>{
-    'Stack',
-    'Container',
-    'ClipRect',
-    'ClipRRect',
-    'ClipOval',
+  /// Framework widgets that give a `Stack` child positioned parent data, which
+  /// is the only way `RenderStack` ever records visual overflow.
+  static const Set<String> _positionedTypes = <String>{
+    'Positioned',
+    'PositionedDirectional',
+    'AnimatedPositioned',
+    'AnimatedPositionedDirectional',
+    'PositionedTransition',
+    'RelativePositionedTransition',
   };
 
   @override
@@ -3391,21 +3412,103 @@ class PreferClipBehaviorRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     context.addInstanceCreationExpression((InstanceCreationExpression node) {
-      final String typeName = node.constructorName.type.name.lexeme;
-      if (!_clippableWidgets.contains(typeName)) return;
+      // Only Stack: Container already defaults to Clip.none, and the Clip*
+      // widgets are written precisely in order to clip.
+      if (node.constructorName.type.name.lexeme != 'Stack') return;
 
-      bool hasClipBehavior = false;
+      Expression? children;
       for (final Argument arg in node.argumentList.arguments) {
-        if (arg is NamedArgument && arg.name.lexeme == 'clipBehavior') {
-          hasClipBehavior = true;
-          break;
-        }
+        if (arg is! NamedArgument) continue;
+        // An explicit value already states the intent.
+        if (arg.name.lexeme == 'clipBehavior') return;
+        if (arg.name.lexeme == 'children') children = arg.argumentExpression;
       }
 
-      if (!hasClipBehavior) {
+      // Report only on positive evidence that something could be clipped.
+      if (children != null && _mayOverflow(children)) {
         reporter.atNode(node.constructorName, code);
       }
     });
+  }
+
+  /// Whether [element] (the `children` list or one entry of it) can place a
+  /// positioned child outside the stack.
+  ///
+  /// Walks only the syntax that contributes entries to this list, so a
+  /// `Positioned` belonging to a nested `Stack` is not counted against the
+  /// outer one. Anything unrecognized counts as safe, to avoid false positives.
+  static bool _mayOverflow(CollectionElement element) {
+    // `if` is handled first because its `else` branch is optional.
+    if (element is IfElement) {
+      final CollectionElement? otherwise = element.elseElement;
+      return _mayOverflow(element.thenElement) ||
+          (otherwise != null && _mayOverflow(otherwise));
+    }
+    return switch (element) {
+      ListLiteral() => element.elements.any(_mayOverflow),
+      SpreadElement() => _mayOverflow(element.expression),
+      ForElement() => _mayOverflow(element.body),
+      NullAwareElement() => _mayOverflow(element.value),
+      ParenthesizedExpression() => _mayOverflow(element.expression),
+      ConditionalExpression() =>
+        _mayOverflow(element.thenExpression) ||
+            _mayOverflow(element.elseExpression),
+      SwitchExpression() => element.cases.any(
+        (SwitchExpressionCase c) => _mayOverflow(c.expression),
+      ),
+      // `a ?? b` can put either operand in the list.
+      BinaryExpression()
+          when element.operator.type == TokenType.QUESTION_QUESTION =>
+        _mayOverflow(element.leftOperand) || _mayOverflow(element.rightOperand),
+      InstanceCreationExpression() => _isUnpinnedPositioned(element),
+      _ => false,
+    };
+  }
+
+  /// Whether [node] is a positioned widget that is not held inside the stack.
+  ///
+  /// Non-negative insets on both horizontal and both vertical sides size the
+  /// child to fit within the stack, so the default clip does not engage (short
+  /// of an inset larger than the stack, an accepted miss). Any missing,
+  /// negative, or non-constant inset leaves overflow possible.
+  static bool _isUnpinnedPositioned(InstanceCreationExpression node) {
+    final String typeName = node.constructorName.type.name.lexeme;
+    if (!_positionedTypes.contains(typeName)) return false;
+
+    final Map<String, Expression> args = <String, Expression>{
+      for (final Argument arg in node.argumentList.arguments)
+        if (arg is NamedArgument) arg.name.lexeme: arg.argumentExpression,
+    };
+    // `Positioned.fill` defaults every omitted inset to zero.
+    final bool isFill = node.constructorName.name?.name == 'fill';
+
+    bool isInside(String side) {
+      final Expression? value = args[side];
+      if (value == null) return isFill;
+      return _isNonNegativeConstant(value);
+    }
+
+    // Physical (left/right) or logical (start/end) sides, depending on which
+    // widget or constructor was used.
+    final bool horizontal =
+        (isInside('left') && isInside('right')) ||
+        (isInside('start') && isInside('end'));
+    return !(horizontal && isInside('top') && isInside('bottom'));
+  }
+
+  /// Whether [expression] is a compile-time number that is zero or more.
+  ///
+  /// Evaluates the constant rather than matching literal syntax, so a named
+  /// spacing constant counts the same as the number it stands for. A value that
+  /// is only known at run time returns false, because its sign is unknown.
+  static bool _isNonNegativeConstant(Expression expression) {
+    // Parentheses do not change the value, so look through them first.
+    final DartObject? constant = expression.unParenthesized
+        .computeConstantValue()
+        ?.value;
+    // Each accessor returns null for the other numeric type.
+    final num? number = constant?.toDoubleValue() ?? constant?.toIntValue();
+    return number != null && number >= 0;
   }
 }
 

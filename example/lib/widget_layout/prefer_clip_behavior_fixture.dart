@@ -105,18 +105,56 @@
 
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
-final children = <Widget>[];
-
-// BAD: Should trigger prefer_clip_behavior
-// expect_lint: prefer_clip_behavior
-void _bad1321() {
-  Stack(children: [OverflowingWidget()]);
+// The rule only runs on files it detects as widget files.
+class ClipBehaviorHost extends StatelessWidget {
+  const ClipBehaviorHost({super.key});
 }
 
-// GOOD: Should NOT trigger prefer_clip_behavior
-void _good1321() {
+// BAD: a negative offset hangs the child outside the Stack.
+void _badNegativeOffset() {
+  // expect_lint: prefer_clip_behavior
+  Stack(children: [Positioned(top: -4, right: -4, child: Text('1'))]);
+}
+
+// BAD: only two sides are fixed, so a large child can still overflow.
+void _badPartlyPinned(bool show) {
+  // expect_lint: prefer_clip_behavior
+  Stack(children: [if (show) Positioned(top: 0, left: 0, child: Text('1'))]);
+}
+
+// GOOD: the intent is stated.
+void _goodExplicit() {
   Stack(
     clipBehavior: Clip.none, // Intentionally allow overflow
-    children: [OverflowingWidget()],
+    children: [Positioned(top: -4, child: Text('1'))],
   );
+}
+
+// GOOD: no positioned child, so the default never clips.
+void _goodUnpositionedChildren() {
+  Stack(
+    children: [
+      Opacity(opacity: 0, child: Text('0')),
+      Align(alignment: Alignment.centerLeft, child: Text('Now')),
+    ],
+  );
+}
+
+// GOOD: all four insets keep the child inside the Stack.
+void _goodPinnedInside() {
+  Stack(
+    children: [
+      Positioned(top: 0, right: 0, bottom: 0, left: 0, child: Text('1')),
+    ],
+  );
+}
+
+// GOOD: Container already defaults to Clip.none.
+void _goodContainer() {
+  Container(width: 10, height: 10);
+}
+
+// GOOD: a clip widget exists to clip; its default is intended.
+void _goodClipWidget() {
+  ClipRRect(child: Text('1'));
 }

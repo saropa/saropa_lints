@@ -84,6 +84,8 @@ The warning about cache stampedes now appears only where a shared cache is reall
 - `require_isolate_for_heavy` and `avoid_expensive_build` now skip `parse` calls only when they come from `dart:core` or `intl` (and `require_isolate_for_heavy` also skips `Object.hash`), so your own parsers are reported whatever they return; review any new warnings.
 - `avoid_cache_stampede` now reports caches filled through `??=`, `addAll`, `update`, `await for` or a local alias, and classes with an unrelated pending field, and no longer counts waits inside closures, in another `if`, `switch` or ternary branch, or in branches that return or throw before the write. It also skips maps on local or parameter objects and `bool` busy flags, and catches nullable maps and fallback writes in `catch`; review any new warnings.
 - `prefer_binary_format` no longer warns in projects without a Flutter dependency unless the file imports Flutter or `pubspec.yaml` cannot be read; no action required.
+- `prefer_clip_behavior` now reports only a `Stack` whose `children` directly include a positioned widget that can reach outside it (generated children, such as from `map` or `List.generate`, are not checked), and no longer reports `Container` or clip widgets. Ignore comments added for the dropped cases can be removed, but remove a `clipBehavior` argument only if it equals the widget's default or sits on a `Stack` with no positioned child, including inside custom widgets.
+- `avoid_listview_without_item_extent` no longer reports lists whose self-sizing rows (such as `ListTile`) come from a helper method or function, a local variable, or a named constructor like `SwitchListTile.adaptive`, so ignore comments added for them can be removed.
 
 ### Internal
 
