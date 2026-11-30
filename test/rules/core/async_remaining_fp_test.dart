@@ -23,6 +23,19 @@ import 'package:test/test.dart';
 
 import '../../support/resolved_rule_harness.dart';
 
+/// Wraps [classBody] (constructors plus an `at` field) in a class whose field
+/// is serialized in a storage context, so each case differs only in the body.
+String _entrySource(String classBody) =>
+    '''
+class Entry {
+$classBody
+}
+
+Map<String, Object?> toJson(Entry e) => {
+  'at': e.at?.toIso8601String(),
+};
+''';
+
 void main() {
   group('avoid_dialog_context_after_async', () {
     // A guarded pop must stay silent. The mounted check sits BEFORE the pop in
@@ -138,8 +151,8 @@ class Ui {
     // (for any non-private class, including the report's own reproducer) a
     // construction site in another file/part this scan can never see. That
     // approximation was found to still miss several of those paths and was
-    // removed rather than patched further, so field access is always
-    // flagged — this rule is only PARTIALLY fixed relative to the report.
+    // removed rather than patched further, so a caller-supplied field stays
+    // flagged unless the class itself asserts it (see the cases below).
     test('still fires (NOT fixed) on a constructor-promoted field whose '
         'only visible construction site is already UTC', () async {
       final codes = await reportedRuleCodes(PreferUtcForStorageRule(), '''
@@ -210,6 +223,105 @@ Map<String, Object?> toJson(Entry e) => {
         expect(codes, contains('prefer_utc_for_storage'));
       },
     );
+
+    // A caller-supplied value (`this.at`) cannot be traced, but the class can
+    // state the invariant itself with an initializer-list assert. Each case is
+    // a class body whose `at` field is serialized by the same top-level toJson.
+    const Map<String, String> asserted = <String, String>{
+      'initializing formal with assert': '''
+  Entry({required this.at}) : assert(at.isUtc);
+  final DateTime at;''',
+      'assert with a message, joined by &&': '''
+  Entry(this.at) : assert(at.year > 0 && at.isUtc, 'UTC required');
+  final DateTime at;''',
+      'nullable field with a null-or-UTC assert': '''
+  Entry(this.at) : assert(at == null || at.isUtc);
+  final DateTime? at;''',
+      'field copied from an asserted parameter': '''
+  Entry(DateTime now) : assert(now.isUtc), at = now;
+  final DateTime at;''',
+      'one constructor assigns null, the other asserts': '''
+  Entry(this.at) : assert(at == null || at.isUtc);
+  Entry.empty() : at = null;
+  final DateTime? at;''',
+      'DateTime.timestamp() in the initializer list': '''
+  Entry() : at = DateTime.timestamp();
+  final DateTime at;''',
+      'from-epoch constructor with isUtc: true': '''
+  Entry(int ms) : at = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  final DateTime at;''',
+    };
+    asserted.forEach((String label, String body) {
+      test('does NOT fire: $label', () async {
+        final codes = await reportedRuleCodes(
+          PreferUtcForStorageRule(),
+          _entrySource(body),
+        );
+        expect(codes, isNot(contains('prefer_utc_for_storage')));
+      });
+    });
+
+    // Positive guards: shapes that look like the escape hatch but do not
+    // prove the stored value is UTC.
+    const Map<String, String> unproven = <String, String>{
+      'only one of two constructors asserts': '''
+  Entry(this.at) : assert(at.isUtc);
+  Entry.unchecked(this.at);
+  final DateTime at;''',
+      'non-final field': '''
+  Entry(this.at) : assert(at.isUtc);
+  DateTime at;''',
+      'late final field': '''
+  Entry(this.at) : assert(at.isUtc);
+  late final DateTime at;''',
+      'assert on a different parameter': '''
+  Entry(this.at, DateTime other) : assert(other.isUtc);
+  final DateTime at;''',
+      'assert on a static getter that is then copied': '''
+  static DateTime get clock => DateTime.now();
+  Entry() : assert(clock.isUtc), at = clock;
+  final DateTime at;''',
+      'negated assert': '''
+  Entry(this.at) : assert(!at.isUtc);
+  final DateTime at;''',
+      'assert weakened by ||': '''
+  Entry(this.at) : assert(at.year > 2000 || at.isUtc);
+  final DateTime at;''',
+      'field converted to local from an asserted parameter': '''
+  Entry(DateTime now) : assert(now.isUtc), at = now.toLocal();
+  final DateTime at;''',
+      'from-epoch constructor without isUtc': '''
+  Entry(int ms) : at = DateTime.fromMillisecondsSinceEpoch(ms);
+  final DateTime at;''',
+      'from-epoch constructor with a non-literal isUtc': '''
+  Entry(int us, bool utc)
+    : at = DateTime.fromMicrosecondsSinceEpoch(us, isUtc: utc);
+  final DateTime at;''',
+    };
+    unproven.forEach((String label, String body) {
+      test('still fires: $label', () async {
+        final codes = await reportedRuleCodes(
+          PreferUtcForStorageRule(),
+          _entrySource(body),
+        );
+        expect(codes, contains('prefer_utc_for_storage'));
+      });
+    });
+
+    // A null-check read (`at!`) of an asserted nullable field is the same read.
+    test('does NOT fire on a null-checked read of an asserted field', () async {
+      final codes = await reportedRuleCodes(PreferUtcForStorageRule(), '''
+class Entry {
+  Entry(this.at) : assert(at == null || at.isUtc);
+  final DateTime? at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'at': at!.toIso8601String(),
+  };
+}
+''');
+      expect(codes, isNot(contains('prefer_utc_for_storage')));
+    });
 
     // Local-variable counterpart of the fix that IS sound: a `final` local
     // whose initializer is UTC, referenced later by a bare identifier with

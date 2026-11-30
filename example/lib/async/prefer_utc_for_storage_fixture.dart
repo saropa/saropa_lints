@@ -183,9 +183,9 @@ class JsonEncoder {
 // through `super(...)`, mixin-application class aliases, tear-offs, and —
 // for any non-private class — construction sites in other files/parts a
 // single-file scan can never see), so it was removed rather than patched
-// further. A field's `.toIso8601String()` call is flagged even when every
-// construction site visible in this file is UTC, exactly like the shape
-// from the originating bug report.
+// further. A caller-supplied field with no `assert(x.isUtc)` is flagged even
+// when every construction site visible in this file is UTC, exactly like the
+// shape from the originating bug report.
 class HostStatement {
   const HostStatement({required this.at});
 
@@ -221,3 +221,65 @@ class LocalEntry {
 }
 
 HostStatement makeHostStatement() => HostStatement(at: DateTime.now().toUtc());
+
+// GOOD: caller supplies the value and the class asserts it is UTC. The
+// constructor cannot be const, because `isUtc` is not a constant expression.
+class AssertedStatement {
+  AssertedStatement({required this.at}) : assert(at.isUtc);
+
+  final DateTime at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'at': at.toIso8601String(),
+  };
+}
+
+// GOOD: nullable field, asserted UTC whenever it is present.
+class AssertedNullable {
+  AssertedNullable({this.at}) : assert(at == null || at.isUtc);
+
+  final DateTime? at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'at': at?.toIso8601String(),
+  };
+}
+
+// GOOD: UTC-producing constructors, and a null that stores no timestamp.
+class UtcConstructed {
+  UtcConstructed() : at = DateTime.timestamp();
+  UtcConstructed.fromEpoch(int ms)
+    : at = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  UtcConstructed.empty() : at = null;
+
+  final DateTime? at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'at': at?.toIso8601String(),
+  };
+}
+
+// BAD: only one of the two constructors asserts the invariant.
+class HalfAsserted {
+  HalfAsserted(this.at) : assert(at.isUtc);
+  HalfAsserted.unchecked(this.at);
+
+  final DateTime at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    // expect_lint: prefer_utc_for_storage
+    'at': at.toIso8601String(),
+  };
+}
+
+// BAD: a non-final field can be reassigned after the constructor assert.
+class MutableAsserted {
+  MutableAsserted(this.at) : assert(at.isUtc);
+
+  DateTime at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    // expect_lint: prefer_utc_for_storage
+    'at': at.toIso8601String(),
+  };
+}

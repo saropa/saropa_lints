@@ -66,6 +66,18 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.13.0] — Unreleased
+
+The warning about cache stampedes now appears only where a shared cache is really looked up and then filled after waiting, so code that just builds a result map is left alone. A date field that a class asserts is in universal time can now be saved without a warning. Server and command-line code is no longer told to move work off a user interface it does not have. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-13-0)
+
+### Fixed
+
+- `prefer_utc_for_storage` now accepts a final date field that its constructors assert is UTC (a check that runs only when asserts are enabled, not in release builds), so such a field no longer needs a suppression. A caller's `.toUtc()` still warns until you add `assert(field.isUtc)`, or `assert(field == null || field.isUtc)` for a nullable field, to the initializer list of every non-redirecting generative constructor, removing `const` if the constructor is const.
+- `avoid_cache_stampede` no longer reports async methods that have no cache, such as ones that only assemble a local result map, so its warnings point at real duplicate fetches; no action required.
+- `require_isolate_for_heavy` no longer warns in server or command-line code that has no user interface to freeze, so those projects can drop the ignore comments added for it; no action required.
+
+---
+
 ## [17.12.0]
 
 Findings from the localization rules now reach Saropa Translate, the translation tool in the Saropa Suite, so it can list hardcoded text that belongs in a translation catalog. Lint rules behave as before. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-12-0)

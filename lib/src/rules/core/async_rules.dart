@@ -2000,7 +2000,7 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 
 /// Warns when DateTime is stored or serialized without converting to UTC.
 ///
-/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v4
+/// Since: v2.0.0 | Updated: v17.13.0 | Rule version: v5
 ///
 /// Local DateTime values contain timezone offset information that becomes
 /// invalid when restored in a different timezone. A timestamp saved as
@@ -2012,6 +2012,23 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 /// The rule detects DateTime serialization methods (`toIso8601String()`,
 /// `millisecondsSinceEpoch`, `microsecondsSinceEpoch`) when used inside
 /// storage contexts (database operations, JSON serialization, caching).
+///
+/// A `final`, non-`late` field is accepted as UTC in two cases. Its
+/// declaration initializer is a UTC expression; or, with no such initializer,
+/// every generative constructor assigns it a UTC expression or `null`, or
+/// asserts it in the initializer list. A nullable field needs
+/// `assert(at == null || at.isUtc)`; a non-nullable one `assert(at.isUtc)`.
+/// Redirecting and factory constructors are skipped, because the constructor
+/// they reach is checked itself.
+///
+/// An assert is a declared invariant, not a proof: it runs only when asserts
+/// are enabled and is stripped from release builds. It is not legal in a
+/// `const` constructor. Constructor callers are never traced, so a caller's
+/// `.toUtc()` still warns until the class adds the assert.
+///
+/// Limitation: only the declaring class is checked. A subclass or implementer
+/// that overrides the field's getter with a non-UTC value is not detected, so
+/// serializing such a read is wrongly accepted.
 ///
 /// **Quick fix available:** Inserts `.toUtc()` before the serialization call.
 ///
@@ -2037,6 +2054,13 @@ class RequireFeatureFlagDefaultRule extends SaropaLintRule {
 ///
 /// // SharedPreferences - UTC for cross-device sync
 /// prefs.setString('lastSync', DateTime.now().toUtc().toIso8601String());
+///
+/// // Field set by the caller - the class states and checks the invariant
+/// class Entry {
+///   Entry({required this.at}) : assert(at.isUtc);
+///   final DateTime at;
+///   Map<String, dynamic> toJson() => {'at': at.toIso8601String()};
+/// }
 /// ```
 class PreferUtcForStorageRule extends SaropaLintRule {
   PreferUtcForStorageRule() : super(code: _code);
@@ -2068,8 +2092,15 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'prefer_utc_for_storage',
     '[prefer_utc_for_storage] Local time stored without UTC conversion '
-        'causes incorrect values when restored in different timezones. {v4}',
-    correctionMessage: 'Call .toUtc() before storing DateTime values.',
+        'causes incorrect values when restored in different timezones. {v5}',
+    // The second sentence names the only escape hatch for a field whose UTC
+    // value comes from the constructor's caller, which is never traced.
+    correctionMessage:
+        'Call .toUtc() before storing DateTime values. For a final field set '
+        'by a constructor parameter, assert(field.isUtc), or '
+        'assert(field == null || field.isUtc) if nullable, in the initializer '
+        'list of every non-redirecting generative constructor (not allowed in '
+        'a const constructor) also satisfies the rule.',
     severity: DiagnosticSeverity.WARNING,
   );
 
@@ -2183,8 +2214,8 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   }
 
   /// Whether [expr]'s OUTERMOST form is itself a UTC conversion — a bare
-  /// `.toUtc()` call, or a `DateTime.utc(...)` constructor invocation —
-  /// or UTC-preserving arithmetic (`.add(...)`/`.subtract(...)`) applied to
+  /// `.toUtc()` call, or a UTC-producing `DateTime` constructor
+  /// (see [_isUtcConstructor]) — or UTC-preserving arithmetic (`.add(...)`/`.subtract(...)`) applied to
   /// one. Structural (not text-based) so `DateTime.now().toUtc().toLocal()`
   /// correctly reads as NOT UTC: the outermost call is `.toLocal()`, even
   /// though the substring `.toUtc()` appears earlier in the expression.
@@ -2195,11 +2226,11 @@ class PreferUtcForStorageRule extends SaropaLintRule {
         unwrapped.argumentList.arguments.isEmpty) {
       return true;
     }
+    // The element check keeps a look-alike user type's `.utc()` reported.
     if (unwrapped is InstanceCreationExpression &&
-        unwrapped.constructorName.name?.name == 'utc') {
-      if (_isDartCoreDateTime(unwrapped.staticType)) {
-        return true;
-      }
+        _isDartCoreDateTime(unwrapped.staticType) &&
+        _isUtcConstructor(unwrapped)) {
+      return true;
     }
     // `.add(Duration)`/`.subtract(Duration)` preserve the UTC-ness of the
     // DateTime they're called on, so recurse into the receiver. Deliberately
@@ -2215,6 +2246,25 @@ class PreferUtcForStorageRule extends SaropaLintRule {
       }
     }
     return false;
+  }
+
+  /// Whether [creation], already known to build a `dart:core` `DateTime`,
+  /// always yields a UTC value: `utc(...)`, `timestamp()`, or a from-epoch
+  /// constructor given a literal `isUtc: true`. A non-literal `isUtc:`
+  /// argument cannot be verified, so it stays reported.
+  static bool _isUtcConstructor(InstanceCreationExpression creation) {
+    final String? name = creation.constructorName.name?.name;
+    if (name == 'utc' || name == 'timestamp') return true;
+    if (name != 'fromMillisecondsSinceEpoch' &&
+        name != 'fromMicrosecondsSinceEpoch') {
+      return false;
+    }
+    // These default to local time, so the flag must be spelled out as true.
+    return creation.argumentList.arguments.any((arg) {
+      if (arg is! NamedArgument || arg.name.lexeme != 'isUtc') return false;
+      final Expression value = arg.argumentExpression;
+      return value is BooleanLiteral && value.value;
+    });
   }
 
   /// Whether [type] is (possibly nullable) `dart:core`'s `DateTime` — a real
@@ -2266,18 +2316,15 @@ class PreferUtcForStorageRule extends SaropaLintRule {
   /// formals of generative constructors declared INSIDE the same class body.
   /// Subclasses, redirecting factories, mixin applications, tear-offs and
   /// other files can only reach those same constructors, never assign the
-  /// field themselves. So inspecting the class's own constructors is
-  /// complete. Anything unverifiable (`this.at` initializing formal, `late`,
-  /// non-final, class declared elsewhere) returns false => still reported.
+  /// field themselves. So inspecting the class's own constructors covers
+  /// every write to the field. It does not cover every read: a subclass (or
+  /// implementer) can override the field's getter with a non-UTC one, and this
+  /// check does not look for overrides, so such a read is wrongly accepted.
+  /// A value supplied by the caller (`this.at`) counts only when
+  /// that constructor asserts it is UTC. Anything unverifiable (no assert,
+  /// `late`, non-final, class declared elsewhere) returns false => reported.
   static bool _fieldIsAlwaysUtc(Expression target) {
-    // Pick the identifier that names the field in each read shape.
-    final SimpleIdentifier? name = target is SimpleIdentifier
-        ? target
-        : target is PrefixedIdentifier
-        ? target.identifier
-        : target is PropertyAccess
-        ? target.propertyName
-        : null;
+    final SimpleIdentifier? name = _readName(target);
     if (name == null) return false;
 
     // A field read resolves to its synthetic getter; `.variable` is the field.
@@ -2303,7 +2350,7 @@ class PreferUtcForStorageRule extends SaropaLintRule {
     if (init != null) return _expressionIsUtc(init);
 
     // (b) No declaration initializer: every generative, non-redirecting
-    // constructor must assign the field a UTC value in its initializer list.
+    // constructor must guarantee a UTC value for the field.
     bool sawConstructor = false;
     for (final ClassMember member in owner.bodyMembers) {
       if (member is! ConstructorDeclaration) continue;
@@ -2316,18 +2363,104 @@ class PreferUtcForStorageRule extends SaropaLintRule {
         continue;
       }
       sawConstructor = true;
-      bool utcAssigned = false;
-      for (final ConstructorInitializer i in member.initializers) {
-        if (i is ConstructorFieldInitializer &&
-            i.fieldName.name == variable.name &&
-            _expressionIsUtc(i.expression)) {
-          utcAssigned = true;
-        }
-      }
-      // Initializing formal (`this.at`) or missing/non-UTC assignment.
-      if (!utcAssigned) return false;
+      // One unproven constructor is enough to let a local time into the field.
+      if (!_constructorGuaranteesUtc(member, variable.name)) return false;
     }
     return sawConstructor;
+  }
+
+  /// The identifier naming what [target] reads (`at`, `e.at`, `this.at`), or
+  /// null for any other shape. A null-check (`at!`) or parentheses do not
+  /// change which field is read, so both are unwrapped.
+  static SimpleIdentifier? _readName(Expression target) {
+    Expression read = target.unParenthesized;
+    if (read is PostfixExpression && read.operator.type == TokenType.BANG) {
+      read = read.operand.unParenthesized;
+    }
+    if (read is SimpleIdentifier) return read;
+    if (read is PrefixedIdentifier) return read.identifier;
+    return read is PropertyAccess ? read.propertyName : null;
+  }
+
+  /// Whether [constructor] ensures the field named [field] holds no local
+  /// time: it assigns a UTC expression or `null`, or its initializer list
+  /// asserts that the parameter supplying the field is UTC.
+  static bool _constructorGuaranteesUtc(
+    ConstructorDeclaration constructor,
+    String? field,
+  ) {
+    // Names of the parameters whose value ends up in the field unchanged,
+    // starting with an initializing formal (`this.at`) for this field.
+    final Set<String> sources = <String>{
+      for (final FormalParameter p in constructor.parameters.parameters)
+        if (p is FieldFormalParameter && p.name.lexeme == field) field!,
+    };
+    for (final ConstructorInitializer i in constructor.initializers) {
+      if (i is! ConstructorFieldInitializer || i.fieldName.name != field) {
+        continue;
+      }
+      final Expression value = i.expression.unParenthesized;
+      // `: at = null` stores no timestamp, so it cannot store a local one;
+      // without this, an `Entry.empty()` constructor defeats the others.
+      if (value is NullLiteral || _expressionIsUtc(value)) return true;
+      // `: at = now` copies the parameter, so asserting `now` covers `at`.
+      // Parameters only: a static or top-level getter or variable can return a
+      // different value on the second read, so asserting it proves nothing.
+      if (value is SimpleIdentifier &&
+          constructor.parameters.parameters.any(
+            (FormalParameter p) => p.name?.lexeme == value.name,
+          )) {
+        sources.add(value.name);
+      }
+    }
+    // Only initializer-list asserts count: they sit in the signature and
+    // cannot be skipped by a branch or early return in a body.
+    return constructor.initializers.any(
+      (ConstructorInitializer i) =>
+          i is AssertInitializer && _conditionProvesUtc(i.condition, sources),
+    );
+  }
+
+  /// Whether [condition] being true implies that one of the values named in
+  /// [names] is UTC (or null, which serializes no timestamp at all).
+  static bool _conditionProvesUtc(Expression condition, Set<String> names) {
+    final Expression expr = condition.unParenthesized;
+    if (expr is BinaryExpression) {
+      final TokenType op = expr.operator.type;
+      // Either side of `&&` holding on its own is enough.
+      if (op == TokenType.AMPERSAND_AMPERSAND) {
+        return _conditionProvesUtc(expr.leftOperand, names) ||
+            _conditionProvesUtc(expr.rightOperand, names);
+      }
+      // `x == null || x.isUtc`: the only `||` form accepted, because any
+      // other left side could let a local time through.
+      return op == TokenType.BAR_BAR &&
+          _isNullTest(expr.leftOperand, names) &&
+          _conditionProvesUtc(expr.rightOperand, names);
+    }
+    // `x.isUtc` parses as a PrefixedIdentifier, `x!.isUtc` as PropertyAccess.
+    if (expr is PrefixedIdentifier) {
+      return expr.identifier.name == 'isUtc' &&
+          names.contains(expr.prefix.name);
+    }
+    if (expr is PropertyAccess && expr.propertyName.name == 'isUtc') {
+      Expression? receiver = expr.target?.unParenthesized;
+      if (receiver is PostfixExpression) receiver = receiver.operand;
+      return receiver is SimpleIdentifier && names.contains(receiver.name);
+    }
+    return false;
+  }
+
+  /// Whether [expr] is `x == null` for some `x` named in [names].
+  static bool _isNullTest(Expression expr, Set<String> names) {
+    final Expression test = expr.unParenthesized;
+    if (test is! BinaryExpression || test.operator.type != TokenType.EQ_EQ) {
+      return false;
+    }
+    final Expression left = test.leftOperand;
+    return left is SimpleIdentifier &&
+        names.contains(left.name) &&
+        test.rightOperand is NullLiteral;
   }
 
   /// Case 1: local variable declared `final` whose own initializer
