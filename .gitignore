@@ -85,7 +85,6 @@ agent-transcripts/
 AGENTS.md
 .claude/
 CLAUDE*.md
-CODEBASE_INDEX.md
 
 # Generated review queues (regenerated at publish time)
 plans/known_issues_review.md

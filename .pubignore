@@ -52,6 +52,7 @@ nul
 
 # Project management files
 CLAUDE.md
+CODEBASE_INDEX.md
 CHANGELOG_ARCHIVE.md
 changelog/
 articles/
