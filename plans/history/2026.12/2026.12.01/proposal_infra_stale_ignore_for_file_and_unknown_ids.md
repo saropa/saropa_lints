@@ -159,3 +159,13 @@ Tests: `test/scan/stale_ignore_for_file_test.dart` (new, 22 tests). The existing
 - **Decision: honor aliases in comments, or auto-rewrite `saropa_lints/<alias>`.** Either change starts hiding findings that are visible today. Both are reported only for now.
 - **Not done:** no table of retired or renamed ids exists. A rename with no `configAliases` entry shows only as `unknown` (when prefixed). `plans/PLAN_rule_id_package_first_rename.md` should add aliases for every renamed id. Directive text inside string literals is still not detected; the coverage gate keeps such lines.
 - **Reporter over-match (not changed):** `IgnoreUtils` still honors a rule name mentioned in rationale prose. The judging side treats that as an unplaceable hidden finding, so it never deletes a comment because of it. Narrowing the reporter changes suppression behavior and is out of scope here.
+
+---
+
+## Finish Report (2026-12-01)
+
+Items 1-3 (`ignore_for_file` judging, unknown/alias id audit, per-entry removal) shipped in commit `7488e076b`. This document was archived to history with items 4 (analyzer diagnostic) and the alias-honoring decision still open; both are recorded in the "Status 2026-12-01" section above.
+
+- The confirmed gap that renamed rule ids are not honored in ignore comments, and the requirement that every rename carry a `configAliases` entry, are tracked in `plans/PLAN_rule_id_package_first_rename.md` (Back-compat section).
+- The changelog entry for this work lives under `## [17.14.1] — Unreleased` (17.14.0 was already published).
+- Not verified: the extension diagnostics and quick fixes were never rendered in an Extension Development Host. Six new `en.json` keys await the publish-time locale regeneration.
