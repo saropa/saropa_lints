@@ -4450,7 +4450,7 @@ class AvoidBlockingDatabaseUiRule extends SaropaLintRule {
 
 /// Warns when arithmetic operations are performed on double for money.
 ///
-/// Since: v2.3.11 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.3.11 | Updated: v4.13.0 | Rule version: v4
 ///
 /// Alias: money_double, decimal_money, float_currency
 ///
@@ -4473,6 +4473,12 @@ class AvoidBlockingDatabaseUiRule extends SaropaLintRule {
 /// `totalWidth`, `widthTotal`, `trailingTotal`, or `frameRate` are not flagged
 /// as financial. `total` is a weak word — it only counts when paired with a
 /// true money word (`totalPrice`, `invoiceTotal`).
+///
+/// A bare `amount` is also the conventional name for a generic magnitude
+/// (`darken(double amount)`, `lerp(a, b, amount)`), so it only counts when
+/// something else is financial: the other operand (`amount + fee`,
+/// `amount * taxRate`), or the name receiving the result (`discount =
+/// amount * 0.15`, `double fee(double amount) => amount * 0.03`).
 class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
   AvoidMoneyArithmeticOnDoubleRule() : super(code: _code);
 
@@ -4493,7 +4499,7 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_money_arithmetic_on_double',
-    '[avoid_money_arithmetic_on_double] Floating point arithmetic on double values introduces rounding errors in financial calculations. For example, 0.1 + 0.2 yields 0.30000000000000004 instead of 0.3. This causes users to see incorrect totals, be charged wrong amounts, and produces accounting discrepancies that compound over multiple transactions and are difficult to trace. {v3}',
+    '[avoid_money_arithmetic_on_double] Floating point arithmetic on double values introduces rounding errors in financial calculations. For example, 0.1 + 0.2 yields 0.30000000000000004 instead of 0.3. This causes users to see incorrect totals, be charged wrong amounts, and produces accounting discrepancies that compound over multiple transactions and are difficult to trace. {v4}',
     correctionMessage:
         'Use int for cents, Decimal package, or money package for financial calculations.',
     severity: DiagnosticSeverity.WARNING,
@@ -4536,6 +4542,12 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
   /// asymmetry where leading `total` (totalWidth) was already exempt but
   /// trailing `total` (widthTotal) was not.
   static const Set<String> _weakMoneyPatterns = <String>{'total'};
+
+  /// The one money word that, standing alone as a whole identifier, is just as
+  /// often a generic magnitude (color, animation, geometry helpers). It is not
+  /// a [_weakMoneyPatterns] entry: that would silence `amount * taxRate`,
+  /// where `taxRate` is not financial by [_looksFinancial] on its own.
+  static const String _contextualMoneyWord = 'amount';
 
   static final RegExp _upperCaseRegex = RegExp(r'[A-Z]');
   static final RegExp _wordSplitRegex = RegExp(r'[_ ]+');
@@ -4581,6 +4593,100 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
     return false;
   }
 
+  /// True for `amount` / `_amount`, but not compounds such as `paymentAmount`.
+  static bool _isBareAmount(Expression operand) {
+    if (operand is! SimpleIdentifier) return false;
+    final List<String> words = _splitIdentifier(operand.name);
+    return words.length == 1 && words.first == _contextualMoneyWord;
+  }
+
+  /// True when [identifier] holds a word that is unambiguously about money, so
+  /// it can vouch for a bare `amount`. `amount` and `total` cannot vouch: both
+  /// are ambiguous themselves.
+  static bool _hasStrongMoneyWord(String identifier) {
+    return _splitIdentifier(identifier).any(
+      (String w) =>
+          w != _contextualMoneyWord &&
+          _moneyPatterns.contains(w) &&
+          !_weakMoneyPatterns.contains(w),
+    );
+  }
+
+  /// True when any identifier inside [expression] has a strong money word.
+  /// Searches the whole subtree so `amount * (1 + taxRate)` and
+  /// `amount + order.fee` stay reported.
+  static bool _mentionsMoney(Expression expression) {
+    if (expression is SimpleIdentifier) {
+      return _hasStrongMoneyWord(expression.name);
+    }
+    final _MoneyWordFinder finder = _MoneyWordFinder();
+    expression.visitChildren(finder);
+    return finder.found;
+  }
+
+  /// True when the name receiving the value of [node] is financial: a declared
+  /// variable, an assignment target, or the function returning it. Climbs only
+  /// through wrappers that keep the value a number derived from [node], so an
+  /// unrelated outer name (`budgetColor = tint(l - amount)`) does not count.
+  static bool _resultIsMoney(BinaryExpression node) {
+    AstNode current = node;
+    AstNode? parent = node.parent;
+    while (parent is ParenthesizedExpression ||
+        parent is BinaryExpression ||
+        parent is ConditionalExpression ||
+        // `(amount * 0.1).roundToDouble()`: only when we are the receiver.
+        (parent is MethodInvocation && parent.target == current)) {
+      current = parent!;
+      parent = current.parent;
+    }
+
+    if (parent is VariableDeclaration) {
+      return _hasStrongMoneyWord(parent.name.lexeme);
+    }
+    if (parent is AssignmentExpression) {
+      return _mentionsMoney(parent.leftHandSide);
+    }
+    if (parent is ReturnStatement || parent is ExpressionFunctionBody) {
+      return _enclosingFunctionIsMoney(parent!);
+    }
+    return false;
+  }
+
+  /// Checks the name of the nearest named function around a returned value.
+  /// A closure has no name of its own, so the search stops there.
+  static bool _enclosingFunctionIsMoney(AstNode returned) {
+    AstNode? current = returned.parent;
+    while (current != null) {
+      if (current is MethodDeclaration) {
+        return _hasStrongMoneyWord(current.name.lexeme);
+      }
+      if (current is FunctionDeclaration) {
+        return _hasStrongMoneyWord(current.name.lexeme);
+      }
+      if (current is FunctionExpression &&
+          current.parent is! FunctionDeclaration) {
+        return false;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// True when [operand] makes [node] financial arithmetic. A bare `amount`
+  /// needs corroboration from [other] or from the result's name; every other
+  /// financial identifier is enough by itself.
+  static bool _isMoneyOperand(
+    Expression operand,
+    Expression other,
+    BinaryExpression node,
+  ) {
+    if (operand is! SimpleIdentifier || !_looksFinancial(operand.name)) {
+      return false;
+    }
+    if (!_isBareAmount(operand)) return true;
+    return _mentionsMoney(other) || _resultIsMoney(node);
+  }
+
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
@@ -4592,21 +4698,12 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
       if (op != '+' && op != '-' && op != '*' && op != '/') return;
 
       // Check if either operand looks like money
-      bool isMoney = false;
-
-      final left = node.leftOperand;
-      if (left is SimpleIdentifier) {
-        isMoney = _looksFinancial(left.name);
+      final Expression left = node.leftOperand;
+      final Expression right = node.rightOperand;
+      if (!_isMoneyOperand(left, right, node) &&
+          !_isMoneyOperand(right, left, node)) {
+        return;
       }
-
-      if (!isMoney) {
-        final right = node.rightOperand;
-        if (right is SimpleIdentifier) {
-          isMoney = _looksFinancial(right.name);
-        }
-      }
-
-      if (!isMoney) return;
 
       // Check if any operand is a double
       final String? leftType = node.leftOperand.staticType?.element?.name;
@@ -4616,6 +4713,20 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
         reporter.atNode(node);
       }
     });
+  }
+}
+
+/// Finds a strong money word on any identifier below an expression, for
+/// [AvoidMoneyArithmeticOnDoubleRule]'s bare-`amount` corroboration.
+class _MoneyWordFinder extends RecursiveAstVisitor<void> {
+  /// Set once any visited identifier is unambiguously financial.
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (AvoidMoneyArithmeticOnDoubleRule._hasStrongMoneyWord(node.name)) {
+      found = true;
+    }
   }
 }
 

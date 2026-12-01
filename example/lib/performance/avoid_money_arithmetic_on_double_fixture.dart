@@ -163,3 +163,21 @@ double totalPrice = 9.99;
 double invoiceTotal = 100.0;
 double _bad813_totalPriceCalc = totalPrice * quantity;
 double _bad813_invoiceTotalCalc = invoiceTotal - discount;
+
+// GOOD: A bare "amount" is a generic magnitude (color/animation helpers) when
+// nothing else in the expression or receiving name is financial.
+double darken(double lightness, double amount) =>
+    (lightness - amount).clamp(0.0, 1.0);
+double lighten(double lightness, double amount) =>
+    (lightness + amount).clamp(0.0, 1.0);
+double lerpBy(double a, double b, double amount) => a + (b - a) * amount;
+
+// BAD: A bare "amount" with a money word beside it, or receiving the result.
+// expect_lint: avoid_money_arithmetic_on_double
+double _bad813_owed(double amount, double fee) => amount + fee;
+// expect_lint: avoid_money_arithmetic_on_double
+double _bad813_withTax(double amount, double taxRate) => amount * (1 + taxRate);
+// expect_lint: avoid_money_arithmetic_on_double
+double _bad813_fee(double amount) => amount * 0.029;
+// expect_lint: avoid_money_arithmetic_on_double
+double _bad813_net(double paymentAmount, double k) => paymentAmount - k;
