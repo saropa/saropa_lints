@@ -1114,6 +1114,8 @@ class PreferDefaultEnumCaseRule extends SaropaLintRule {
 /// ```
 /// Warns when await is preferred over .then() chains.
 ///
+/// Since: v2.7.0 | Updated: v17.14.0 | Rule version: v4
+///
 /// This is an **opinionated rule** - not included in any tier by default.
 ///
 /// **Pros of await:**
@@ -1150,8 +1152,6 @@ class PreferDefaultEnumCaseRule extends SaropaLintRule {
 /// unawaited(task().then(completer.complete));
 /// task().then(log).ignore();
 /// ```
-///
-/// Rule version: v4
 class PreferAwaitOverThenRule extends SaropaLintRule {
   PreferAwaitOverThenRule() : super(code: _code);
 

@@ -4854,7 +4854,7 @@ const Set<String> _stackPositionedTypes = <String>{
 
 /// Warns when a non-first `Stack` child has no explicit positioning.
 ///
-/// Since: v2.3.10 | Rule version: v3
+/// Since: v2.3.3 | Updated: v17.14.0 | Rule version: v3
 ///
 /// Silent when the `Stack` sets `alignment` or `fit`, and when at most one
 /// child can be non-positioned: that child is what sizes the `Stack`, wherever
