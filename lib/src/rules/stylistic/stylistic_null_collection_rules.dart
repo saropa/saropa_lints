@@ -2,6 +2,8 @@
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 
 import '../../saropa_lint_rule.dart';
 import '../../type_annotation_utils.dart';
@@ -588,9 +590,13 @@ class PreferNullableOverLateRule extends SaropaLintRule {
 
 /// Warns when .addAll() is used instead of spread operator.
 ///
-/// Since: v4.9.11 | Updated: v13.10.4 | Rule version: v3
+/// Since: v4.9.11 | Updated: v17.14.0 | Rule version: v4
 ///
 /// This is an **opinionated rule** - not included in any tier by default.
+///
+/// Reports only where a spread can replace the call: the receiver is a freshly
+/// built collection, or a local variable initialized with one. Any other
+/// receiver may be shared, so its identity must be kept.
 ///
 /// **Pros of spread:**
 /// - More declarative
@@ -622,6 +628,10 @@ class PreferNullableOverLateRule extends SaropaLintRule {
 /// void replaceAllWith(List<T> items) { clear(); addAll(items); }
 /// // addAll on a non-collection type (unrelated user-defined method).
 /// myBag.addAll(items);
+/// // Field, parameter or other existing collection — mutated in place.
+/// _items.addAll(more);
+/// // Work list also read or drained by the enclosing loop.
+/// while (stack.isNotEmpty) { stack.addAll(children(stack.removeLast())); }
 /// ```
 class PreferSpreadOverAddAllRule extends SaropaLintRule {
   PreferSpreadOverAddAllRule() : super(code: _code);
@@ -650,9 +660,9 @@ class PreferSpreadOverAddAllRule extends SaropaLintRule {
   // cspell:ignore addall
   static const LintCode _code = LintCode(
     'prefer_spread_over_addall',
-    '[prefer_spread_over_addall] Collection uses addAll() instead of the spread operator. The spread syntax [...list1, ...list2] is a declarative, expression-level merge that avoids mutation. {v3}',
+    '[prefer_spread_over_addall] Collection uses addAll() instead of the spread operator. The spread syntax [...list1, ...list2] is a declarative, expression-level merge that avoids mutation. {v4}',
     correctionMessage:
-        'Replace addAll() with the spread operator [...list1, ...list2] for a declarative, expression-level merge.',
+        'Replace addAll() with the spread operator [...list1, ...list2], or a collection-for [for (final x in xs) ...x] when accumulating in a loop.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -687,8 +697,137 @@ class PreferSpreadOverAddAllRule extends SaropaLintRule {
         return;
       }
 
+      // A spread builds a NEW collection, so it only replaces addAll when no
+      // one else can hold the receiver and no loop depends on its identity.
+      if (!_hasSpreadRewrite(node, target)) return;
+
       reporter.atNode(node);
     });
+  }
+
+  /// Whether [call] on [receiver] can be rewritten as a spread literal.
+  static bool _hasSpreadRewrite(MethodInvocation call, Expression receiver) {
+    // `<int>[]..addAll(x)`, `List.of(a)..addAll(b)`: nothing else holds it.
+    if (_isFreshCollection(receiver)) return true;
+
+    // Fields, getters, top-level variables, `map[k]!`, method results and
+    // `this` all name an existing object that must be mutated in place.
+    // (FP: `_items.addAll(more)` on a final field cannot be reassigned.)
+    if (receiver is! SimpleIdentifier) return false;
+    final Element? element = receiver.element;
+
+    // Parameters are excluded here too: the caller sees the mutation, while
+    // reassigning the parameter to a spread literal would be invisible to it.
+    if (element is! LocalVariableElement) return false;
+
+    // A local that merely aliases an existing collection
+    // (`final l = _items;`) is as shared as the original.
+    final VariableDeclaration? declaration = _findLocal(call, element);
+    final Expression? initializer = declaration?.initializer;
+    if (declaration == null || initializer == null) return false;
+    if (!_isFreshCollection(initializer)) return false;
+
+    return !_isLoopWorkList(call, declaration, element);
+  }
+
+  /// Whether [expression] evaluates to a collection nobody else references.
+  static bool _isFreshCollection(Expression expression) {
+    final Expression inner = expression.unParenthesized;
+    // `<int>[]..add(1)` yields its target, so judge the target.
+    if (inner is CascadeExpression) return _isFreshCollection(inner.target);
+    if (inner is ListLiteral || inner is SetOrMapLiteral) return true;
+    // Constructors such as `Queue()`, `List.of(a)`, `Set.from(b)`.
+    if (inner is InstanceCreationExpression) return true;
+    // The standard copying methods.
+    if (inner is MethodInvocation) {
+      final String name = inner.methodName.name;
+      return name == 'toList' || name == 'toSet';
+    }
+    return false;
+  }
+
+  /// Finds the declaration of local [element] in the blocks enclosing [from].
+  ///
+  /// Returns null for pattern or for-loop declarations, which keeps the rule
+  /// silent rather than guessing at their origin.
+  static VariableDeclaration? _findLocal(AstNode from, Element element) {
+    for (AstNode? node = from.parent; node != null; node = node.parent) {
+      // Switch cases hold statements directly, without a Block.
+      final List<Statement> statements = switch (node) {
+        Block() => node.statements,
+        SwitchMember() => node.statements,
+        _ => const <Statement>[],
+      };
+      for (final Statement statement in statements) {
+        if (statement is! VariableDeclarationStatement) continue;
+        for (final VariableDeclaration v in statement.variables.variables) {
+          if (v.declaredFragment?.element == element) return v;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Whether a loop around [call] depends on the receiver beyond appending.
+  ///
+  /// A DFS/BFS work list is drained, tested or indexed by the same loop that
+  /// refills it, so no one-shot literal can replace it. A pure accumulator
+  /// (`for (final r in rows) out.addAll(r);`) still has a collection-for form.
+  static bool _isLoopWorkList(
+    MethodInvocation call,
+    VariableDeclaration declaration,
+    Element element,
+  ) {
+    // Take the outermost loop that does not itself contain the declaration:
+    // a local re-created on every iteration is not loop-carried state.
+    AstNode? loop;
+    for (AstNode? node = call.parent; node != null; node = node.parent) {
+      final bool isLoop =
+          node is WhileStatement || node is DoStatement || node is ForStatement;
+      if (isLoop && declaration.offset < node.offset) loop = node;
+    }
+    if (loop == null) return false;
+
+    final _NonAppendUseFinder finder = _NonAppendUseFinder(element);
+    loop.accept(finder);
+    return finder.found;
+  }
+}
+
+/// Detects any reference to a local other than as an `add`/`addAll` receiver.
+class _NonAppendUseFinder extends RecursiveAstVisitor<void> {
+  _NonAppendUseFinder(this.element);
+
+  /// The local collection being searched for.
+  final Element element;
+
+  /// Set once a read, removal or other non-append use is seen.
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element == element && !_isAppendReceiver(node)) found = true;
+  }
+
+  /// True for `x.add(..)`, `x.addAll(..)` and cascades made only of those.
+  static bool _isAppendReceiver(SimpleIdentifier node) {
+    final AstNode? parent = node.parent;
+    if (parent is MethodInvocation) {
+      // `x` passed as an argument is a read, so require the target position.
+      return parent.target == node && _isAppend(parent);
+    }
+    if (parent is CascadeExpression && parent.target == node) {
+      return parent.cascadeSections.every(
+        (Expression s) => s is MethodInvocation && _isAppend(s),
+      );
+    }
+    return false;
+  }
+
+  /// The two appending methods a collection-for rewrite can express.
+  static bool _isAppend(MethodInvocation call) {
+    final String name = call.methodName.name;
+    return name == 'add' || name == 'addAll';
   }
 }
 

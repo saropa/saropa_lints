@@ -151,3 +151,46 @@ void _badQueue() {
   // expect_lint: prefer_spread_over_addall
   q.addAll([1, 2]);
 }
+
+// GOOD: append into a final field — nothing to reassign, identity is shared.
+class _ErrorBag {
+  final List<String> _items = <String>[];
+
+  void addAll(Iterable<String> more) => _items.addAll(more);
+}
+
+// GOOD: non-final field receiver is still shared state.
+class _Holder {
+  List<int> items = <int>[];
+
+  void load(List<int> more) {
+    items.addAll(more);
+  }
+}
+
+// GOOD: parameter — the caller observes the in-place mutation.
+void _goodOutParameter(List<int> out) {
+  out.addAll([1, 2]);
+}
+
+// GOOD: work stack drained and refilled by the same loop.
+List<int> _goodWorkList(int root, List<int> Function(int) children) {
+  final List<int> seen = <int>[];
+  final List<int> stack = <int>[root];
+  while (stack.isNotEmpty) {
+    final int node = stack.removeLast();
+    seen.add(node);
+    stack.addAll(children(node));
+  }
+  return seen;
+}
+
+// BAD: pure loop accumulator — [for (final r in rows) ...r] is equivalent.
+List<int> _badFlatten(List<List<int>> rows) {
+  final List<int> out = <int>[];
+  for (final List<int> r in rows) {
+    // expect_lint: prefer_spread_over_addall
+    out.addAll(r);
+  }
+  return out;
+}

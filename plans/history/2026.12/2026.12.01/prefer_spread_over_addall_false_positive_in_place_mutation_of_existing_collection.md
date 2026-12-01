@@ -1,6 +1,6 @@
 # BUG: `prefer_spread_over_addall` — False positive on in-place `addAll` into an existing field or loop-mutated collection
 
-**Status: Open**
+**Status: Fixed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -185,3 +185,16 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package (two sites: a final-field forwarding `addAll`, and a BK-tree search work stack)
 - Method: found by **reading the rule source only**. The plugin was not run against the downstream code, so the diagnostics above are inferred from the rule logic, not observed.
+
+---
+
+## Resolution (2026-12-01)
+
+Verdict: confirmed and fixed (rule v4). Both reported cases were real: the rule had only the implicit-`this` and type gates.
+
+- Rule now reports only when a spread can replace the call: the receiver is a fresh collection (literal, constructor, `toList()`/`toSet()`, or a cascade on one) or a local variable initialized with one.
+- Silent for: fields (instance, static, qualified), getters, top-level variables, parameters, aliases of existing collections, method/index results, and `this`. Parameters, top-level variables and aliases go beyond the report; same defect class (identity must be kept).
+- Loop work lists: a fresh local declared outside a loop is skipped when that loop reads it any way other than `add`/`addAll` (`removeLast`, `isNotEmpty`, indexing).
+- Policy: pure loop accumulator (`flatten`) keeps linting; correction message now mentions `[for (final x in xs) ...x]`.
+- No quick fix exists for this rule.
+- Tests: `test/rules/stylistic/prefer_spread_over_addall_test.dart` (resolved-harness, 9 cases, positive and negative); fixture cases added to `example/lib/stylistic_null_collection/prefer_spread_over_addall_fixture.dart`.
