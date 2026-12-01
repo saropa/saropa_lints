@@ -279,4 +279,57 @@ void _bad600TypedNoControlFlow(String s) {
   }
 }
 
+// GOOD: the returned expression may call; the body itself calls nothing.
+String _good600ReturnCallExpr(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    return (int.tryParse(s) ?? 0).toString();
+  }
+}
+
+// GOOD: bare `return null`-style fallback with no call.
+String? _good600ReturnNull(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    return null;
+  }
+}
+
+// BAD: local declaration whose initializer calls something.
+// expect_lint: require_catch_logging
+String? _bad600CallInDeclaration(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    final String x = s.trim();
+    return x;
+  }
+}
+
+// BAD: call hidden in a nested block.
+// expect_lint: require_catch_logging
+String? _bad600CallInNestedBlock(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    if (s.isEmpty) {
+      s.trim();
+    }
+    return null;
+  }
+}
+
+// BAD: assignment whose right side is a call.
+// expect_lint: require_catch_logging
+String? _bad600CallInAssignment(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    s = s.trim();
+    return s;
+  }
+}
+
 void main() {}

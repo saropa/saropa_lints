@@ -48,6 +48,10 @@ void main() {
       'on TimeoutException': 'on TimeoutException { return s; }',
       'on StateError': 'on StateError { return s; }',
       'assignment plus return': "on FormatException { s = ''; return s; }",
+      // Calls inside the returned expression are the fallback answer.
+      'return with call in expression':
+          'on FormatException { return (int.tryParse(s) ?? 0).toString(); }',
+      'return null-ish literal': "on FormatException { return ''; }",
       'wildcard variable': 'on FormatException catch (_) { return s; }',
       'unused named variable': 'on FormatException catch (e) { return s; }',
     };
@@ -95,6 +99,13 @@ void f(List<String> items) {
       'on OSError': 'on OSError { return s; }',
       'narrow type plus unrelated call':
           'on FormatException { s.trim(); return s; }',
+      // Deep call bypasses of the narrow-type exemption.
+      'call in local declaration':
+          'on FormatException { final x = s.trim(); return x; }',
+      'call in nested block':
+          'on FormatException { if (s.isEmpty) { s.trim(); } return s; }',
+      'call on assignment right side':
+          'on FormatException { s = s.trim(); return s; }',
       'on Object': 'on Object { return s; }',
       'on dynamic': 'on dynamic { return s; }',
       'on Error': 'on Error { return s; }',

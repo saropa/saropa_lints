@@ -2442,6 +2442,30 @@ class _ProtectionIdentifierFinder extends RecursiveAstVisitor<void> {
   }
 }
 
+/// Finds any method, function-expression or constructor call in a subtree.
+///
+/// Used by `require_catch_logging` to prove a narrow catch body calls
+/// nothing before its control-flow exit.
+class _CallFinder extends RecursiveAstVisitor<void> {
+  /// True once any call has been seen.
+  bool found = false;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    found = true;
+  }
+
+  @override
+  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+    found = true;
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    found = true;
+  }
+}
+
 /// Warns when password fields don't use secure keyboard settings.
 ///
 /// Since: v1.7.8 | Updated: v4.13.0 | Rule version: v5
@@ -4941,22 +4965,28 @@ class RequireCatchLoggingRule extends SaropaLintRule {
     'ProcessException',
   };
 
-  /// True when every non-control-flow statement in [body] is a plain
-  /// assignment, increment or declaration, i.e. nothing is called.
+  /// True when no statement in [body] other than a top-level
+  /// `return`/`continue`/`break` contains a call anywhere in its subtree.
   ///
   /// Keeps the narrow-type exemption from being dodged by padding the body
-  /// with an unrelated call (`audit.skip();`) that merely lacks a log-like
-  /// name. Calls inside the returned expression are not inspected.
+  /// with an unrelated call that merely lacks a log-like name. The check is
+  /// deep on purpose: `final x = audit();`, `if (c) { audit(); }` and
+  /// `s = audit();` all call something even though none is a top-level
+  /// expression statement. Plain assignments of non-call values and
+  /// increments contain no call and stay allowed. The expression of a
+  /// top-level control-flow statement is not inspected, so
+  /// `return int.tryParse(s) ?? 0;` remains exempt.
   bool _hasNoSideEffectCalls(Block body) {
+    final _CallFinder finder = _CallFinder();
     for (final Statement stmt in body.statements) {
-      if (stmt is! ExpressionStatement) continue;
-      final Expression expr = stmt.expression;
-      if (expr is AssignmentExpression ||
-          expr is PostfixExpression ||
-          expr is PrefixExpression) {
+      // The returned value is the fallback answer, not a side effect.
+      if (stmt is ReturnStatement ||
+          stmt is ContinueStatement ||
+          stmt is BreakStatement) {
         continue;
       }
-      return false;
+      stmt.accept(finder);
+      if (finder.found) return false;
     }
     return true;
   }
@@ -4974,11 +5004,10 @@ class RequireCatchLoggingRule extends SaropaLintRule {
     final DartType? type = typeNode.type;
     if (type != null) {
       if (type is DynamicType || type.isDartCoreObject) return false;
-      // Match by element name so broad dart:core / dart:io types are excluded
-      // while subclasses such as `NoSuchMethodError` (a specific failure)
-      // and user-defined exceptions stay narrow. The library check stops a
-      // user type that happens to be called `Error` from being treated as
-      // broad only when it is not declared in the SDK libraries.
+      // Only the SDK types in [_broadCatchTypeNames] are treated as broad.
+      // A user-defined type that happens to be named `Error` or `Exception`
+      // is declared outside the SDK, so it stays narrow. Subclasses such as
+      // `NoSuchMethodError` have a different name and also stay narrow.
       if (type is InterfaceType &&
           _broadCatchTypeNames.contains(type.element.name) &&
           (type.element.library.isInSdk)) {
