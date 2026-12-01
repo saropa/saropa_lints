@@ -10,10 +10,10 @@ import * as vscode from 'vscode';
 import { l10n } from '../../i18n/runtime';
 import { choosePubGetAction, planPubGet, runPubGetWithProjectSdk } from './flutter-cli';
 import {
-    MatchedSdk, resetProbeCache, useMatchedSdk, writeFolderSdkSetting,
+    MatchedSdk, resetProbeCache, useMatchedSdk, writeFolderSdkSetting, installWithFvm,
 } from './sdk-toolchain';
 import {
-    buildExplainModel, buildFolderPickItems, getSkips, GuardDecision,
+    buildExplainModel, buildFolderPickItems, getSkips, GuardDecision, VIBRANCY_SCAN_COMMAND,
 } from './pub-guard-record';
 
 /** Command id contributed in package.json. */
@@ -43,9 +43,6 @@ async function confirmPathPubGet(): Promise<boolean> {
     return choice === run;
 }
 
-/** Command that starts a Package Vibrancy scan (registered by the Vibrancy activation). */
-const RESCAN_COMMAND = 'saropaLints.packageVibrancy.scan';
-
 /**
  * "Use this SDK for the workspace": one modal confirmation naming the SDK path
  * and the setting, then the folder-scoped write, probe-cache reset, rescan and a
@@ -60,14 +57,39 @@ async function applyMatchedSdk(cwd: string, matched: MatchedSdk): Promise<void> 
                 l10n('pubGuard.useSdk.confirm', { setting, path: sdkPath }), { modal: true }, use);
             return choice === use;
         },
-        writeSetting: (key, value) => writeFolderSdkSetting(cwd, key, value),
+        writeSetting: (key, value) => writeFolderSdkSetting(cwd, { key, value }),
         resetCache: resetProbeCache,
-        rescan: () => vscode.commands.executeCommand(RESCAN_COMMAND),
+        // Command id shared with pub-guard-record (manifest-checked by a test).
+        rescan: () => vscode.commands.executeCommand(VIBRANCY_SCAN_COMMAND),
         notify: (level, message) => {
             void (level === 'info'
                 ? vscode.window.showInformationMessage(message)
                 : vscode.window.showWarningMessage(message));
         },
+    });
+}
+
+/**
+ * "Install Flutter <version> with FVM": one modal confirmation showing the exact
+ * command, then the command runs in a new, shown terminal (visible, never a
+ * hidden spawn) and an info message says what to do once it finishes. Sequencing
+ * lives in [installWithFvm] (unit-tested); this only binds it to VS Code UI.
+ */
+async function runFvmInstall(cwd: string, version: string): Promise<void> {
+    await installWithFvm(version, {
+        confirm: async (command) => {
+            const run = l10n('pubGuard.fvmInstall.confirmButton');
+            const choice = await vscode.window.showWarningMessage(
+                l10n('pubGuard.fvmInstall.confirm', { command }), { modal: true }, run);
+            return choice === run;
+        },
+        runInTerminal: (command) => {
+            const terminal = vscode.window.createTerminal({ name: l10n('pubGuard.fvmInstall.terminalName'), cwd });
+            // Show before typing so the install output is in front of the user.
+            terminal.show();
+            terminal.sendText(command);
+        },
+        notify: (message) => { void vscode.window.showInformationMessage(message); },
     });
 }
 
@@ -88,16 +110,21 @@ export async function explainLastSkip(): Promise<void> {
     // Decide the action first: only a compatible SDK may be offered for pub get.
     const planned = await choosePubGetAction(skip.cwd);
     // A match found by the SDK search (selected SDK did not fit) also gets the
-    // "use this SDK for the workspace" button; without a match only the settings button exists.
+    // "use this SDK for the workspace" button; without a match the settings button
+    // exists, plus "install with FVM" when FVM can install the project's Flutter.
     const matched = planned.kind === 'run' ? planned.matched : undefined;
+    const fvmVersion = planned.kind === 'settings' ? planned.fvmInstallVersion : undefined;
     const model = buildExplainModel(
-        skip, undefined, planned.kind === 'run' ? 'runPubGet' : 'openSdkSettings', matched?.flutterRoot);
+        skip, undefined, planned.kind === 'run' ? 'runPubGet' : 'openSdkSettings',
+        { matchedSdkRoot: matched?.flutterRoot, fvmInstallVersion: fvmVersion });
     if (model.kind !== 'skip') { return; }
     const buttons = model.secondary ? [model.actionLabel, model.secondary.label] : [model.actionLabel];
     const choice = await vscode.window.showInformationMessage(
         model.title, { modal: true, detail: model.detail }, ...buttons);
-    if (matched && model.secondary && choice === model.secondary.label) {
-        await applyMatchedSdk(skip.cwd, matched);
+    if (model.secondary && choice === model.secondary.label) {
+        // Dispatch on the model's own action kind so a label collision cannot misroute.
+        if (model.secondary.action === 'useMatchedSdk' && matched) { await applyMatchedSdk(skip.cwd, matched); }
+        if (model.secondary.action === 'installWithFvm' && fvmVersion) { await runFvmInstall(skip.cwd, fvmVersion); }
         return;
     }
     if (choice !== model.actionLabel) { return; }

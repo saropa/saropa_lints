@@ -13,6 +13,7 @@ import type { ResolvedDart } from '../../debug/lspResolution';
 import {
     describeGuard, guardPubCommand, resolveDartForProject, workspaceFolderOf, resolveFlutterForProject,
     shellSafeCommand, findMatchingSdkReal, choosePubGetSdk, readSdkEvidence, realPubGetIo, type PubGetChoice,
+    fvmInstallOffer, isFvmOnPathReal,
 } from './sdk-toolchain';
 import { resolveProjectTool } from '../../compat/projectTool';
 
@@ -194,6 +195,13 @@ export async function choosePubGetAction(cwd: string): Promise<PubGetChoice> {
     const sdk = resolveProjectTool(cwd, plan.tool);
     // A pin that is not installed: let the run report its own localized refusal.
     if (!sdk.ok) { return { kind: 'run', exe: plan.exe }; }
-    return choosePubGetSdk(
-        plan.tool, sdk.exe, readSdkEvidence(cwd, workspaceFolderOf(cwd)), realPubGetIo, findMatchingSdkReal);
+    const evidence = readSdkEvidence(cwd, workspaceFolderOf(cwd));
+    const choice = await choosePubGetSdk(plan.tool, sdk.exe, evidence, realPubGetIo, findMatchingSdkReal);
+    // No installed SDK fits: when FVM can install the project's exact Flutter
+    // version, carry that so the dialog can offer it (PATH check only, no spawn).
+    if (choice.kind === 'settings') {
+        const version = fvmInstallOffer(plan.tool, evidence, isFvmOnPathReal());
+        if (version) { return { ...choice, fvmInstallVersion: version }; }
+    }
+    return choice;
 }

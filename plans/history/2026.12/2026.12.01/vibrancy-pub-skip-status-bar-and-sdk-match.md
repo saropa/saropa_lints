@@ -33,7 +33,7 @@ Addendum covering the SDK search hardening and the "Use this SDK for the workspa
 
 ### Changes
 
-- SDK search: candidates now include `FVM_CACHE_PATH/versions`, `FVM_HOME/versions` and the Windows default `%LOCALAPPDATA%vmersions`, in addition to the home-directory defaults. Environment values are injected through `SdkSearchEnv`; joins use the target platform's path rules so Windows layouts are tested on any host.
+- SDK search: candidates now include `FVM_CACHE_PATH/versions`, `FVM_HOME/versions` and the Windows default `%LOCALAPPDATA%\fvm\versions`, in addition to the home-directory defaults. Environment values are injected through `SdkSearchEnv`; joins use the target platform's path rules so Windows layouts are tested on any host.
 - Relabel: an SDK found through the `flutter` on PATH now carries source `flutterPath` (new `pubGuard.source.flutterPath` key, "flutter on PATH") instead of `fvm`. The union was widened in `ResolvedDart`, `GuardSdkSource` and `sourceLabel`; all consumers compile, and none treat `flutterPath` as a bare PATH tool.
 - Prerelease matching deliberately NOT loosened. pub compares `.dart_tool/version` verbatim, so treating `3.9.0-dev` as `3.9.0` would let pub re-resolve and rewrite `pubspec.lock`, defeating the guard. SemVer `+build` metadata is also left exact, because no trivially safe equivalence exists. The decision is documented at `sdkVersionMatches` and covered by a test.
 - New action: when the SDK search finds a match for a skipped folder, the Explain dialog shows a second button, "Use this SDK for the workspace". One modal confirmation names the setting and path; confirming writes `dart.flutterSdkPath` (Flutter SDK root, Flutter projects) or `dart.sdkPath` (bundled `dart-sdk` root, Dart projects) at workspace-folder scope, resets the probe cache, shows an outcome message and runs `saropaLints.packageVibrancy.scan`. Cancel does nothing; a failed write is reported as a warning. Without a match the existing "Open SDK settings" action is unchanged.
@@ -50,3 +50,43 @@ Addendum covering the SDK search hardening and the "Use this SDK for the workspa
 - The real folder-scoped settings write (`writeFolderSdkSetting`) and the command-bound UI wiring in `pub-guard-explain.ts` are not covered by unit tests; only the injected flow is.
 - Locale catalogs were not regenerated; the new keys (`pubGuard.source.flutterPath`, `pubGuard.explain.useSdk`, `pubGuard.explain.matchingSdk`, `pubGuard.useSdk.*`) are English-only in translated locales until the publish-time regeneration.
 - The new search locations were exercised only against an injected fake filesystem, not a real Windows FVM install.
+
+### Addendum: hardening review and FVM install action
+
+#### Finding: Flutter and Dart versions were compared with each other (defect, fixed)
+
+- Evidence 1: `packages/flutter_tools/lib/src/dart/pub.dart` in the installed Flutter SDK (`D:\tools\flutter`, 3.50.1), `_updateVersionAndPackageConfig`, writes `.dart_tool/version` as `versionFromFile.frameworkVersion`, the Flutter framework version ("Updates the .dart_tool/version file to be equal to current Flutter version").
+- Evidence 2: the Dart SDK's pub (`dartdev_aot.dart.snapshot`) contains no `.dart_tool/version` string; it does contain "The Dart SDK was updated since last package resolution." and reads `generatorVersion` from `package_config.json`. So pub never writes `.dart_tool/version`, and pub's own SDK-change trigger is `generatorVersion` (a Dart version).
+- Evidence 3: the FVM SDK `~/fvm/versions/3.32.8` has `version` = `3.32.8`, `bin/cache/flutter.version.json` `frameworkVersion` = `3.32.8`, and `bin/cache/dart-sdk/version` = `3.8.1`. The PATH SDK `D:\tools\flutter` has no root `version` file at all; its Flutter version (3.50.1) exists only in `bin/cache/flutter.version.json`, beside Dart 3.14.0.
+- Real project `.dart_tool/version` files under `D:\src\contacts` and `D:\src\saropa_dart_utils` could not be read (permission-denied); the conclusion rests on the tool source and SDK files above.
+- Consequence: `checkSdkCompatibility` compared `.dart_tool/version` (Flutter, e.g. 3.32.8) with the Dart SDK version (e.g. 3.8.1), so every Flutter project with that file was refused, and the SDK search matched it against `bin/cache/dart-sdk/version`, which can never be equal. The earlier note that "pub compares `.dart_tool/version` verbatim" was incorrect.
+- Fix: project evidence is read per unit. Flutter projects (pubspec depends on `sdk: flutter`) use `.dart_tool/version` as a Flutter version and compare it with the SDK's Flutter version (`bin/cache/flutter.version.json` `frameworkVersion`, else the legacy root `version` file). Pure Dart projects ignore `.dart_tool/version` and compare `package_config.json` `generatorVersion` with the Dart SDK version. When the selected SDK's Flutter version is unknown (bare PATH `dart`, standalone Dart SDK), the Dart pair is used, then the lock constraint. The guard, `choosePubGetSdk` and `findMatchingSdk` share one selector (`selectComparison`), so they cannot disagree. A Flutter mismatch has its own reason key, `pubGuard.flutterSdkMismatch`, so the message says "Flutter x" instead of "Dart x". The recorded evidence source gains `generatorVersion`.
+- Same defect class, not changed (outside the pub-guard scope): `isDartSdkTooOld` in `debug/lspResolution.ts` also reads `.dart_tool/version` as a Dart version for the LSP "SDK too old" message.
+
+#### Review of commit 022325e4d
+
+- Relative or quoted PATH entries could yield a relative or quoted "matched" SDK root, which "Use this SDK for the workspace" would then write to settings. PATH entries are now unquoted and relative entries dropped (`absolutePathDirs`), so a written value is always absolute.
+- A rejected rescan after a successful settings write escaped as an unhandled command error. It is now caught and reported as a warning; the write still counts as applied.
+- Setting scope: the write targets `ConfigurationTarget.WorkspaceFolder` for the folder containing the project, which overrides a user- or workspace-level value for that folder only (multi-root safe). A project outside any open folder is refused with a message; an unwritable settings file surfaces as the existing failure warning.
+- Setting values match Dart-Code's convention: `dart.flutterSdkPath` = Flutter SDK root, `dart.sdkPath` = Dart SDK root (the folder containing `bin/dart`, here `<flutter>/bin/cache/dart-sdk`).
+- Known limit, not changed: for a Flutter project that also has `dart.sdkPath` set, the extension's resolver still prefers `dart.sdkPath`, so writing `dart.flutterSdkPath` alone does not change the selected `dart`; the guard's search still finds the same match on the rescan.
+- Spelling: a British spelling of "mislabeled" in an `lspResolution.ts` comment was changed to the American form.
+- Tests added for the real settings wiring (`writeFolderSdkSetting` with an injected fake API: section `dart`, folder scope, key, value and `ConfigurationTarget.WorkspaceFolder`) and for the rescan command id (`VIBRANCY_SCAN_COMMAND`, moved to `pub-guard-record.ts`, asserted against `contributes.commands` in `extension/package.json`).
+
+#### New action: Install Flutter <version> with FVM
+
+- Offered in Explain Last Vibrancy Skip next to "Open SDK settings" only when no installed SDK matches, the project is a Flutter project, `fvm` is on PATH (existence check of `fvm`, or `fvm.exe`/`fvm.bat`/`fvm.cmd` on Windows; no spawn), and the project's exact Flutter version from `.dart_tool/version` is well formed. Not offered for Dart projects or when only a Dart version or lock constraint is known.
+- One modal confirmation shows the exact command `fvm install <version>`; on confirm, a named terminal is created, shown and sent the command, then an information message says to rescan and use Explain Last Vibrancy Skip once it finishes. Cancel runs nothing.
+- `buildExplainModel` takes an `ExplainExtras` object (`matchedSdkRoot`, `fvmInstallVersion`) and returns secondary action kind `installWithFvm`; the flow is `installWithFvm` with an injected confirm, terminal runner and notifier.
+
+#### Verification
+
+- `npx tsc --noEmit -p .` and `npx tsc -p tsconfig.test.json` clean.
+- Scoped mocha (sdk-toolchain, pub-guard-record, statusBarTooltip, sidebarToggleLabel): 164 passing, 0 failing; with `compat/projectToolSpawn` added: 173 passing.
+
+#### Not verified
+
+- Visual verification in the Extension Development Host (F5) has NOT happened: the FVM button, its confirmation, the terminal and the follow-up message, and the Flutter mismatch wording have not been seen in light or dark themes.
+- The terminal binding and the `vscode.window` dialogs in `pub-guard-explain.ts` are not unit-tested; only the injected flows are.
+- A real `fvm install` was not run, and no real Flutter project's `.dart_tool/version` was read (permission-denied).
+- Locale catalogs were not regenerated; new keys (`pubGuard.flutterSdkMismatch`, `pubGuard.rule.flutterSdkMismatch`, `pubGuard.projectSource.generatorVersion`, `pubGuard.explain.installWithFvm`, `pubGuard.explain.fvmInstallHint`, `pubGuard.useSdk.rescanFailed`, `pubGuard.fvmInstall.*`) are English-only in translated locales until the publish-time regeneration.

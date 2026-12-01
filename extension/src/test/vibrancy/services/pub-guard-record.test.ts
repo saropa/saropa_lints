@@ -112,7 +112,7 @@ describe('pub-guard-record', () => {
     });
 
     it('offers the use-this-SDK action alongside run pub get when a matching SDK exists', () => {
-        const m = buildExplainModel(decision(), () => 'T', 'runPubGet', '/fvm/versions/3.8.1');
+        const m = buildExplainModel(decision(), () => 'T', 'runPubGet', { matchedSdkRoot: '/fvm/versions/3.8.1' });
         assert.ok(m.kind === 'skip');
         assert.strictEqual(m.action, 'runPubGet');
         assert.strictEqual(m.secondary?.action, 'useMatchedSdk');
@@ -127,6 +127,34 @@ describe('pub-guard-record', () => {
         assert.ok(settings.kind === 'skip' && settings.secondary === undefined);
     });
 
+    it('offers install-with-FVM next to the settings action when no SDK matches', () => {
+        const m = buildExplainModel(decision(), () => 'T', 'openSdkSettings', { fvmInstallVersion: '3.32.8' });
+        assert.ok(m.kind === 'skip');
+        assert.strictEqual(m.action, 'openSdkSettings');
+        assert.strictEqual(m.secondary?.action, 'installWithFvm');
+        assert.strictEqual(m.secondary?.label, l10n('pubGuard.explain.installWithFvm', { version: '3.32.8' }));
+        assert.ok(m.secondary?.label.includes('3.32.8'));
+        // The exact command is visible before the confirmation.
+        assert.ok(m.detail.includes('fvm install 3.32.8'));
+    });
+
+    it('no install-with-FVM without a version, or when an SDK already fits (run pub get)', () => {
+        const noVersion = buildExplainModel(decision(), () => 'T', 'openSdkSettings', {});
+        assert.ok(noVersion.kind === 'skip' && noVersion.secondary === undefined);
+        const run = buildExplainModel(decision(), () => 'T', 'runPubGet', { fvmInstallVersion: '3.32.8' });
+        assert.ok(run.kind === 'skip' && run.secondary === undefined && !run.detail.includes('fvm install'));
+    });
+
+    it('labels generatorVersion evidence and the Flutter mismatch rule in plain words', () => {
+        const text = formatDecision(decision({
+            projectVersionSource: 'generatorVersion', reasonKey: 'pubGuard.flutterSdkMismatch',
+            reasonParams: { project: '3.32.8', tool: '3.50.1' },
+        }), () => 'T');
+        assert.ok(text.includes(l10n('pubGuard.projectSource.generatorVersion')));
+        assert.ok(text.includes('Flutter 3.32.8') && text.includes(ruleName('pubGuard.flutterSdkMismatch')));
+        assert.ok(!text.includes('pubGuard.'));
+    });
+
     it('defaults to the run pub get action', () => {
         const m = buildExplainModel(decision(), () => 'T');
         assert.ok(m.kind === 'skip' && m.action === 'runPubGet');
@@ -134,10 +162,13 @@ describe('pub-guard-record', () => {
     });
 
     describe('guardPubCommand records its outcome', () => {
-        const io = (probe: string): GuardIo => ({
+        // Pure Dart project (empty pubspec): Dart evidence is pub's generatorVersion.
+        const io = (probe: string, pubspec = ''): GuardIo => ({
             readFile: (p) => {
-                if (p.includes('.dart_tool') && p.endsWith('version')) { return '3.8.1'; }
-                if (p.endsWith('pubspec.yaml') || p.endsWith('pubspec.lock')) { return ''; }
+                if (p.endsWith('package_config.json')) { return '{"generatorVersion":"3.8.1"}'; }
+                if (p.includes('.dart_tool') && p.endsWith('version')) { return '3.32.8'; }
+                if (p.endsWith('pubspec.yaml')) { return pubspec; }
+                if (p.endsWith('pubspec.lock')) { return ''; }
                 throw new Error('ENOENT');
             },
             mtimeMs: (p) => (p.endsWith('pubspec.yaml') ? 1 : p.endsWith('pubspec.lock') ? 2 : p.endsWith('package_config.json') ? 3 : undefined),
@@ -149,10 +180,18 @@ describe('pub-guard-record', () => {
             const d = getSkips()[0];
             assert.strictEqual(d?.sdkSource, 'path');
             assert.strictEqual(d?.projectVersion, '3.8.1');
-            assert.strictEqual(d?.projectVersionSource, 'dartToolVersion');
+            assert.strictEqual(d?.projectVersionSource, 'generatorVersion');
             assert.strictEqual(d?.toolVersion, '3.14.0');
             assert.strictEqual(d?.at, 42);
             assert.strictEqual(d?.reasonKey, 'pubGuard.sdkMismatch');
+        });
+
+        it('Flutter project on a bare PATH dart: compares Dart units, never Flutter 3.32.8 vs Dart', async () => {
+            // The bare PATH dart has no Flutter root, so its Flutter version is unknown and
+            // the guard falls back to generatorVersion (Dart) vs the probed Dart version.
+            const flutterPubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+            await guardPubCommand('/proj', { command: 'dart', useShell: false, source: 'path' }, { io: io('3.8.1', flutterPubspec) });
+            assert.strictEqual(getSkips().length, 0);
         });
 
         it('does not record a skip when allowed', async () => {

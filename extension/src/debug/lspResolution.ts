@@ -102,7 +102,7 @@ export interface ResolvedDart {
    * Where the executable came from; surfaced in the output channel for diagnosis.
    * `flutterPath` is set only by the Vibrancy SDK search (an SDK found through the
    * `flutter` on PATH): it is an absolute SDK, unlike the bare-`dart` `path` source,
-   * and must not be mislabelled as an FVM pin.
+   * and must not be mislabeled as an FVM pin.
    */
   readonly source: 'dart.sdkPath' | 'dart.flutterSdkPath' | 'fvm' | 'path' | 'flutterPath';
 }

@@ -20,8 +20,8 @@ import {
 } from '../../debug/lspResolution';
 import { l10n } from '../../i18n/runtime';
 import { parsePubspecYaml, parsePubspecLock } from './pubspec-parser';
-import { recordGuardOutcome } from './pub-guard-record';
-import { parseDepSpecs, DepSpec } from './pub-dep-specs';
+import { recordGuardOutcome, fvmInstallCommand, type ProjectVersionSource } from './pub-guard-record';
+import { parseDepSpecs, DepSpec, usesFlutterSdk } from './pub-dep-specs';
 
 /** Loads `vscode` lazily so the pure helpers stay importable outside an extension host. */
 function tryVscode(): typeof import('vscode') | undefined {
@@ -112,8 +112,13 @@ type ReadFile = (p: string) => string;
 const realRead: ReadFile = (p) => fs.readFileSync(p, 'utf8');
 
 /**
- * The SDK version pub last resolved this project with (`.dart_tool/version`,
- * written by pub). Undefined when absent/unreadable.
+ * Raw `.dart_tool/version` text. Undefined when absent/unreadable.
+ *
+ * Bug fix (units): this file is written by the FLUTTER tool, not by pub, and
+ * holds the Flutter FRAMEWORK version (flutter_tools `_updateVersionAndPackageConfig`
+ * writes `FlutterVersion.frameworkVersion`; pub never writes it). Comparing it
+ * to a Dart SDK version (Flutter 3.32.8 vs Dart 3.8.1) refused every Flutter
+ * project. Callers must treat it as a Flutter version: see [readProjectEvidence].
  */
 export function readProjectSdkVersion(projectRoot: string, readFile: ReadFile = realRead): string | undefined {
     try {
@@ -123,6 +128,183 @@ export function readProjectSdkVersion(projectRoot: string, readFile: ReadFile = 
         // No .dart_tool/version: project never resolved (or file unreadable).
         return undefined;
     }
+}
+
+/**
+ * Dart SDK version pub recorded as `generatorVersion` in
+ * `.dart_tool/package_config.json`. This is the value pub itself compares on
+ * every command ("The Dart SDK was updated since last package resolution"), so
+ * it is the exact Dart-version evidence for any project kind. Undefined when the
+ * config is missing, malformed or has no such field.
+ */
+export function readGeneratorVersion(lockRoot: string, readFile: ReadFile = realRead): string | undefined {
+    try {
+        const cfg = JSON.parse(readFile(path.join(lockRoot, '.dart_tool', 'package_config.json'))) as { generatorVersion?: unknown };
+        // Only a non-empty string is evidence; anything else is "unknown", never a match.
+        return typeof cfg.generatorVersion === 'string' && cfg.generatorVersion.trim()
+            ? cfg.generatorVersion.trim() : undefined;
+    } catch {
+        // Missing or malformed config: no generator evidence.
+        return undefined;
+    }
+}
+
+/**
+ * Everything known about the SDK that last resolved a project, each value in its
+ * OWN units so it is only ever compared with a like value.
+ */
+export interface ProjectSdkEvidence {
+    /** Flutter framework version from `.dart_tool/version` (Flutter projects only). */
+    readonly flutterVersion?: string;
+    /** Dart SDK version from package_config.json `generatorVersion`. */
+    readonly dartVersion?: string;
+    /** `sdks: dart:` constraint from pubspec.lock (Dart units). */
+    readonly lockConstraint?: string;
+}
+
+/**
+ * Reads [ProjectSdkEvidence] for the project at [cwd] whose lock lives at
+ * [lockRoot]. `.dart_tool/version` is used only for Flutter projects (pubspec
+ * depends on `sdk: flutter`): in a pure Dart project it can only exist because
+ * someone ran `flutter pub get` there, and a Flutter version says nothing useful
+ * about a standalone Dart SDK. An unreadable pubspec counts as Flutter, matching
+ * `planPubGet`'s default.
+ */
+export function readProjectEvidence(cwd: string, lockRoot: string, readFile: ReadFile = realRead): ProjectSdkEvidence {
+    let flutter = true;
+    try {
+        flutter = usesFlutterSdk(parseDepSpecs(readFile(path.join(cwd, 'pubspec.yaml'))));
+    } catch {
+        // Unreadable pubspec: keep the Flutter default (same as planPubGet).
+    }
+    return {
+        flutterVersion: flutter ? readProjectSdkVersion(lockRoot, readFile) : undefined,
+        dartVersion: readGeneratorVersion(lockRoot, readFile),
+        lockConstraint: readLockDartConstraint(lockRoot, readFile),
+    };
+}
+
+/** Versions of a candidate/selected SDK, each in its own units; undefined = unknown. */
+export interface ToolVersions {
+    readonly dart?: string;
+    readonly flutter?: string;
+}
+
+/** Which project/tool pair to compare, in matching units, and where the project side came from. */
+export interface SdkComparison {
+    readonly units: 'flutter' | 'dart';
+    readonly projectVersion?: string;
+    readonly toolVersion?: string;
+    readonly source: ProjectVersionSource;
+}
+
+/**
+ * Picks a like-for-like comparison so a Flutter version is never compared with
+ * a Dart version. Order: Flutter version vs the SDK's Flutter version (when both
+ * are known; equal Flutter implies equal bundled Dart), else pub's
+ * `generatorVersion` vs the SDK's Dart version, else the lock constraint (or
+ * nothing) against the Dart version.
+ */
+export function selectComparison(e: ProjectSdkEvidence, tool: ToolVersions): SdkComparison {
+    if (e.flutterVersion && tool.flutter) {
+        return { units: 'flutter', projectVersion: e.flutterVersion, toolVersion: tool.flutter, source: 'dartToolVersion' };
+    }
+    if (e.dartVersion) {
+        return { units: 'dart', projectVersion: e.dartVersion, toolVersion: tool.dart, source: 'generatorVersion' };
+    }
+    return { units: 'dart', toolVersion: tool.dart, source: e.lockConstraint ? 'lockConstraint' : 'none' };
+}
+
+/**
+ * The project's version evidence to SHOW when no SDK was compared (e.g. the
+ * freshness check refused first): the most specific value available.
+ */
+function primaryEvidence(e: ProjectSdkEvidence): Pick<SdkComparison, 'projectVersion' | 'source'> {
+    if (e.flutterVersion) { return { projectVersion: e.flutterVersion, source: 'dartToolVersion' }; }
+    if (e.dartVersion) { return { projectVersion: e.dartVersion, source: 'generatorVersion' }; }
+    return { source: e.lockConstraint ? 'lockConstraint' : 'none' };
+}
+
+/**
+ * [checkSdkCompatibility] over a like-for-like [selectComparison]. A Flutter
+ * mismatch gets its own reason key so the message says "Flutter x" rather than
+ * mislabeling a Flutter version as "Dart x".
+ */
+export function checkProjectSdk(
+    e: ProjectSdkEvidence,
+    tool: ToolVersions,
+    source: ResolvedDart['source'],
+): SdkGuardResult {
+    const c = selectComparison(e, tool);
+    const r = checkSdkCompatibility(c.projectVersion, e.lockConstraint, c.toolVersion, source);
+    return c.units === 'flutter' && r.reasonKey === 'pubGuard.sdkMismatch'
+        ? { ...r, reasonKey: 'pubGuard.flutterSdkMismatch' } : r;
+}
+
+/**
+ * Flutter SDK root that contains [command], or undefined. Recognizes
+ * `<root>/bin/flutter[.bat]` and Flutter's bundled Dart
+ * `<root>/bin/cache/dart-sdk/bin/dart[.exe]`; a standalone Dart SDK or a bare
+ * PATH name has no Flutter root.
+ */
+export function flutterRootOf(command: string): string | undefined {
+    // A bare name came from PATH: there is no directory to inspect.
+    if (!path.isAbsolute(command)) { return undefined; }
+    const bin = path.dirname(command);
+    if (/^flutter(\.bat)?$/i.test(path.basename(command))) { return path.dirname(bin); }
+    const sdk = path.dirname(bin);
+    const cache = path.dirname(sdk);
+    const rootBin = path.dirname(cache);
+    // Only the exact bundled layout counts; anything else is a standalone Dart SDK.
+    if (path.basename(sdk) === 'dart-sdk' && path.basename(cache) === 'cache' && path.basename(rootBin) === 'bin') {
+        return path.dirname(rootBin);
+    }
+    return undefined;
+}
+
+/**
+ * Flutter framework version of the SDK at [root]. Newer Flutter keeps it only in
+ * `bin/cache/flutter.version.json` (`frameworkVersion`; the root `version` file
+ * no longer exists, e.g. Flutter 3.50.1); older SDKs have the root `version`
+ * file. Undefined when neither is readable.
+ */
+export function readFlutterVersion(root: string, readFile: ReadFile = realRead, join: (...p: string[]) => string = path.join): string | undefined {
+    try {
+        const json = JSON.parse(readFile(join(root, 'bin', 'cache', 'flutter.version.json'))) as { frameworkVersion?: unknown };
+        if (typeof json.frameworkVersion === 'string' && json.frameworkVersion.trim()) { return json.frameworkVersion.trim(); }
+    } catch {
+        // No/malformed JSON (older SDK, or never run): fall through to the legacy file.
+    }
+    try {
+        return readFile(join(root, 'version')).trim() || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Dart and Flutter versions of a resolved executable. The Dart version comes
+ * from the SDK's `version` file, probing `dart --version` only for a dart
+ * executable without one (a bare `flutter` cannot report Dart without spawning).
+ */
+export async function readToolVersions(
+    exe: ResolvedDart,
+    io: Pick<GuardIo, 'readFile' | 'probe'>,
+): Promise<ToolVersions> {
+    const root = flutterRootOf(exe.command);
+    const flutter = root ? readFlutterVersion(root, io.readFile) : undefined;
+    if (/^flutter(\.bat)?$/i.test(path.basename(exe.command))) {
+        // <root>/bin/flutter -> the bundled Dart's version file.
+        let dart: string | undefined;
+        try {
+            dart = root ? io.readFile(path.join(root, 'bin', 'cache', 'dart-sdk', 'version')).trim() || undefined : undefined;
+        } catch {
+            // Version unreadable: treated as unknown by the compatibility check.
+        }
+        return { dart, flutter };
+    }
+    const dart = readSdkVersionFromExecutable(exe.command, io.readFile) ?? await io.probe(exe.command, exe.useShell);
+    return { dart, flutter };
 }
 
 /**
@@ -542,26 +724,28 @@ export async function guardPubCommand(
     const now = options.now ?? Date.now;
     // Workspace members keep lock + .dart_tool at the workspace root.
     const lockRoot = findLockRoot(cwd, options.stopAt, io.mtimeMs);
-    const projectVersion = readProjectSdkVersion(lockRoot, io.readFile);
-    const lockConstraint = readLockDartConstraint(lockRoot, io.readFile);
-    let toolVersion: string | undefined;
+    // Flutter vs Dart units are kept apart (see readProjectEvidence / selectComparison).
+    const evidence = readProjectEvidence(cwd, lockRoot, io.readFile);
+    // What is recorded for the explain dialog; refined once an SDK is compared.
+    let shown: Pick<SdkComparison, 'projectVersion' | 'source' | 'toolVersion'> = primaryEvidence(evidence);
     // The SDK the outcome is recorded against: the matched one when the search succeeds.
     let effective = dart;
     let result = checkFreshness(cwd, io, lockRoot);
     // Skip the (possibly spawning) SDK probe when freshness already refused.
     if (result.safe) {
-        // Prefer the SDK's own version file; probe only when it is not available.
-        toolVersion = readSdkVersionFromExecutable(dart.command, io.readFile)
-            ?? await io.probe(dart.command, dart.useShell);
-        result = checkSdkCompatibility(projectVersion, lockConstraint, toolVersion, dart.source);
+        // Prefer the SDK's own version files; probe only when they are not available.
+        const tool = await readToolVersions(dart, io);
+        shown = selectComparison(evidence, tool);
+        result = checkProjectSdk(evidence, tool, dart.source);
         // The selected SDK does not fit: look for an installed one that does (flutter
         // on PATH, FVM cache) instead of just refusing. Only SDK-version refusals
         // qualify; a stale lock is not fixed by a different SDK.
         if (!result.safe && isSdkReason(result.reasonKey) && options.findSdk) {
-            const matched = options.findSdk(projectVersion, lockConstraint);
+            const matched = options.findSdk(evidence);
             if (matched) {
                 effective = matched.dart;
-                toolVersion = matched.version;
+                // Record the pair the match was made on (may be Flutter units).
+                shown = selectComparison(evidence, { dart: matched.version, flutter: matched.flutterVersion });
                 result = { safe: true, sdk: matched };
             }
         }
@@ -569,9 +753,9 @@ export async function guardPubCommand(
     // Only Vibrancy's own runs feed "Explain Last Vibrancy Skip".
     if (options.record !== false) recordGuardOutcome(result.safe, {
         at: now(), cwd, sdkCommand: effective.command, sdkSource: effective.source,
-        projectVersion,
-        projectVersionSource: projectVersion ? 'dartToolVersion' : lockConstraint ? 'lockConstraint' : 'none',
-        lockConstraint, toolVersion,
+        projectVersion: shown.projectVersion,
+        projectVersionSource: shown.source,
+        lockConstraint: evidence.lockConstraint, toolVersion: shown.toolVersion,
         reasonKey: result.reasonKey ?? '', reasonParams: result.reasonParams,
     });
     return result;
@@ -596,17 +780,49 @@ export function resolveFlutterForProject(cwd: string): ResolvedDart {
 
 /** Reason keys that mean "the selected SDK is the wrong one" (as opposed to a stale lock). */
 function isSdkReason(key: string | undefined): boolean {
-    return key === 'pubGuard.sdkMismatch' || key === 'pubGuard.lockSdkConstraint'
-        || key === 'pubGuard.unknownPathSdk';
+    // flutterSdkMismatch is the same rule in Flutter units, so it also triggers the search.
+    return key === 'pubGuard.sdkMismatch' || key === 'pubGuard.flutterSdkMismatch'
+        || key === 'pubGuard.lockSdkConstraint' || key === 'pubGuard.unknownPathSdk';
 }
 
-/** An installed Flutter SDK whose bundled Dart matches the project. */
+/** An installed Flutter SDK that matches the project (Flutter version, else bundled Dart). */
 export interface MatchedSdk {
     readonly flutterRoot: string;
     readonly dart: ResolvedDart;
     readonly flutter: ResolvedDart;
     /** The bundled Dart SDK's version. */
     readonly version: string;
+    /** The SDK's Flutter framework version, when readable. */
+    readonly flutterVersion?: string;
+}
+
+/**
+ * Absolute directories listed in a PATH value. Why the filters: Windows PATH
+ * entries may be quoted (`"C:\x y\bin"`), and a relative entry (`.`, `bin`)
+ * depends on the shell's current directory, so an SDK "found" through one has
+ * no stable location and must never be written to settings as a relative path.
+ */
+export function absolutePathDirs(pathEnv: string | undefined, platform: NodeJS.Platform): string[] {
+    const win = platform === 'win32';
+    const p = win ? path.win32 : path;
+    return (pathEnv ?? '').split(win ? ';' : ':')
+        .map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
+        .filter((d) => d !== '' && p.isAbsolute(d));
+}
+
+/**
+ * True when an executable named [name] is on PATH. Cheap existence checks only
+ * (no spawn); on Windows the usual launcher extensions are tried, since FVM
+ * installs as `fvm.bat` under the pub cache and as `fvm.exe` via package managers.
+ */
+export function isOnPath(
+    name: string,
+    env: Pick<SdkSearchEnv, 'pathEnv' | 'platform' | 'exists'>,
+): boolean {
+    const win = env.platform === 'win32';
+    const p = win ? path.win32 : path;
+    const names = win ? ['.exe', '.bat', '.cmd'].map((ext) => name + ext) : [name];
+    return absolutePathDirs(env.pathEnv, env.platform).some((dir) => names.some((n) => env.exists(p.join(dir, n))));
 }
 
 /** Filesystem/environment access for the SDK search; injectable so it is unit-testable. */
@@ -630,45 +846,45 @@ export interface SdkSearchEnv {
 }
 
 /** Finds an SDK matching the project evidence, or undefined. */
-export type SdkFinder = (projectVersion: string | undefined, lockConstraint: string | undefined) => MatchedSdk | undefined;
+export type SdkFinder = (evidence: ProjectSdkEvidence) => MatchedSdk | undefined;
 
 /**
- * Whether an installed SDK's Dart [version] counts as the project's version.
+ * Whether an installed SDK with versions [tool] counts as the project's SDK,
+ * judged on the same like-for-like pair as the guard ([selectComparison]).
  *
- * Deliberately an EXACT string comparison against `.dart_tool/version`, with
- * prereleases NOT loosened (3.9.0-dev is not treated as 3.9.0). pub compares
- * that file against the running SDK's version verbatim; if this search accepted
- * 3.9.0 for a project resolved with 3.9.0-dev, pub would still see a different
- * SDK and re-resolve, rewriting pubspec.lock, which is the exact outcome the
- * guard exists to prevent. SemVer `+build` metadata is likewise left alone: it
- * is part of the string pub compares, and no trivially safe equivalence exists.
- * With only a lock constraint the semver range check applies (pub's own rule).
+ * Deliberately an EXACT string comparison, with prereleases NOT loosened
+ * (3.9.0-dev is not treated as 3.9.0). pub compares the running SDK's version
+ * with `generatorVersion` verbatim, and the Flutter tool does the same with
+ * `.dart_tool/version`; if this search accepted 3.9.0 for a project resolved
+ * with 3.9.0-dev, the tool would still see a different SDK and re-resolve,
+ * rewriting pubspec.lock, which is the exact outcome the guard exists to
+ * prevent. SemVer `+build` metadata is likewise left alone. With only a lock
+ * constraint the semver range check applies (pub's own rule).
  */
-function sdkVersionMatches(
-    version: string,
-    projectVersion: string | undefined,
-    lockConstraint: string | undefined,
-): boolean {
-    if (projectVersion) { return version === projectVersion; }
-    return satisfiesDartConstraint(version, lockConstraint ?? '') === true;
+function sdkVersionMatches(e: ProjectSdkEvidence, tool: ToolVersions): boolean {
+    const c = selectComparison(e, tool);
+    // An unknown candidate version is never a match.
+    if (!c.toolVersion) { return false; }
+    if (c.projectVersion) { return c.toolVersion === c.projectVersion; }
+    return satisfiesDartConstraint(c.toolVersion, e.lockConstraint ?? '') === true;
 }
 
 /**
- * Searches installed Flutter SDKs for one whose bundled Dart matches the
- * project (see [sdkVersionMatches]). Candidates, in order: the `flutter` found
- * on PATH (labeled `flutterPath`), then every FVM cache entry (labeled `fvm`)
- * under FVM_CACHE_PATH, FVM_HOME, the Windows default %LOCALAPPDATA%/fvm and
- * the home-directory defaults. Versions come from the SDK's `version` file; no
+ * Searches installed Flutter SDKs for one matching the project (see
+ * [sdkVersionMatches]: Flutter version for Flutter projects, else the bundled
+ * Dart). Candidates, in order: the `flutter` found on PATH (labeled
+ * `flutterPath`), then every FVM cache entry (labeled `fvm`) under
+ * FVM_CACHE_PATH, FVM_HOME, the Windows default %LOCALAPPDATA%/fvm and the
+ * home-directory defaults. Versions come from the SDK's version files; no
  * process is ever spawned, so the search is cheap and side-effect free. Nothing
  * is persisted or configured: the caller uses the match for this run only.
  */
 export function findMatchingSdk(
-    projectVersion: string | undefined,
-    lockConstraint: string | undefined,
+    evidence: ProjectSdkEvidence,
     env: SdkSearchEnv,
 ): MatchedSdk | undefined {
     // No evidence about the project's SDK means nothing can be called a match.
-    if (!projectVersion && !lockConstraint) { return undefined; }
+    if (!evidence.flutterVersion && !evidence.dartVersion && !evidence.lockConstraint) { return undefined; }
     const win = env.platform === 'win32';
     // Join with the TARGET platform's rules so a Windows-style layout is built
     // correctly (and testable) whatever OS the extension host runs on.
@@ -676,8 +892,9 @@ export function findMatchingSdk(
     const flutterName = win ? 'flutter.bat' : 'flutter';
     // root -> how it was found; first discovery wins so a PATH hit keeps its own label.
     const roots = new Map<string, 'flutterPath' | 'fvm'>();
-    // A flutter on PATH lives at <root>/bin/flutter.
-    for (const dir of (env.pathEnv ?? '').split(win ? ';' : ':').filter(Boolean)) {
+    // A flutter on PATH lives at <root>/bin/flutter. Relative/quoted entries are
+    // normalized away so a matched root is always absolute (it may be written to settings).
+    for (const dir of absolutePathDirs(env.pathEnv, env.platform)) {
         if (env.exists(p.join(dir, flutterName)) && !roots.has(p.dirname(dir))) {
             roots.set(p.dirname(dir), 'flutterPath');
         }
@@ -706,9 +923,10 @@ export function findMatchingSdk(
             // Not a Flutter SDK root (or Dart not yet downloaded): not a candidate.
             continue;
         }
-        if (!version || !sdkVersionMatches(version, projectVersion, lockConstraint)) { continue; }
+        const flutterVersion = readFlutterVersion(root, env.readFile, p.join);
+        if (!version || !sdkVersionMatches(evidence, { dart: version, flutter: flutterVersion })) { continue; }
         return {
-            flutterRoot: root, version,
+            flutterRoot: root, version, flutterVersion,
             // The source records how the SDK was FOUND, not a user setting: a PATH hit is
             // 'flutterPath' (never mislabeled as an FVM pin). The label is only shown in
             // the recorded outcome.
@@ -721,8 +939,8 @@ export function findMatchingSdk(
 }
 
 /** [findMatchingSdk] against the real disk and environment. */
-export const findMatchingSdkReal: SdkFinder = (projectVersion, lockConstraint) => findMatchingSdk(
-    projectVersion, lockConstraint, {
+export const findMatchingSdkReal: SdkFinder = (evidence) => findMatchingSdk(
+    evidence, {
         home: os.homedir(), pathEnv: process.env.PATH, platform: process.platform,
         fvmCachePath: process.env.FVM_CACHE_PATH, fvmHome: process.env.FVM_HOME,
         localAppData: process.env.LOCALAPPDATA,
@@ -749,7 +967,14 @@ export type PubGetChoice =
          */
         readonly matched?: MatchedSdk;
     }
-    | { readonly kind: 'settings'; readonly settingKey: string };
+    | {
+        readonly kind: 'settings'; readonly settingKey: string;
+        /**
+         * Flutter version FVM could install, set only when [fvmInstallOffer]
+         * allows it (Flutter project, fvm on PATH, exact Flutter version known).
+         */
+        readonly fvmInstallVersion?: string;
+    };
 
 /**
  * Decides whether `pub get` may run with [exe] for [tool]. Running is offered
@@ -762,43 +987,58 @@ export type PubGetChoice =
 export async function choosePubGetSdk(
     tool: 'dart' | 'flutter',
     exe: ResolvedDart,
-    evidence: { projectVersion?: string; lockConstraint?: string },
+    evidence: ProjectSdkEvidence,
     io: Pick<GuardIo, 'readFile' | 'probe'>,
     findSdk: SdkFinder,
 ): Promise<PubGetChoice> {
-    const { projectVersion, lockConstraint } = evidence;
-    if (!projectVersion && !lockConstraint) { return { kind: 'run', exe }; }
-    let toolVersion: string | undefined;
-    if (tool === 'dart') {
-        toolVersion = readSdkVersionFromExecutable(exe.command, io.readFile) ?? await io.probe(exe.command, exe.useShell);
-    } else if (path.isAbsolute(exe.command)) {
-        // <root>/bin/flutter -> the bundled Dart's version file.
-        const root = path.dirname(path.dirname(exe.command));
-        try {
-            toolVersion = io.readFile(path.join(root, 'bin', 'cache', 'dart-sdk', 'version')).trim() || undefined;
-        } catch {
-            // Version unreadable: treated as unknown by the compatibility check.
-        }
-    }
-    if (checkSdkCompatibility(projectVersion, lockConstraint, toolVersion, exe.source).safe) {
+    if (!evidence.flutterVersion && !evidence.dartVersion && !evidence.lockConstraint) { return { kind: 'run', exe }; }
+    // Same like-for-like comparison as the guard, so the two never disagree.
+    if (checkProjectSdk(evidence, await readToolVersions(exe, io), exe.source).safe) {
         return { kind: 'run', exe };
     }
-    const matched = findSdk(projectVersion, lockConstraint);
+    const matched = findSdk(evidence);
     if (matched) { return { kind: 'run', exe: tool === 'dart' ? matched.dart : matched.flutter, matched }; }
     return { kind: 'settings', settingKey: tool === 'dart' ? 'dart.sdkPath' : 'dart.flutterSdkPath' };
 }
 
-/** Project SDK evidence (`.dart_tool/version`, lock constraint) for [cwd]'s lock root. */
+/** Project SDK evidence ([readProjectEvidence]) for [cwd], read at its lock root. */
 export function readSdkEvidence(
     cwd: string,
     stopAt: string | undefined,
     io: Pick<GuardIo, 'readFile' | 'mtimeMs'> = realIo,
-): { projectVersion?: string; lockConstraint?: string } {
+): ProjectSdkEvidence {
     const lockRoot = findLockRoot(cwd, stopAt, io.mtimeMs);
-    return {
-        projectVersion: readProjectSdkVersion(lockRoot, io.readFile),
-        lockConstraint: readLockDartConstraint(lockRoot, io.readFile),
-    };
+    return readProjectEvidence(cwd, lockRoot, io.readFile);
+}
+
+/**
+ * Shape of a Flutter release version (`3.32.8`, `3.33.0-0.2.pre`). Strict on
+ * purpose: the value is typed into a terminal, so anything outside digits, dots,
+ * letters and one hyphenated suffix is refused rather than escaped.
+ */
+const FLUTTER_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+
+/**
+ * The Flutter version to offer `fvm install` for, or undefined. FVM installs
+ * FLUTTER versions, so it is offered only when (1) the project is a Flutter
+ * project, (2) `fvm` is on PATH, and (3) the project's exact Flutter version is
+ * known (`.dart_tool/version`, read for Flutter projects only) and well formed.
+ * A Dart project, or one known only by a Dart version / lock constraint, has no
+ * Flutter version FVM could install.
+ */
+export function fvmInstallOffer(
+    tool: 'dart' | 'flutter',
+    evidence: ProjectSdkEvidence,
+    fvmOnPath: boolean,
+): string | undefined {
+    if (tool !== 'flutter' || !fvmOnPath) { return undefined; }
+    const v = evidence.flutterVersion?.trim();
+    return v && FLUTTER_VERSION_RE.test(v) && semver.valid(v) ? v : undefined;
+}
+
+/** Whether `fvm` is on the real PATH (existence checks only, no spawn). */
+export function isFvmOnPathReal(): boolean {
+    return isOnPath('fvm', { pathEnv: process.env.PATH, platform: process.platform, exists: fs.existsSync });
 }
 
 /** Real-disk, probe-backed IO for [choosePubGetSdk]. */
@@ -865,20 +1105,78 @@ export async function useMatchedSdk(
     }
     deps.resetCache();
     deps.notify('info', l10n('pubGuard.useSdk.done', { setting: write.settingId, path: write.value }));
-    await deps.rescan();
+    try {
+        await deps.rescan();
+    } catch (e) {
+        // Bug fix: a rejected rescan (command unavailable) escaped as an unhandled
+        // command error after the setting was already written. The write stands;
+        // the failed rescan is reported so the user knows to rescan by hand.
+        deps.notify('warning', l10n('pubGuard.useSdk.rescanFailed', {
+            setting: write.settingId, error: e instanceof Error ? e.message : String(e),
+        }));
+    }
     return 'applied';
+}
+
+/**
+ * The slice of the `vscode` API the settings writer uses. Declared structurally
+ * so tests pass a recording fake; the real `vscode` module satisfies it.
+ */
+export interface FolderSettingsApi {
+    readonly workspace: {
+        getWorkspaceFolder(uri: unknown): { readonly uri: { readonly fsPath: string } } | undefined;
+        getConfiguration(section: string, scope: unknown): { update(key: string, value: unknown, target: unknown): PromiseLike<void> };
+    };
+    readonly Uri: { file(p: string): unknown };
+    readonly ConfigurationTarget: { readonly WorkspaceFolder: unknown };
 }
 
 /**
  * Real settings writer: updates `dart.<key>` at WORKSPACE-FOLDER scope for the
  * folder containing [cwd]. Folder scope (not user/workspace) so one project's
- * pinned SDK never leaks into another folder of a multi-root workspace.
+ * pinned SDK never leaks into another folder of a multi-root workspace, and so
+ * it overrides a user- or workspace-level value for this folder only. The value
+ * is always absolute (matched roots come from absolute PATH/FVM locations), so
+ * Dart-Code never resolves it against a different base. [api] is injectable for tests.
  */
-export async function writeFolderSdkSetting(cwd: string, key: SdkSettingWrite['key'], value: string): Promise<void> {
-    const vscode = tryVscode();
-    const folder = workspaceFolderOf(cwd);
+export async function writeFolderSdkSetting(
+    cwd: string,
+    setting: Pick<SdkSettingWrite, 'key' | 'value'>,
+    api: FolderSettingsApi | undefined = tryVscode() as unknown as FolderSettingsApi | undefined,
+): Promise<void> {
+    let folder: string | undefined;
+    try {
+        folder = api?.workspace.getWorkspaceFolder(api.Uri.file(cwd))?.uri.fsPath;
+    } catch {
+        // Partial API: treated like "no folder" below.
+    }
     // Folder-scoped writes need an open folder to attach to; refuse rather than guess a scope.
-    if (!vscode || !folder) { throw new Error(l10n('pubGuard.useSdk.noFolder')); }
-    await vscode.workspace.getConfiguration('dart', vscode.Uri.file(folder))
-        .update(key, value, vscode.ConfigurationTarget.WorkspaceFolder);
+    if (!api || !folder) { throw new Error(l10n('pubGuard.useSdk.noFolder')); }
+    await api.workspace.getConfiguration('dart', api.Uri.file(folder))
+        .update(setting.key, setting.value, api.ConfigurationTarget.WorkspaceFolder);
+}
+
+/** Collaborators for [installWithFvm]; every side effect is injected so the flow is unit-testable. */
+export interface FvmInstallDeps {
+    /** One modal confirmation showing the exact command; true = proceed. */
+    readonly confirm: (command: string) => Promise<boolean>;
+    /** Runs [command] in a VISIBLE terminal (never a hidden spawn). */
+    readonly runInTerminal: (command: string) => void;
+    /** Visible outcome (no silent async). */
+    readonly notify: (message: string) => void;
+}
+
+/**
+ * "Install the project's Flutter with FVM". Nothing runs unless the user confirms
+ * the exact command. The install runs in a terminal the user can watch: it can
+ * take minutes and its completion cannot be observed from here, so the follow-up
+ * message tells the user to rescan / use the SDK once it finishes instead of
+ * claiming success.
+ */
+export async function installWithFvm(version: string, deps: FvmInstallDeps): Promise<'started' | 'cancelled'> {
+    const command = fvmInstallCommand(version);
+    if (!(await deps.confirm(command))) { return 'cancelled'; }
+    deps.runInTerminal(command);
+    deps.notify(l10n('pubGuard.fvmInstall.started', { command }));
+    return 'started';
 }

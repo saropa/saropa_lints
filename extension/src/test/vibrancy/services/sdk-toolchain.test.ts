@@ -15,7 +15,12 @@ import {
     probeDartVersion, resetProbeCache, GuardIo, affectsSdkSelection,
     registerSdkCacheInvalidation, findMatchingSdk, choosePubGetSdk, SdkSearchEnv,
     sdkSettingFor, useMatchedSdk, UseSdkDeps, MatchedSdk,
+    readGeneratorVersion, readProjectEvidence, selectComparison, checkProjectSdk, flutterRootOf,
+    readFlutterVersion, readToolVersions, absolutePathDirs, isOnPath, fvmInstallOffer, installWithFvm,
+    FvmInstallDeps, writeFolderSdkSetting, FolderSettingsApi,
 } from '../../../vibrancy/services/sdk-toolchain';
+import { VIBRANCY_SCAN_COMMAND } from '../../../vibrancy/services/pub-guard-record';
+import { l10n } from '../../../i18n/runtime';
 import { runDartPubOutdated } from '../../../vibrancy/services/flutter-cli';
 import { resolveDartExecutable, resolveFlutterExecutable } from '../../../debug/lspResolution';
 
@@ -379,9 +384,10 @@ describe('sdk-toolchain', () => {
     });
 
     describe('guardPubCommand', () => {
+        // Pure Dart project (empty pubspec): its Dart evidence is pub's generatorVersion.
         const io = (over: Partial<GuardIo>): GuardIo => ({
             readFile: (p) => {
-                if (p.endsWith('version') && p.includes('.dart_tool')) { return '3.8.1'; }
+                if (p.endsWith('package_config.json')) { return '{"generatorVersion":"3.8.1"}'; }
                 if (p.endsWith('pubspec.yaml') || p.endsWith('pubspec.lock')) { return ''; }
                 throw new Error('ENOENT');
             },
@@ -449,33 +455,56 @@ describe('sdk-toolchain', () => {
     });
 
     describe('runDartPubOutdated end to end (no spawn on mismatch)', () => {
-        it('returns a skip failure without running the SDK when versions differ', async () => {
+        /**
+         * Real temp project with a fake FVM-linked SDK (Dart 3.14.0, Flutter 9.9.9).
+         * The exe is an empty file, so running it would fail differently from the
+         * guard's message. Implausible project versions (0.0.1) keep the real-disk
+         * SDK search from legitimately matching an SDK on the dev machine.
+         */
+        const withProject = async (
+            pubspec: string, packageConfig: string, dartToolVersion: string | undefined,
+            check: (dir: string) => Promise<void>,
+        ): Promise<void> => {
             const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vib-guard-'));
             try {
                 const exe = process.platform === 'win32' ? 'dart.exe' : 'dart';
-                const sdk = path.join(dir, '.fvm', 'flutter_sdk', 'bin', 'cache', 'dart-sdk');
+                const flutterRoot = path.join(dir, '.fvm', 'flutter_sdk');
+                const sdk = path.join(flutterRoot, 'bin', 'cache', 'dart-sdk');
                 fs.mkdirSync(path.join(sdk, 'bin'), { recursive: true });
-                // Fake SDK: the exe is an empty file, so running it would fail differently
-                // from the guard's message; the version file claims 3.14.0.
                 fs.writeFileSync(path.join(sdk, 'bin', exe), '');
                 fs.writeFileSync(path.join(sdk, 'version'), '3.14.0\n');
+                fs.writeFileSync(path.join(flutterRoot, 'bin', 'cache', 'flutter.version.json'), '{"frameworkVersion":"9.9.9"}');
                 fs.mkdirSync(path.join(dir, '.dart_tool'));
-                // Implausible version: the guard now searches installed SDKs, so a real
-                // 3.8.1 on the dev machine would legitimately match and run.
-                fs.writeFileSync(path.join(dir, '.dart_tool', 'version'), '0.0.1');
+                if (dartToolVersion) { fs.writeFileSync(path.join(dir, '.dart_tool', 'version'), dartToolVersion); }
                 // Ordered mtimes: yaml <= lock <= config so only the SDK check can refuse.
                 const t = (n: number): Date => new Date(1_700_000_000_000 + n * 1000);
-                const files: Array<[string, number]> = [
-                    [path.join(dir, 'pubspec.yaml'), 0], [path.join(dir, 'pubspec.lock'), 1],
-                    [path.join(dir, '.dart_tool', 'package_config.json'), 2]];
-                for (const [f, n] of files) { fs.writeFileSync(f, ''); fs.utimesSync(f, t(n), t(n)); }
-
-                const r = await runDartPubOutdated(dir);
-                assert.strictEqual(r.success, false);
-                assert.ok(r.errorMessage?.includes('0.0.1') && r.errorMessage.includes('3.14.0'), String(r.errorMessage));
+                const files: Array<[string, number, string]> = [
+                    [path.join(dir, 'pubspec.yaml'), 0, pubspec], [path.join(dir, 'pubspec.lock'), 1, ''],
+                    [path.join(dir, '.dart_tool', 'package_config.json'), 2, packageConfig]];
+                for (const [f, n, text] of files) { fs.writeFileSync(f, text); fs.utimesSync(f, t(n), t(n)); }
+                await check(dir);
             } finally {
                 fs.rmSync(dir, { recursive: true, force: true });
             }
+        };
+
+        it('Dart project: refuses on a generatorVersion mismatch without running the SDK', async () => {
+            await withProject('', '{"generatorVersion":"0.0.1"}', undefined, async (dir) => {
+                const r = await runDartPubOutdated(dir);
+                assert.strictEqual(r.success, false);
+                assert.ok(r.errorMessage?.includes('0.0.1') && r.errorMessage.includes('3.14.0'), String(r.errorMessage));
+            });
+        });
+
+        it('Flutter project: compares .dart_tool/version with the SDK Flutter version, not its Dart', async () => {
+            const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+            // Implausible generatorVersion too, so no real SDK can match through the Dart fallback.
+            await withProject(pubspec, '{"generatorVersion":"0.0.2"}', '0.0.1', async (dir) => {
+                const r = await runDartPubOutdated(dir);
+                assert.strictEqual(r.success, false);
+                // Flutter units on both sides: project Flutter 0.0.1 vs SDK Flutter 9.9.9.
+                assert.ok(r.errorMessage?.includes('Flutter 0.0.1') && r.errorMessage.includes('Flutter 9.9.9'), String(r.errorMessage));
+            });
         });
     });
 
@@ -498,7 +527,7 @@ describe('sdk-toolchain', () => {
                 [path.join(rootDir, 'bin', 'flutter')]: '',
                 [dartVersionFile(rootDir)]: '3.44.9\n',
             }, `${path.join(path.sep, 'usr', 'bin')}:${path.join(rootDir, 'bin')}`);
-            const m = findMatchingSdk('3.44.9', undefined, env);
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, env);
             assert.strictEqual(m?.flutterRoot, rootDir);
             assert.strictEqual(m?.version, '3.44.9');
             assert.strictEqual(m?.dart.command, path.join(rootDir, 'bin', 'cache', 'dart-sdk', 'bin', 'dart'));
@@ -509,21 +538,21 @@ describe('sdk-toolchain', () => {
             const old = path.join(home, 'fvm', 'versions', '3.0.0');
             const wanted = path.join(home, 'fvm', 'versions', '3.44.0');
             const env = envWith({ [dartVersionFile(old)]: '3.0.1', [dartVersionFile(wanted)]: '3.44.9' });
-            assert.strictEqual(findMatchingSdk('3.44.9', undefined, env)?.flutterRoot, wanted);
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.44.9' }, env)?.flutterRoot, wanted);
         });
 
         it('matches the lock constraint when there is no version file', () => {
             const root2 = path.join(home, '.fvm', 'versions', 'stable');
             const env = envWith({ [dartVersionFile(root2)]: '3.9.2' });
-            assert.strictEqual(findMatchingSdk(undefined, '>=3.8.0 <4.0.0', env)?.version, '3.9.2');
-            assert.strictEqual(findMatchingSdk(undefined, '>=3.10.0 <4.0.0', env), undefined);
+            assert.strictEqual(findMatchingSdk({ lockConstraint: '>=3.8.0 <4.0.0' }, env)?.version, '3.9.2');
+            assert.strictEqual(findMatchingSdk({ lockConstraint: '>=3.10.0 <4.0.0' }, env), undefined);
         });
 
         it('returns undefined without project evidence or without a matching SDK', () => {
             const root2 = path.join(home, 'fvm', 'versions', 'x');
             const env = envWith({ [dartVersionFile(root2)]: '3.9.2' });
-            assert.strictEqual(findMatchingSdk(undefined, undefined, env), undefined);
-            assert.strictEqual(findMatchingSdk('3.44.9', undefined, env), undefined);
+            assert.strictEqual(findMatchingSdk({}, env), undefined);
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.44.9' }, env), undefined);
         });
 
         const io = { readFile: (): string => { throw new Error('ENOENT'); }, probe: async () => '3.14.0' as string | undefined };
@@ -534,19 +563,19 @@ describe('sdk-toolchain', () => {
             const env = envWith({ [dartVersionFile(rootDir)]: '3.44.9' });
             const g = await guardPubCommand(root, pathDart, {
                 io: {
-                    readFile: (p) => (p.includes('.dart_tool') ? '3.44.9' : ''),
+                    readFile: (p) => (p.endsWith('package_config.json') ? '{"generatorVersion":"3.44.9"}' : ''),
                     mtimeMs: (p) => (p.endsWith('pubspec.yaml') ? 1 : p.endsWith('pubspec.lock') ? 2 : p.endsWith('package_config.json') ? 3 : undefined),
                     probe: async () => '3.14.0',
                 },
                 record: false,
-                findSdk: (pv, lc) => findMatchingSdk(pv, lc, env),
+                findSdk: (e) => findMatchingSdk(e, env),
             });
             assert.strictEqual(g.safe, true);
             assert.strictEqual(g.sdk?.flutterRoot, rootDir);
         });
 
         it('offers run with the selected SDK when it matches the project', async () => {
-            const c = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.14.0' }, io, () => undefined);
+            const c = await choosePubGetSdk('dart', pathDart, { dartVersion: '3.14.0' }, io, () => undefined);
             assert.strictEqual(c.kind, 'run');
             assert.strictEqual(c.kind === 'run' && c.exe, pathDart);
         });
@@ -554,16 +583,16 @@ describe('sdk-toolchain', () => {
         it('switches to a matched SDK when the selected one mismatches', async () => {
             const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
             const env = envWith({ [dartVersionFile(rootDir)]: '3.44.9' });
-            const c = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.44.9' }, io,
-                (pv, lc) => findMatchingSdk(pv, lc, env));
+            const c = await choosePubGetSdk('dart', pathDart, { dartVersion: '3.44.9' }, io,
+                (e) => findMatchingSdk(e, env));
             assert.strictEqual(c.kind === 'run' && c.exe.source, 'fvm');
             const f = await choosePubGetSdk('flutter', { command: 'flutter', useShell: false, source: 'path' },
-                { projectVersion: '3.44.9' }, io, (pv, lc) => findMatchingSdk(pv, lc, env));
+                { dartVersion: '3.44.9' }, io, (e) => findMatchingSdk(e, env));
             assert.strictEqual(f.kind === 'run' && f.exe.command, path.join(rootDir, 'bin', 'flutter'));
         });
 
         it('mismatch with no matching SDK never offers run; it offers the settings', async () => {
-            const d = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.44.9' }, io, () => undefined);
+            const d = await choosePubGetSdk('dart', pathDart, { dartVersion: '3.44.9' }, io, () => undefined);
             assert.deepStrictEqual(d, { kind: 'settings', settingKey: 'dart.sdkPath' });
             const f = await choosePubGetSdk('flutter', { command: 'flutter', useShell: false, source: 'path' },
                 { lockConstraint: '>=3.44.0 <4.0.0' }, io, () => undefined);
@@ -578,10 +607,10 @@ describe('sdk-toolchain', () => {
         it('carries the matched SDK on the run choice, but not when the selected SDK fits', async () => {
             const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
             const env = envWith({ [dartVersionFile(rootDir)]: '3.44.9' });
-            const switched = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.44.9' }, io,
-                (pv, lc) => findMatchingSdk(pv, lc, env));
+            const switched = await choosePubGetSdk('dart', pathDart, { dartVersion: '3.44.9' }, io,
+                (e) => findMatchingSdk(e, env));
             assert.strictEqual(switched.kind === 'run' && switched.matched?.flutterRoot, rootDir);
-            const own = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.14.0' }, io, () => undefined);
+            const own = await choosePubGetSdk('dart', pathDart, { dartVersion: '3.14.0' }, io, () => undefined);
             assert.strictEqual(own.kind === 'run' && own.matched, undefined);
         });
 
@@ -590,14 +619,14 @@ describe('sdk-toolchain', () => {
             const env = envWith({
                 [path.join(rootDir, 'bin', 'flutter')]: '', [dartVersionFile(rootDir)]: '3.44.9',
             }, path.join(rootDir, 'bin'));
-            const m = findMatchingSdk('3.44.9', undefined, env);
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, env);
             assert.strictEqual(m?.dart.source, 'flutterPath');
             assert.strictEqual(m?.flutter.source, 'flutterPath');
         });
 
         it('still labels an FVM cache hit as fvm', () => {
             const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
-            const m = findMatchingSdk('3.44.9', undefined, envWith({ [dartVersionFile(rootDir)]: '3.44.9' }));
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, envWith({ [dartVersionFile(rootDir)]: '3.44.9' }));
             assert.strictEqual(m?.dart.source, 'fvm');
         });
 
@@ -606,13 +635,13 @@ describe('sdk-toolchain', () => {
             const env = envWith({
                 [path.join(rootDir, 'bin', 'flutter')]: '', [dartVersionFile(rootDir)]: '3.44.9',
             }, path.join(rootDir, 'bin'));
-            assert.strictEqual(findMatchingSdk('3.44.9', undefined, env)?.dart.source, 'flutterPath');
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.44.9' }, env)?.dart.source, 'flutterPath');
         });
 
         it('searches FVM_CACHE_PATH/versions', () => {
             const cache = path.join(path.sep, 'custom', 'cache');
             const wanted = path.join(cache, 'versions', '3.44.9');
-            const m = findMatchingSdk('3.44.9', undefined, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmCachePath: cache });
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmCachePath: cache });
             assert.strictEqual(m?.flutterRoot, wanted);
             assert.strictEqual(m?.dart.source, 'fvm');
         });
@@ -620,12 +649,12 @@ describe('sdk-toolchain', () => {
         it('searches FVM_HOME/versions', () => {
             const fvmHome = path.join(path.sep, 'opt', 'fvmhome');
             const wanted = path.join(fvmHome, 'versions', '3.44.9');
-            const m = findMatchingSdk('3.44.9', undefined, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmHome });
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmHome });
             assert.strictEqual(m?.flutterRoot, wanted);
         });
 
         it('ignores the env locations when they are empty strings', () => {
-            assert.strictEqual(findMatchingSdk('3.44.9', undefined, { ...envWith({}), fvmCachePath: '', fvmHome: '' }), undefined);
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.44.9' }, { ...envWith({}), fvmCachePath: '', fvmHome: '' }), undefined);
         });
 
         it('finds the Windows default LOCALAPPDATA fvm versions dir with Windows path rules', () => {
@@ -633,7 +662,7 @@ describe('sdk-toolchain', () => {
             const local = 'C:\\Users\\u\\AppData\\Local';
             const wanted = w.join(local, 'fvm', 'versions', '3.44.9');
             const versionFile = w.join(wanted, 'bin', 'cache', 'dart-sdk', 'version');
-            const m = findMatchingSdk('3.44.9', undefined, {
+            const m = findMatchingSdk({ dartVersion: '3.44.9' }, {
                 home: 'C:\\Users\\u', pathEnv: undefined, platform: 'win32', localAppData: local,
                 readFile: (f) => { if (f === versionFile) { return '3.44.9'; } throw new Error('ENOENT'); },
                 exists: () => false,
@@ -648,8 +677,8 @@ describe('sdk-toolchain', () => {
         it('does NOT treat a prerelease SDK as the release (pub compares the version exactly)', () => {
             const rootDir = path.join(home, 'fvm', 'versions', 'dev');
             const env = envWith({ [dartVersionFile(rootDir)]: '3.9.0-dev' });
-            assert.strictEqual(findMatchingSdk('3.9.0', undefined, env), undefined);
-            assert.strictEqual(findMatchingSdk('3.9.0-dev', undefined, env)?.version, '3.9.0-dev');
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.9.0' }, env), undefined);
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.9.0-dev' }, env)?.version, '3.9.0-dev');
         });
     });
 
@@ -709,6 +738,278 @@ describe('sdk-toolchain', () => {
             assert.deepStrictEqual(log.filter((l) => l !== 'notify' && !l.startsWith('confirm')), []);
             assert.strictEqual(notes[0][0], 'warning');
             assert.ok(notes[0][1].includes('read-only'));
+        });
+
+        it('a rejected rescan still reports applied, with a visible warning (no unhandled error)', async () => {
+            const { deps, notes, writes } = makeDeps({ rescan: () => Promise.reject(new Error('no such command')) });
+            assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'applied');
+            assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot]]);
+            assert.deepStrictEqual(notes.map((n) => n[0]), ['info', 'warning']);
+            assert.ok(notes[1][1].includes('no such command'));
+        });
+    });
+
+    describe('writeFolderSdkSetting (VS Code settings wiring)', () => {
+        /** Recording fake of the vscode slice the writer uses. */
+        const fakeApi = (folder: string | undefined) => {
+            const WorkspaceFolder = { target: 'WorkspaceFolder' };
+            const calls: Array<{ section: string; scope: unknown; key: string; value: unknown; target: unknown }> = [];
+            const api: FolderSettingsApi = {
+                workspace: {
+                    getWorkspaceFolder: () => (folder ? { uri: { fsPath: folder } } : undefined),
+                    getConfiguration: (section, scope) => ({
+                        update: async (key, value, target) => { calls.push({ section, scope, key, value, target }); },
+                    }),
+                },
+                Uri: { file: (p) => ({ fsPath: p }) },
+                ConfigurationTarget: { WorkspaceFolder },
+            };
+            return { api, calls, WorkspaceFolder };
+        };
+
+        it('updates dart.<key> with the value at WorkspaceFolder scope for the containing folder', async () => {
+            const { api, calls, WorkspaceFolder } = fakeApi('/ws/app');
+            await writeFolderSdkSetting('/ws/app/pkg', { key: 'flutterSdkPath', value: '/fvm/versions/3.32.8' }, api);
+            assert.strictEqual(calls.length, 1);
+            assert.strictEqual(calls[0].section, 'dart');
+            assert.deepStrictEqual(calls[0].scope, { fsPath: '/ws/app' });
+            assert.strictEqual(calls[0].key, 'flutterSdkPath');
+            assert.strictEqual(calls[0].value, '/fvm/versions/3.32.8');
+            assert.strictEqual(calls[0].target, WorkspaceFolder);
+        });
+
+        it('writes dart.sdkPath for a Dart project through the same path', async () => {
+            const { api, calls } = fakeApi('/ws/app');
+            await writeFolderSdkSetting('/ws/app', { key: 'sdkPath', value: '/sdk/bin/cache/dart-sdk' }, api);
+            assert.strictEqual(calls[0].key, 'sdkPath');
+            assert.strictEqual(calls[0].value, '/sdk/bin/cache/dart-sdk');
+        });
+
+        it('refuses (no write) when the project is not in an open workspace folder', async () => {
+            const { api, calls } = fakeApi(undefined);
+            await assert.rejects(
+                writeFolderSdkSetting('/elsewhere', { key: 'sdkPath', value: '/x' }, api),
+                (e: Error) => e.message === l10n('pubGuard.useSdk.noFolder'));
+            assert.strictEqual(calls.length, 0);
+        });
+
+        it('the rescan command id is contributed in package.json (a rename fails here)', () => {
+            // out-test/test/vibrancy/services -> extension/package.json
+            const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'package.json'), 'utf8')) as {
+                contributes: { commands: Array<{ command: string }> };
+            };
+            assert.ok(manifest.contributes.commands.some((c) => c.command === VIBRANCY_SCAN_COMMAND));
+        });
+    });
+
+    describe('Flutter vs Dart version units (.dart_tool/version is a Flutter version)', () => {
+        const flutterPubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+        /** Fake disk: exact path -> text; anything else is ENOENT. */
+        const disk = (files: Record<string, string>) => (p: string): string => {
+            if (p in files) { return files[p]; }
+            throw new Error('ENOENT');
+        };
+
+        it('reads generatorVersion from package_config.json, ignoring malformed values', () => {
+            const cfg = path.join(root, '.dart_tool', 'package_config.json');
+            assert.strictEqual(readGeneratorVersion(root, disk({ [cfg]: '{"generator":"pub","generatorVersion":"3.8.1"}' })), '3.8.1');
+            assert.strictEqual(readGeneratorVersion(root, disk({ [cfg]: '{"generatorVersion":3}' })), undefined);
+            assert.strictEqual(readGeneratorVersion(root, disk({ [cfg]: 'not json' })), undefined);
+            assert.strictEqual(readGeneratorVersion(root, disk({})), undefined);
+        });
+
+        it('Flutter project: .dart_tool/version is read as the Flutter version', () => {
+            const e = readProjectEvidence(root, root, disk({
+                [path.join(root, 'pubspec.yaml')]: flutterPubspec,
+                [path.join(root, '.dart_tool', 'version')]: '3.32.8\n',
+                [path.join(root, '.dart_tool', 'package_config.json')]: '{"generatorVersion":"3.8.1"}',
+            }));
+            assert.deepStrictEqual(e, { flutterVersion: '3.32.8', dartVersion: '3.8.1', lockConstraint: undefined });
+        });
+
+        it('Dart project: .dart_tool/version is ignored (only the Flutter tool writes it)', () => {
+            const e = readProjectEvidence(root, root, disk({
+                [path.join(root, 'pubspec.yaml')]: 'dependencies:\n  path: ^1.9.0\n',
+                [path.join(root, '.dart_tool', 'version')]: '3.32.8',
+                [path.join(root, '.dart_tool', 'package_config.json')]: '{"generatorVersion":"3.8.1"}',
+            }));
+            assert.strictEqual(e.flutterVersion, undefined);
+            assert.strictEqual(e.dartVersion, '3.8.1');
+        });
+
+        it('selects a like-for-like pair: Flutter/Flutter, else Dart generator/Dart, else lock', () => {
+            const e = { flutterVersion: '3.32.8', dartVersion: '3.8.1', lockConstraint: '>=3.8.0 <4.0.0' };
+            assert.deepStrictEqual(selectComparison(e, { dart: '3.8.1', flutter: '3.32.8' }),
+                { units: 'flutter', projectVersion: '3.32.8', toolVersion: '3.32.8', source: 'dartToolVersion' });
+            // SDK Flutter version unknown (standalone Dart SDK): fall back to Dart units.
+            assert.deepStrictEqual(selectComparison(e, { dart: '3.8.1' }),
+                { units: 'dart', projectVersion: '3.8.1', toolVersion: '3.8.1', source: 'generatorVersion' });
+            assert.deepStrictEqual(selectComparison({ lockConstraint: '>=3.8.0' }, { dart: '3.9.0' }),
+                { units: 'dart', toolVersion: '3.9.0', source: 'lockConstraint' });
+        });
+
+        it('regression: a Flutter project on its own SDK is allowed (Flutter 3.32.8 vs bundled Dart 3.8.1 was refused)', () => {
+            const e = { flutterVersion: '3.32.8', dartVersion: '3.8.1' };
+            assert.strictEqual(checkProjectSdk(e, { dart: '3.8.1', flutter: '3.32.8' }, 'fvm').safe, true);
+        });
+
+        it('Flutter project on another Flutter release: refused with the Flutter wording', () => {
+            const g = checkProjectSdk({ flutterVersion: '3.32.8', dartVersion: '3.8.1' }, { dart: '3.14.0', flutter: '3.50.1' }, 'fvm');
+            assert.strictEqual(g.safe, false);
+            assert.strictEqual(g.reasonKey, 'pubGuard.flutterSdkMismatch');
+            assert.deepStrictEqual(g.reasonParams, { project: '3.32.8', tool: '3.50.1' });
+            assert.ok(l10n(g.reasonKey ?? '', g.reasonParams).includes('Flutter 3.32.8'));
+        });
+
+        it('Dart project: generatorVersion vs the Dart SDK version (allowed and refused)', () => {
+            assert.strictEqual(checkProjectSdk({ dartVersion: '3.8.1' }, { dart: '3.8.1' }, 'dart.sdkPath').safe, true);
+            const g = checkProjectSdk({ dartVersion: '3.8.1' }, { dart: '3.14.0' }, 'dart.sdkPath');
+            assert.strictEqual(g.reasonKey, 'pubGuard.sdkMismatch');
+        });
+
+        it('finds the Flutter root of bundled dart and flutter executables only', () => {
+            const fr = path.join(root, 'flutter');
+            assert.strictEqual(flutterRootOf(path.join(fr, 'bin', 'cache', 'dart-sdk', 'bin', 'dart')), fr);
+            assert.strictEqual(flutterRootOf(path.join(fr, 'bin', 'flutter')), fr);
+            assert.strictEqual(flutterRootOf(path.join(root, 'dart-sdk', 'bin', 'dart')), undefined);
+            assert.strictEqual(flutterRootOf('dart'), undefined);
+        });
+
+        it('reads the Flutter version from flutter.version.json, else the legacy root version file', () => {
+            const fr = path.join(root, 'flutter');
+            const json = path.join(fr, 'bin', 'cache', 'flutter.version.json');
+            const legacy = path.join(fr, 'version');
+            assert.strictEqual(readFlutterVersion(fr, disk({ [json]: '{"frameworkVersion":"3.50.1"}', [legacy]: '1.0.0' })), '3.50.1');
+            assert.strictEqual(readFlutterVersion(fr, disk({ [legacy]: '3.32.8\n' })), '3.32.8');
+            assert.strictEqual(readFlutterVersion(fr, disk({})), undefined);
+        });
+
+        it('readToolVersions reads both versions of a bundled dart without probing', async () => {
+            const fr = path.join(root, 'flutter');
+            let probed = false;
+            const v = await readToolVersions(
+                { command: path.join(fr, 'bin', 'cache', 'dart-sdk', 'bin', 'dart'), useShell: false, source: 'fvm' },
+                {
+                    readFile: disk({
+                        [path.join(fr, 'bin', 'cache', 'dart-sdk', 'version')]: '3.8.1',
+                        [path.join(fr, 'bin', 'cache', 'flutter.version.json')]: '{"frameworkVersion":"3.32.8"}',
+                    }),
+                    probe: async () => { probed = true; return 'x'; },
+                });
+            assert.deepStrictEqual(v, { dart: '3.8.1', flutter: '3.32.8' });
+            assert.strictEqual(probed, false);
+        });
+
+        it('SDK search: a Flutter project picks the exact Flutter release among equal bundled Darts', () => {
+            const home = path.join(path.sep, 'home', 'u');
+            const r1 = path.join(home, 'fvm', 'versions', '3.32.7');
+            const r2 = path.join(home, 'fvm', 'versions', '3.32.8');
+            const files: Record<string, string> = {
+                [path.join(r1, 'bin', 'cache', 'dart-sdk', 'version')]: '3.8.1',
+                [path.join(r1, 'bin', 'cache', 'flutter.version.json')]: '{"frameworkVersion":"3.32.7"}',
+                [path.join(r2, 'bin', 'cache', 'dart-sdk', 'version')]: '3.8.1',
+                [path.join(r2, 'version')]: '3.32.8',
+            };
+            const env = {
+                home, pathEnv: undefined, platform: 'linux' as const, readFile: disk(files), exists: (p: string) => p in files,
+                listDirs: (d: string) => (d === path.join(home, 'fvm', 'versions') ? [r1, r2] : []),
+            };
+            const m = findMatchingSdk({ flutterVersion: '3.32.8', dartVersion: '3.8.1' }, env);
+            assert.strictEqual(m?.flutterRoot, r2);
+            assert.strictEqual(m?.flutterVersion, '3.32.8');
+            // A Flutter version is never matched against a candidate's Dart version.
+            assert.strictEqual(findMatchingSdk({ flutterVersion: '3.8.1' }, env), undefined);
+        });
+
+        it('guard: Flutter project on the matching FVM SDK runs, and records Flutter evidence', async () => {
+            const fr = path.join(root, '.fvm', 'flutter_sdk');
+            const g = await guardPubCommand(root,
+                { command: path.join(fr, 'bin', 'cache', 'dart-sdk', 'bin', 'dart'), useShell: false, source: 'fvm' }, {
+                    io: {
+                        readFile: disk({
+                            [path.join(root, 'pubspec.yaml')]: flutterPubspec,
+                            [path.join(root, 'pubspec.lock')]: '',
+                            [path.join(root, '.dart_tool', 'version')]: '3.32.8',
+                            [path.join(root, '.dart_tool', 'package_config.json')]: '{"generatorVersion":"3.8.1"}',
+                            [path.join(fr, 'bin', 'cache', 'dart-sdk', 'version')]: '3.8.1',
+                            [path.join(fr, 'bin', 'cache', 'flutter.version.json')]: '{"frameworkVersion":"3.32.8"}',
+                        }),
+                        mtimeMs: (p) => (p.endsWith('pubspec.yaml') ? 1 : p.endsWith('pubspec.lock') ? 2 : p.endsWith('package_config.json') ? 3 : undefined),
+                        probe: async () => undefined,
+                    },
+                    record: false,
+                });
+            assert.strictEqual(g.safe, true);
+        });
+    });
+
+    describe('FVM install offer', () => {
+        const flutterEvidence = { flutterVersion: '3.32.8', dartVersion: '3.8.1' };
+
+        it('offers the exact Flutter version for a Flutter project with fvm on PATH', () => {
+            assert.strictEqual(fvmInstallOffer('flutter', flutterEvidence, true), '3.32.8');
+            assert.strictEqual(fvmInstallOffer('flutter', { flutterVersion: '3.33.0-0.2.pre' }, true), '3.33.0-0.2.pre');
+        });
+
+        it('not offered for a Dart project (FVM installs Flutter, not Dart)', () => {
+            assert.strictEqual(fvmInstallOffer('dart', flutterEvidence, true), undefined);
+        });
+
+        it('not offered when fvm is not on PATH', () => {
+            assert.strictEqual(fvmInstallOffer('flutter', flutterEvidence, false), undefined);
+        });
+
+        it('not offered without an exact, well-formed Flutter version', () => {
+            assert.strictEqual(fvmInstallOffer('flutter', { dartVersion: '3.8.1', lockConstraint: '>=3.8.0' }, true), undefined);
+            assert.strictEqual(fvmInstallOffer('flutter', { flutterVersion: '3.32' }, true), undefined);
+            assert.strictEqual(fvmInstallOffer('flutter', { flutterVersion: '3.32.8 && rm -rf x' }, true), undefined);
+            assert.strictEqual(fvmInstallOffer('flutter', { flutterVersion: 'stable' }, true), undefined);
+        });
+
+        it('detects fvm on PATH by existence only (Windows launchers and POSIX)', () => {
+            const winDir = 'D:\\tools\\Pub\\Cache\\bin';
+            const win = { pathEnv: `C:\\Windows;"${winDir}"`, platform: 'win32' as const, exists: (p: string) => p === path.win32.join(winDir, 'fvm.bat') };
+            assert.strictEqual(isOnPath('fvm', win), true);
+            assert.strictEqual(isOnPath('fvm', { ...win, exists: () => false }), false);
+            const posix = { pathEnv: '/usr/bin:/home/u/.pub-cache/bin', platform: 'linux' as const, exists: (p: string) => p === path.join('/home/u/.pub-cache/bin', 'fvm') };
+            assert.strictEqual(isOnPath('fvm', posix), true);
+            assert.strictEqual(isOnPath('fvm', { ...posix, pathEnv: undefined }), false);
+        });
+
+        it('PATH parsing strips quotes and drops relative entries (never a relative SDK root)', () => {
+            assert.deepStrictEqual(absolutePathDirs('"C:\\a b\\bin";.;bin;D:\\f\\bin', 'win32'), ['C:\\a b\\bin', 'D:\\f\\bin']);
+            const home = path.join(path.sep, 'home', 'u');
+            const relRoot = 'flutter';
+            const env: SdkSearchEnv = {
+                home, pathEnv: path.join(relRoot, 'bin'), platform: process.platform === 'win32' ? 'win32' : 'linux',
+                readFile: () => '3.44.9', exists: () => true, listDirs: () => [],
+            };
+            assert.strictEqual(findMatchingSdk({ dartVersion: '3.44.9' }, env), undefined);
+        });
+
+        /** Recording deps for the install flow. */
+        const makeDeps = (confirmed: boolean) => {
+            const log: string[] = [];
+            const deps: FvmInstallDeps = {
+                confirm: async (c) => { log.push(`confirm:${c}`); return confirmed; },
+                runInTerminal: (c) => { log.push(`terminal:${c}`); },
+                notify: (m) => { log.push(`notify:${m}`); },
+            };
+            return { deps, log };
+        };
+
+        it('confirms the exact command, then runs it in the terminal and says what to do next', async () => {
+            const { deps, log } = makeDeps(true);
+            assert.strictEqual(await installWithFvm('3.32.8', deps), 'started');
+            assert.strictEqual(log[0], 'confirm:fvm install 3.32.8');
+            assert.strictEqual(log[1], 'terminal:fvm install 3.32.8');
+            assert.ok(log[2].startsWith('notify:') && log[2].includes('fvm install 3.32.8') && !log[2].includes('pubGuard.'));
+        });
+
+        it('cancel runs nothing and announces nothing', async () => {
+            const { deps, log } = makeDeps(false);
+            assert.strictEqual(await installWithFvm('3.32.8', deps), 'cancelled');
+            assert.deepStrictEqual(log, ['confirm:fvm install 3.32.8']);
         });
     });
 });

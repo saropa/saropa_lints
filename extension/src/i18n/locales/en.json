@@ -1,6 +1,7 @@
 {
   "pubGuard": {
     "sdkMismatch": "The project was resolved with Dart {project} but the selected SDK is Dart {tool}.",
+    "flutterSdkMismatch": "The project was resolved with Flutter {project} but the selected SDK is Flutter {tool}.",
     "lockSdkConstraint": "pubspec.lock requires Dart {constraint} but the selected SDK is Dart {tool}.",
     "unknownPathSdk": "The Dart SDK version could not be determined for the dart on PATH, and the project has no readable SDK version.",
     "staleLock": "pubspec.lock is missing or unreadable, so pub would re-resolve dependencies.",
@@ -15,6 +16,7 @@
     },
     "projectSource": {
       "dartToolVersion": ".dart_tool/version",
+      "generatorVersion": "package configuration generatorVersion",
       "lockConstraint": "pubspec.lock sdks constraint",
       "none": "no project SDK evidence"
     },
@@ -34,6 +36,8 @@
       "noMatchingSdk": "No installed SDK matching the project was found. Set dart.flutterSdkPath or dart.sdkPath to one that does.",
       "matchingSdk": "Installed SDK matching the project: {path}",
       "useSdk": "Use this SDK for the workspace",
+      "installWithFvm": "Install Flutter {version} with FVM",
+      "fvmInstallHint": "FVM can install the project's Flutter version: {command}",
       "pubGetDone": "pub get finished with the project SDK.",
       "pubGetFailed": "pub get failed: {error}",
       "pickFolder": "Choose a project folder to explain",
@@ -45,13 +49,21 @@
       "confirmButton": "Use this SDK",
       "done": "{setting} set to {path}. Rescanning Package Vibrancy.",
       "failed": "Could not set {setting}: {error}",
+      "rescanFailed": "{setting} was set, but the Package Vibrancy rescan could not start: {error}",
       "noFolder": "The project is not inside an open workspace folder."
+    },
+    "fvmInstall": {
+      "confirm": "Run {command} in a new terminal? Installing a Flutter SDK can take several minutes.",
+      "confirmButton": "Run in terminal",
+      "terminalName": "FVM install",
+      "started": "{command} is running in the terminal. When it finishes, rescan Package Vibrancy, then use Explain Last Vibrancy Skip to set the new SDK for the workspace."
     },
     "constraintNotSatisfied": "{name} is locked at {version}, which does not satisfy the constraint {constraint} in pubspec.yaml, so pub would re-resolve dependencies.",
     "constraintUnverifiable": "A dependency in pubspec.yaml could not be checked against pubspec.lock (git, custom or unparseable constraint), so pub may re-resolve dependencies.",
     "pathDepNewer": "The path dependency {name} changed after pubspec.lock was written, so pub would re-resolve dependencies.",
     "rule": {
       "sdkMismatch": "SDK version mismatch",
+      "flutterSdkMismatch": "Flutter SDK version mismatch",
       "lockSdkConstraint": "Lock SDK constraint",
       "unknownPathSdk": "Unknown PATH SDK",
       "staleLock": "Missing or unreadable lock file",
