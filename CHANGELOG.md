@@ -88,6 +88,27 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 - The package changelog reader keeps wrapped and numbered bullets, labels breaking, behavior and documentation-only changes separately, and matches named parameters to their owner's calls, so opportunity cards no longer present breaking or documentation changes as features to adopt; no action required.
 - Changelog lists that are shortened now say how many changes or releases are left out, and the changelog is shown when `pubspec.lock` is older than a release your constraint already allows; no action required.
 
+### Fixed
+
+- `avoid_future_ignore` no longer reports `ignore()` on a future that is awaited or returned later in the same function (e.g. `completer.future.ignore()` then `await completer.future`). Fresh call results, reassigned variables and hand-written getters still report.
+- `prefer_await_over_then` no longer reports `.then` chains passed to `unawaited(...)` or ended with `.ignore()`; awaited, returned and bare chains still lint.
+- `avoid_passing_self_as_argument` no longer reports when the receiver is an immutable `dart:core` value (`DateTime`, `Duration`, `String`, `int`, `num`, `Uri` and similar); mutable receivers such as lists and `StringBuffer` still report.
+- `avoid_ignoring_return_values` no longer reports `Queue.removeFirst()` used as a statement; it is exempt like `removeLast`.
+- `is_future` (v3) no longer reports `is Future<T>` checks on a value already typed `Future<X>` or `Future<X>?`; `dynamic`, `Object` and `Object?` still report.
+- `avoid_public_late_final_without_initializer` no longer reports a `late final` field its own class assigns in its constructors (private class: one assigning constructor; public class: every generative constructor). Unassigned fields still report.
+- `avoid_unnecessary_nullable_fields` no longer reports a nullable field initialized by a `this.x` parameter that can receive null; an explicitly non-nullable `String this.x` still reports.
+- `no_equal_arguments` no longer reports equal arguments filling the lower and upper bound of an ordered range (`rangeSum(i, i)`, `startIndex`/`endIndex`); same-value `from`/`to` on Strings or non-ordered types still report.
+- `prefer_correct_callback_field_name` no longer flags Flutter's `ComputeCallback` work-function fields and parameters.
+- `prefer_wildcard_for_unused_param` no longer flags parameters of abstract, external and native methods.
+- `avoid_stack_without_positioned` (v3) no longer reports the sole non-positioned child of a `Stack` whose other children are all `Positioned`, and now recognizes `AnimatedPositionedDirectional`, `PositionedTransition` and `RelativePositionedTransition`.
+- `avoid_money_arithmetic_on_double`: a bare `amount` identifier no longer reports unless the other operand or the name receiving the result also looks financial; `amount + fee` and `amount * taxRate` still report.
+- `prefer_asmap_over_indexed_iteration` (v2) no longer reports non-List receivers such as `String`, loops that advance the index or read `x[i±n]`, non-unit strides, or an index that addresses a parallel list the body writes.
+- `require_catch_logging`: a typed catch that returns a fallback or continues/breaks (`on FormatException { return s; }`) no longer reports even with no exception variable; catch-all `Object`/`dynamic`/`Error`, untyped `catch (e)` and empty catches still report.
+- `avoid_datetime_constructor` no longer reports calls that cannot roll over: day omitted, int day offsets, month-plus-k onto day 1, year-only variation, in-range consts, implicit-this getters in `extension on DateTime`, `DateTime(y, m + 1, 0).day`, and values range-checked by an earlier exiting guard. `DateTime(d.year, d.month + 1, d.day)` and raw unvalidated ints still report.
+- `avoid_datetime_constructor_unvalidated` no longer reports `local = DateTime(...)` or a ternary stored into a local, and shares the primary rule's safe-component check. Fields, properties and `??=` still report.
+- `prefer_spread_over_addall` no longer flags `addAll` into fields, parameters, top-level variables or aliases of existing collections, or into a local work list a loop also drains or reads; fresh-collection and straight-line cases still report.
+- Stale ignores: `--find-stale-ignores` and `--fix-stale-ignores` now judge `// ignore_for_file:` entries, list ignore ids that name no current rule (config aliases, unknown `saropa_lints/` ids) as a separate never-removed category, and keep the ` -- reason` when pruning a list (this also fixes CRLF line endings being dropped). The new `--only-stale-ignore <line>:<rule>` flag removes a single entry, and the extension uses it for a per-id "Remove stale ignore" quick fix.
+
 ---
 
 ## [17.13.0]
