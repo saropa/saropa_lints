@@ -3395,16 +3395,8 @@ class PreferClipBehaviorRule extends SaropaLintRule {
     severity: DiagnosticSeverity.INFO,
   );
 
-  /// Framework widgets that give a `Stack` child positioned parent data, which
-  /// is the only way `RenderStack` ever records visual overflow.
-  static const Set<String> _positionedTypes = <String>{
-    'Positioned',
-    'PositionedDirectional',
-    'AnimatedPositioned',
-    'AnimatedPositionedDirectional',
-    'PositionedTransition',
-    'RelativePositionedTransition',
-  };
+  /// Only positioned children can record visual overflow.
+  static const Set<String> _positionedTypes = _stackPositionedTypes;
 
   @override
   void runWithReporter(
@@ -4848,30 +4840,37 @@ class PreferTransformOverContainerRule extends SaropaLintRule {
   }
 }
 
-/// Warns when IconButton lacks a tooltip for accessibility.
+/// Framework widgets that give a `Stack` child positioned parent data. Such a
+/// child takes no part in sizing the `Stack`. `Align` and `Center` are
+/// deliberately absent: to `RenderStack` they are non-positioned children.
+const Set<String> _stackPositionedTypes = <String>{
+  'Positioned',
+  'PositionedDirectional',
+  'AnimatedPositioned',
+  'AnimatedPositionedDirectional',
+  'PositionedTransition',
+  'RelativePositionedTransition',
+};
+
+/// Warns when a non-first `Stack` child has no explicit positioning.
 ///
-/// Since: v2.3.3 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.3.10 | Rule version: v3
 ///
-/// IconButtons should have tooltips for accessibility - they describe
-/// the action for screen readers and on long-press for all users.
+/// Silent when the `Stack` sets `alignment` or `fit`, and when at most one
+/// child can be non-positioned: that child is what sizes the `Stack`, wherever
+/// it sits in the list (a `Positioned.fill` background must be painted first).
 ///
 /// ### Example
 ///
 /// #### BAD:
 /// ```dart
-/// IconButton(
-///   icon: Icon(Icons.delete),
-///   onPressed: () => deleteItem(),
-/// )
+/// Stack(children: [Text('base'), Text('overlay')])
 /// ```
 ///
 /// #### GOOD:
 /// ```dart
-/// IconButton(
-///   icon: Icon(Icons.delete),
-///   onPressed: () => deleteItem(),
-///   tooltip: 'Delete item',
-/// )
+/// Stack(children: [Text('base'), Positioned(top: 0, child: Text('overlay'))])
+/// Stack(children: [Positioned.fill(child: background), Text('sizes it')])
 /// ```
 class AvoidStackWithoutPositionedRule extends SaropaLintRule {
   AvoidStackWithoutPositionedRule() : super(code: _code);
@@ -4897,16 +4896,17 @@ class AvoidStackWithoutPositionedRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_stack_without_positioned',
-    '[avoid_stack_without_positioned] Stack child without Positioned. Layout may be unexpected. Non-first Stack children without explicit positioning use the Stack\'s default alignment, which may produce unexpected overlap. The first child is skipped because it typically defines the Stack\'s base size. {v2}',
+    '[avoid_stack_without_positioned] Stack child without Positioned. Layout may be unexpected. Non-first Stack children without explicit positioning use the Stack\'s default alignment, which may produce unexpected overlap. The first child is skipped because it typically defines the Stack\'s base size, and a Stack whose other children are all positioned is not reported. {v3}',
     correctionMessage:
         'Wrap child in Positioned to explicitly control its position. Test on multiple screen sizes to verify the layout adapts correctly.',
     severity: DiagnosticSeverity.WARNING,
   );
 
+  /// Children that already state where they go, so they are never reported.
+  /// `Align`/`Center` are exempt here (explicit placement) although they are
+  /// not positioned children for sizing purposes.
   static const Set<String> _positionedTypes = <String>{
-    'Positioned',
-    'AnimatedPositioned',
-    'PositionedDirectional',
+    ..._stackPositionedTypes,
     'Align',
     'Center',
   };
@@ -4939,6 +4939,16 @@ class AvoidStackWithoutPositionedRule extends SaropaLintRule {
             final elements = childrenExpr.elements;
             if (elements.length < 2) return;
 
+            // A Stack takes its size from its non-positioned children. When
+            // only one entry can be such a child, it is the sizing child and
+            // wrapping it in Positioned would change the layout. It is often
+            // not first, because a `Positioned.fill` background has to precede
+            // it in paint order.
+            final int unpositioned = elements
+                .where((CollectionElement e) => !_isAlwaysPositioned(e))
+                .length;
+            if (unpositioned < 2) return;
+
             // Check non-first children (first is usually background)
             for (int i = 1; i < elements.length; i++) {
               final element = elements[i];
@@ -4963,6 +4973,32 @@ class AvoidStackWithoutPositionedRule extends SaropaLintRule {
       }
     }
     return false;
+  }
+
+  /// True only when every widget [element] can add to the list is visibly a
+  /// positioned construction. Variables, helper calls and spreads are unknown
+  /// and count as non-positioned, so they never hide a report.
+  static bool _isAlwaysPositioned(CollectionElement element) {
+    // An `if` without `else` adds either the then-branch or nothing.
+    if (element is IfElement) {
+      final CollectionElement? otherwise = element.elseElement;
+      return _isAlwaysPositioned(element.thenElement) &&
+          (otherwise == null || _isAlwaysPositioned(otherwise));
+    }
+    return switch (element) {
+      // A `for` repeats its body, so the body decides.
+      ForElement() => _isAlwaysPositioned(element.body),
+      ParenthesizedExpression() => _isAlwaysPositioned(element.expression),
+      // Either arm of a ternary can end up in the list.
+      ConditionalExpression() =>
+        _isAlwaysPositioned(element.thenExpression) &&
+            _isAlwaysPositioned(element.elseExpression),
+      // Covers named constructors too (`Positioned.fill`).
+      InstanceCreationExpression() => _stackPositionedTypes.contains(
+        element.constructorName.type.name.lexeme,
+      ),
+      _ => false,
+    };
   }
 
   void _checkStackChild(Expression child, SaropaDiagnosticReporter reporter) {

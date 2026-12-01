@@ -59,6 +59,7 @@ class Stack extends Widget {
 }
 class Positioned extends Widget {
   const Positioned({this.top, this.left, this.child});
+  const Positioned.fill({this.top, this.left, this.child});
   final double? top; final double? left; final Widget? child;
 }
 class Text extends Widget { const Text(this.data); final String data; }
@@ -299,6 +300,117 @@ class W extends StatelessWidget {
         expect(codes, isEmpty);
       },
     );
+
+    // The only non-positioned child sizes the Stack, whatever its index.
+    test(
+      'GOOD: sole non-positioned child after Positioned.fill is silent',
+      () async {
+        final codes = await reportedRuleCodes(
+          AvoidStackWithoutPositionedRule(),
+          '''
+$_stubs
+class W extends StatelessWidget {
+  const W();
+  Widget build(BuildContext context) => Stack(
+    children: <Widget>[
+      const Positioned.fill(child: CircleAvatar()),
+      const Text('sizes the stack'),
+    ],
+  );
+}
+const bool flag = true;
+''',
+        );
+        expect(codes, isEmpty);
+      },
+    );
+
+    test('GOOD: if/for Positioned siblings leave one sizing child', () async {
+      final codes = await reportedRuleCodes(
+        AvoidStackWithoutPositionedRule(),
+        '''
+$_stubs
+class W extends StatelessWidget {
+  const W();
+  Widget build(BuildContext context) => Stack(
+    children: <Widget>[
+      const Positioned.fill(child: CircleAvatar()),
+      const Text('sizes the stack'),
+      if (flag) const Positioned(top: 0, child: Badge()),
+      for (int i = 0; i < 2; i++) const Positioned(child: Badge()),
+    ],
+  );
+}
+const bool flag = true;
+''',
+      );
+      expect(codes, isEmpty);
+    });
+
+    test(
+      'BAD: two non-positioned children after Positioned.fill fire',
+      () async {
+        final codes = await reportedRuleCodes(
+          AvoidStackWithoutPositionedRule(),
+          '''
+$_stubs
+class W extends StatelessWidget {
+  const W();
+  Widget build(BuildContext context) => Stack(
+    children: <Widget>[
+      const Positioned.fill(child: CircleAvatar()),
+      const Text('base'),
+      const Text('overlay'),
+    ],
+  );
+}
+const bool flag = true;
+''',
+        );
+        expect(codes, contains('avoid_stack_without_positioned'));
+      },
+    );
+
+    test('BAD: conditional non-positioned sibling still counts', () async {
+      final codes = await reportedRuleCodes(
+        AvoidStackWithoutPositionedRule(),
+        '''
+$_stubs
+class W extends StatelessWidget {
+  const W();
+  Widget build(BuildContext context) => Stack(
+    children: <Widget>[
+      const Positioned.fill(child: CircleAvatar()),
+      if (flag) const Badge(),
+      const Text('overlay'),
+    ],
+  );
+}
+const bool flag = true;
+''',
+      );
+      expect(codes, contains('avoid_stack_without_positioned'));
+    });
+
+    test('BAD: if/else with a non-positioned branch still counts', () async {
+      final codes = await reportedRuleCodes(
+        AvoidStackWithoutPositionedRule(),
+        '''
+$_stubs
+class W extends StatelessWidget {
+  const W();
+  Widget build(BuildContext context) => Stack(
+    children: <Widget>[
+      if (flag) const Positioned(child: Badge()) else const Badge(),
+      const Text('overlay'),
+    ],
+  );
+}
+const bool flag = true;
+''',
+      );
+      expect(codes, contains('avoid_stack_without_positioned'));
+    });
   });
 
   // ==========================================================================
