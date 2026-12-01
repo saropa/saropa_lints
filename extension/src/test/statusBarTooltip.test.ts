@@ -114,6 +114,19 @@ describe('buildStatusBarModel / renderStatusBarTooltip', () => {
     assert.ok(md.includes('Open version compatibility card'));
   });
 
+  it('shows a skipped pub query as a Problems row with an allow-listed Explain link', () => {
+    // Guards the move from a separate footer item into this single status item.
+    const input: StatusBarInput = { ...base, pubSkips: ['SDK mismatch reason.'] };
+    const md = renderStatusBarTooltip(buildStatusBarModel(input));
+    assert.ok(md.includes('#### Problems'));
+    assert.ok(md.includes('SDK mismatch reason.'));
+    const ids = commandIds(md);
+    assert.ok(ids.includes('saropaLints.packageVibrancy.explainLastSkip'), ids.join(','));
+    assert.deepStrictEqual(ids.filter((id) => !STATUS_BAR_TRUSTED_COMMANDS.includes(id)), []);
+    // No skip recorded: no row.
+    assert.ok(!renderStatusBarTooltip(buildStatusBarModel(base)).includes('explainLastSkip'));
+  });
+
   it('every command link it emits is allow-listed for the hover', () => {
     const inputs: StatusBarInput[] = [
       base,

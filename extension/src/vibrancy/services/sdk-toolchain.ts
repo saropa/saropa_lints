@@ -666,6 +666,8 @@ export function findMatchingSdk(
         if (!ok) { continue; }
         return {
             flutterRoot: root, version,
+            // 'fvm' marks an SDK chosen by this search (also used for a PATH hit): it is not
+            // a user setting, and the source label is only shown in the recorded outcome.
             dart: { command: path.join(dartSdk, 'bin', win ? 'dart.exe' : 'dart'), useShell: false, source: 'fvm' },
             // flutter.bat needs a shell on Windows even by absolute path.
             flutter: { command: path.join(root, 'bin', flutterName), useShell: win, source: 'fvm' },
