@@ -280,6 +280,53 @@ describe('stale-ignore commands', () => {
     assert.deepStrictEqual(diagnosticCollection.get(fileUri), []);
   });
 
+  it('runs the per-id fix with --only-stale-ignore and publishes file-wide and unknown-id entries from the refresh', async () => {
+    const filePath = path.join(root, 'lib', 'a.dart');
+    const fileUri = vscode.Uri.file(filePath);
+    const scopedJsonPath = perFileJsonPath(root, fileUri.fsPath);
+
+    const runStub = sandbox.stub(setup, 'runProjectToolAsync').callsFake(async (_root, _cmd, args) => {
+      const argv = args as string[];
+      if (argv.includes('--fix-stale-ignores')) {
+        return { ok: true, stdout: 'Fixed 1 stale ignore(s) in 1 file(s)', stderr: '', cancelled: false };
+      }
+      // Refresh: one stale ignore_for_file entry and one unknown id remain.
+      fs.mkdirSync(path.dirname(scopedJsonPath), { recursive: true });
+      fs.writeFileSync(
+        scopedJsonPath,
+        JSON.stringify({
+          version: 1,
+          staleIgnores: [{
+            filePath, commentLine: 1, targetLine: 0, ruleName: 'avoid_print',
+            commentText: '// ignore_for_file: avoid_print', scope: 'file',
+          }],
+          unknownIgnores: [{
+            filePath, commentLine: 3, scope: 'line', id: 'saropa_lints/gone',
+            kind: 'unknown', prefixed: true,
+          }],
+          summary: { totalCount: 1, byFile: { [filePath]: 1 }, byRule: { avoid_print: 1 } },
+        }),
+        'utf8',
+      );
+      return { ok: false, stdout: '', stderr: '', cancelled: false };
+    });
+
+    await vscode.commands.executeCommand('saropaLints.fixStaleIgnoreEntry', fileUri, 7, 'avoid_print_error');
+
+    const fixArgs = runStub.firstCall.args[2] as string[];
+    assert.deepStrictEqual(fixArgs, [
+      'run', 'saropa_lints:scan', root, '--files', fileUri.fsPath,
+      '--fix-stale-ignores', '--only-stale-ignore', '7:avoid_print_error',
+    ]);
+    const diags = diagnosticCollection.get(fileUri) as vscode.Diagnostic[];
+    assert.strictEqual(diags.length, 2);
+    // File-wide wording, Warning (fixable); unknown id is Information (no fix).
+    assert.ok(diags[0].message.includes('ignore_for_file'));
+    assert.strictEqual(diags[0].severity, DiagnosticSeverity.Warning as unknown as vscode.DiagnosticSeverity);
+    assert.ok(diags[1].message.includes('saropa_lints/gone'));
+    assert.strictEqual(diags[1].severity, DiagnosticSeverity.Information as unknown as vscode.DiagnosticSeverity);
+  });
+
   it('uses independent JSON output paths for concurrent per-file fixes on different files', () => {
     // Regression guard for a race condition where both per-file refreshes
     // shared one fixed filename (stale_ignores_file.json): a second file's
@@ -312,7 +359,7 @@ describe('stale-ignore commands', () => {
 });
 
 describe('StaleIgnoreCodeActionProvider', () => {
-  it('offers a file-scoped quick fix for a stale-ignore diagnostic', () => {
+  it('offers a preferred per-id fix plus a file-scoped fix for a stale-ignore diagnostic', () => {
     const provider = new StaleIgnoreCodeActionProvider();
     const uri = vscode.Uri.file('/repo/lib/a.dart');
     const range = new vscode.Range(4, 0, 4, 20);
@@ -329,10 +376,36 @@ describe('StaleIgnoreCodeActionProvider', () => {
 
     const actions = provider.provideCodeActions(doc, range, context);
 
-    assert.strictEqual(actions.length, 1);
-    assert.strictEqual(actions[0].command?.command, 'saropaLints.fixStaleIgnoresInFile');
-    assert.deepStrictEqual(actions[0].command?.arguments, [uri]);
+    assert.strictEqual(actions.length, 2);
+    // Per-id first and preferred: removes only this id from this comment.
+    // The CLI takes 1-based lines; the diagnostic range is 0-based.
+    assert.strictEqual(actions[0].command?.command, 'saropaLints.fixStaleIgnoreEntry');
+    assert.deepStrictEqual(actions[0].command?.arguments, [uri, 5, 'avoid_print']);
+    assert.strictEqual(actions[0].isPreferred, true);
     assert.deepStrictEqual(actions[0].diagnostics, [diag]);
+    // File-wide second, not preferred.
+    assert.strictEqual(actions[1].command?.command, 'saropaLints.fixStaleIgnoresInFile');
+    assert.deepStrictEqual(actions[1].command?.arguments, [uri]);
+    assert.notStrictEqual(actions[1].isPreferred, true);
+  });
+
+  it('offers no fix for an unknown-id (Information) diagnostic', () => {
+    // Unknown ids are reported only: they may belong to another analyzer.
+    const provider = new StaleIgnoreCodeActionProvider();
+    const uri = vscode.Uri.file('/repo/lib/a.dart');
+    const range = new vscode.Range(4, 0, 4, 20);
+    const diag = new vscode.Diagnostic(
+      range,
+      "'saropa_lints/gone' names no current saropa_lints rule and suppresses nothing.",
+      DiagnosticSeverity.Information as unknown as vscode.DiagnosticSeverity,
+    );
+    diag.source = 'Saropa Lints';
+    diag.code = 'saropa_lints/gone';
+
+    const doc = { uri } as vscode.TextDocument;
+    const context = { diagnostics: [diag] } as unknown as vscode.CodeActionContext;
+
+    assert.strictEqual(provider.provideCodeActions(doc, range, context).length, 0);
   });
 
   it('ignores diagnostics from other sources', () => {

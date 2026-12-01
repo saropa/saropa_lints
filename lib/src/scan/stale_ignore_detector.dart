@@ -9,9 +9,10 @@
 /// also applies suppression after scanning, for findings the reporter's own
 /// checks do not cover (e.g. `atOffset` reports).
 ///
-/// Two Dart conventions are handled:
+/// Three Dart conventions are handled:
 /// - Standalone `// ignore:` on its own line: suppresses the NEXT line.
 /// - Inline `// ignore:` at the end of a code line: suppresses THAT line.
+/// - `// ignore_for_file:` anywhere: suppresses the rule in the whole file.
 library;
 
 import 'dart:convert';
@@ -19,6 +20,7 @@ import 'dart:io';
 
 import 'package:saropa_lints/src/rule_name_utils.dart' show allSaropaRuleNames;
 
+import 'ignore_directive_parser.dart';
 import 'scan_diagnostic.dart';
 import 'stale_ignore_probe.dart' show StaleIgnoreCoverage;
 
@@ -31,6 +33,7 @@ class StaleIgnore {
     required this.targetLine,
     required this.ruleName,
     required this.commentText,
+    this.fileWide = false,
   });
 
   /// Path to the file containing the stale ignore.
@@ -40,19 +43,27 @@ class StaleIgnore {
   final int commentLine;
 
   /// 1-based line number the ignore was intended to suppress (same line for
-  /// inline ignores, next line for standalone ignores).
+  /// inline ignores, next line for standalone ignores). 0 for a [fileWide]
+  /// entry, which covers the whole file rather than one line.
   final int targetLine;
 
-  /// The saropa rule name referenced in the ignore directive.
+  /// The saropa rule name referenced in the ignore directive (canonical
+  /// form: no `saropa_lints/` prefix, underscores).
   final String ruleName;
 
   /// The full text of the ignore comment (trimmed).
   final String commentText;
 
+  /// True for an entry of a `// ignore_for_file:` directive: its rule ran
+  /// over the whole file and reported nothing anywhere in it. A bool rather
+  /// than an enum so this exported class gains no new public type.
+  final bool fileWide;
+
   @override
-  String toString() =>
-      '$filePath:$commentLine  $ruleName  (target line '
-      '$targetLine)  $commentText';
+  String toString() => fileWide
+      ? '$filePath:$commentLine  $ruleName  (file-wide)  $commentText'
+      : '$filePath:$commentLine  $ruleName  (target line '
+            '$targetLine)  $commentText';
 }
 
 /// Normalizes a file path for use as a lookup key so that backslash vs
@@ -150,8 +161,9 @@ List<_IgnoreEntry> _parseIgnoreComments(String content, String filePath) {
     // because it is low risk and would require full parsing.
     if (line.trimLeft().startsWith('///')) continue;
 
-    // Skip `// ignore_for_file:` — those require whole-file analysis and
-    // are deferred to a future enhancement.
+    // Skip `// ignore_for_file:` — this parser serves line-level filtering
+    // only. File-wide entries are filtered in [filterIgnoredDiagnostics] and
+    // judged through `parseIgnoreDirectives`.
     if (line.contains('ignore_for_file')) continue;
 
     final commentLine = i + 1; // 1-based
@@ -203,69 +215,153 @@ Set<int> commentIgnoredLines(String content, String rule) => {
 /// its rule ran, its file was fully walked, and the reporter hid no finding
 /// of that rule on a line the parser cannot place; anything else is kept.
 /// Without [coverage] the caller vouches that [diagnostics] is complete.
+///
+/// Both directive forms are judged. A `// ignore:` entry is stale when its
+/// rule reported nothing on the target line; a `// ignore_for_file:` entry
+/// is stale when its rule reported nothing anywhere in the file (see
+/// [StaleIgnoreCoverage.canJudgeFile]). Only entries that certainly name a
+/// saropa_lints rule are judged (see [_isJudgedId]); unknown and alias ids
+/// are reported separately by `auditIgnoreIds`, never as stale.
 List<StaleIgnore> detectStaleIgnores({
   required List<ScanDiagnostic> diagnostics,
   required List<String> files,
   StaleIgnoreCoverage? coverage,
 }) {
-  // Build a lookup: (filePath, line) -> set of rule names that fired.
-  // This makes per-ignore checking O(1) instead of scanning the full
-  // diagnostics list for each ignore comment.
-  // Paths are normalized so backslash/forward-slash and drive-letter
-  // casing differences on Windows do not cause silent key mismatches.
-  final firedRules = <String, Set<String>>{};
-  for (final d in diagnostics) {
-    // Key by "normalizedPath:line" for fast lookup.
-    final key = '${_normalizePath(d.filePath)}:${d.line}';
-    firedRules.putIfAbsent(key, () => <String>{}).add(d.ruleName);
-  }
-
+  final fired = _FiredIndex(diagnostics);
   final stale = <StaleIgnore>[];
-
   for (final filePath in files) {
     final file = File(filePath);
     if (!file.existsSync()) continue;
-
-    final content = file.readAsStringSync();
-    final entries = _parseIgnoreComments(content, filePath);
-    // Lines each rule's comments point at, for the coverage check below.
-    final targetsByRule = <String, Set<int>>{};
-    for (final e in entries) {
-      targetsByRule.putIfAbsent(e.ruleName, () => <int>{}).add(e.targetLine);
-    }
-
-    for (final entry in entries) {
-      // No positive evidence the rule could have reported here: keep the
-      // comment rather than risk deleting one that is still needed.
-      if (coverage != null &&
-          !coverage.canJudge(
-            filePath,
-            entry.ruleName,
-            targetsByRule[entry.ruleName]!,
-          )) {
-        continue;
-      }
-      // Normalize to match the diagnostic-side keys built above.
-      final key = '${_normalizePath(entry.filePath)}:${entry.targetLine}';
-      final rulesOnLine = firedRules[key];
-
-      // If no diagnostic with this rule name fired on the target line,
-      // the ignore is stale.
-      if (rulesOnLine == null || !rulesOnLine.contains(entry.ruleName)) {
+    final directives = parseIgnoreDirectives(file.readAsStringSync());
+    final judge = _FileJudge(
+      filePath,
+      fired,
+      coverage,
+      _lineTargetsByRule(directives),
+    );
+    for (final directive in directives) {
+      // Each id is judged on its own, so stale, live, alias and foreign ids
+      // sharing one comment never affect each other's verdict.
+      for (final id in directive.ids) {
+        if (!_isJudgedId(id)) continue;
+        final rule = canonicalIgnoreId(id);
+        if (!judge.isStale(directive, rule)) continue;
         stale.add(
           StaleIgnore(
-            filePath: entry.filePath,
-            commentLine: entry.commentLine,
-            targetLine: entry.targetLine,
-            ruleName: entry.ruleName,
-            commentText: entry.commentText,
+            filePath: filePath,
+            commentLine: directive.commentLine,
+            targetLine: directive.targetLine,
+            ruleName: rule,
+            commentText: directive.commentText,
+            fileWide: directive.scope == IgnoreScope.file,
           ),
         );
       }
     }
   }
-
   return stale;
+}
+
+/// Judges the entries of one file. Holds the per-file context so each
+/// check needs only the directive and rule.
+class _FileJudge {
+  _FileJudge(this.filePath, this.fired, this.coverage, this.lineTargets);
+
+  final String filePath;
+  final _FiredIndex fired;
+
+  /// Null when the caller vouches the diagnostics are complete.
+  final StaleIgnoreCoverage? coverage;
+
+  /// See [_lineTargetsByRule].
+  final Map<String, Set<int>> lineTargets;
+
+  /// Whether [rule]'s entry in [directive] is stale.
+  bool isStale(IgnoreDirective directive, String rule) =>
+      directive.scope == IgnoreScope.file
+      ? _fileEntryIsStale(rule)
+      : _lineEntryIsStale(rule, directive.targetLine);
+
+  /// A line-level entry is stale when coverage allows judging it and [rule]
+  /// reported nothing on [targetLine].
+  bool _lineEntryIsStale(String rule, int targetLine) {
+    final targets = lineTargets[rule] ?? const <int>{};
+    // No positive evidence the rule could have reported here: keep the
+    // comment rather than risk deleting one that is still needed.
+    if (coverage != null && !coverage!.canJudge(filePath, rule, targets)) {
+      return false;
+    }
+    return !fired.onLine(filePath, targetLine, rule);
+  }
+
+  /// A file-wide entry is stale when coverage allows judging the whole file
+  /// and [rule] reported nothing anywhere in it. Removing such an entry
+  /// cannot expose a finding, so it cannot clash with removing a line-level
+  /// entry for the same rule in the same pass: both need zero findings.
+  bool _fileEntryIsStale(String rule) {
+    if (coverage != null && !coverage!.canJudgeFile(filePath, rule)) {
+      return false;
+    }
+    return !fired.inFile(filePath, rule);
+  }
+}
+
+/// Whether [id] (as written in a directive) may be judged stale.
+///
+/// It must name a current saropa_lints rule. A hyphenated spelling is judged
+/// only with the `saropa_lints/` prefix: the reporter honors `avoid-x` for
+/// rule `avoid_x`, but DCM's ids are hyphenated too, so a bare `avoid-x` may
+/// be another plugin's live suppression and deleting it would expose its
+/// findings. An alias is never judged: comments do not honor aliases.
+bool _isJudgedId(String id) {
+  final rule = canonicalIgnoreId(id);
+  if (!allSaropaRuleNames.contains(rule)) return false;
+  return !bareIgnoreId(id).contains('-') || id.startsWith(saropaIgnorePrefix);
+}
+
+/// For each saropa rule, every line a `// ignore:` naming it (in ANY
+/// spelling, judged or not) points at. The coverage check needs all lines
+/// the reporter honors, so an unjudged hyphenated comment still counts as a
+/// place where a hidden finding is accounted for.
+Map<String, Set<int>> _lineTargetsByRule(List<IgnoreDirective> directives) {
+  final targets = <String, Set<int>>{};
+  for (final d in directives) {
+    if (d.scope != IgnoreScope.line) continue;
+    for (final id in d.ids) {
+      final rule = canonicalIgnoreId(id);
+      if (!allSaropaRuleNames.contains(rule)) continue;
+      targets.putIfAbsent(rule, () => <int>{}).add(d.targetLine);
+    }
+  }
+  return targets;
+}
+
+/// Lookup of which rules reported where, built once per detection so each
+/// entry check is O(1) instead of a pass over every diagnostic. Paths are
+/// normalized so separator and drive-letter casing differences on Windows
+/// do not cause silent key mismatches.
+class _FiredIndex {
+  _FiredIndex(List<ScanDiagnostic> diagnostics) {
+    for (final d in diagnostics) {
+      final path = _normalizePath(d.filePath);
+      _byLine.putIfAbsent('$path:${d.line}', () => <String>{}).add(d.ruleName);
+      _byFile.putIfAbsent(path, () => <String>{}).add(d.ruleName);
+    }
+  }
+
+  /// `normalizedPath:line` -> rules reported on that line.
+  final Map<String, Set<String>> _byLine = {};
+
+  /// `normalizedPath` -> rules reported anywhere in that file.
+  final Map<String, Set<String>> _byFile = {};
+
+  /// Whether [rule] reported on [line] of [filePath].
+  bool onLine(String filePath, int line, String rule) =>
+      _byLine['${_normalizePath(filePath)}:$line']?.contains(rule) ?? false;
+
+  /// Whether [rule] reported anywhere in [filePath].
+  bool inFile(String filePath, String rule) =>
+      _byFile[_normalizePath(filePath)]?.contains(rule) ?? false;
 }
 
 /// Result of fixing stale ignores in a single file: tracks the count of
@@ -290,7 +386,13 @@ class StaleIgnoreFixResult {
 /// - Inline comment (code before `// ignore: ...`): strips the ignore portion,
 ///   preserving the code.
 /// - Multi-rule ignore where only SOME rules are stale: removes only the stale
-///   rule names from the comma-separated list, keeping the non-stale ones.
+///   rule names from the comma-separated list, keeping the non-stale ones and
+///   any ` -- reason` that follows the list.
+/// - `// ignore_for_file:` entries ([StaleIgnore.fileWide]) follow the same
+///   rules: only the stale ids are pruned, and the line goes when none remain.
+///
+/// Passing a subset of the detector's output removes only that subset, which
+/// is how the per-id quick fix removes one id from one comment.
 ///
 /// Returns one [StaleIgnoreFixResult] per modified file. Files with no
 /// modifications (e.g. all ignores already removed by a prior pass) are
@@ -366,88 +468,62 @@ int _processLine(
   List<StaleIgnore> staleOnLine,
 ) {
   final line = lines[lineIdx];
-  final match = _ignoreLinePattern.firstMatch(line);
+  // One comment line holds one directive, so every entry on it shares the
+  // directive form; pick the matching pattern (ignore vs ignore_for_file).
+  final fileWide = staleOnLine.first.fileWide;
+  final match = (fileWide ? ignoreFileDirective : ignoreLineDirective)
+      .firstMatch(line);
   if (match == null) return 0;
 
-  // Parse all rule names on this ignore comment to decide whether we remove
-  // the entire comment or just prune specific rules from the list.
-  final allRuleNames = _extractRuleNames(match.group(1)!);
+  // Same strict list reading the detector used, so the ids removed here are
+  // exactly the ids that were judged.
+  final listText = match.group(1)!;
+  final parsed = parseIgnoreIdList(listText);
   final staleNames = staleOnLine.map((s) => s.ruleName).toSet();
-
-  // Determine how many of the rules on this comment are stale.
-  final staleOnThisComment = allRuleNames.where(staleNames.contains).toList();
-
-  if (staleOnThisComment.length >= allRuleNames.length) {
-    // ALL rules on this comment are stale — remove the entire ignore.
-    _removeEntireIgnore(lines, lineIdx, line);
-    // Return the count of stale rules on this comment, not 1, so the
-    // per-file tally matches the number of StaleIgnore entries resolved.
-    return staleOnThisComment.length;
-  }
-
-  // Only some rules are stale — prune them from the comma-separated list,
-  // keeping the non-stale rules intact.
-  return _pruneStaleRules(lines, lineIdx, line, match, staleOnThisComment);
-}
-
-/// Removes an entire ignore comment from the line. If the line is standalone
-/// (only a comment), deletes the whole line. If inline, strips the comment
-/// portion and preserves the code.
-void _removeEntireIgnore(List<String> lines, int lineIdx, String line) {
-  if (_isStandaloneComment(line)) {
-    // Standalone comment — remove the entire line.
-    lines.removeAt(lineIdx);
-  } else {
-    // Inline comment — strip everything from `// ignore:` onward, preserving
-    // the code portion. Also trim trailing whitespace left behind.
-    final commentStart = line.indexOf(_ignoreLinePattern);
-    lines[lineIdx] = line.substring(0, commentStart).trimRight();
-  }
-}
-
-/// Removes only the [staleRules] from a multi-rule ignore comment, keeping
-/// the non-stale rules. Preserves the `// ignore:` prefix and any rationale
-/// comments that follow the rule list.
-int _pruneStaleRules(
-  List<String> lines,
-  int lineIdx,
-  String line,
-  RegExpMatch match,
-  List<String> staleRules,
-) {
-  final ruleListRaw = match.group(1)!;
-
-  // Rebuild the rule list without the stale names. We work on the raw
-  // comma-separated segments to preserve spacing and any trailing rationale.
-  final segments = ruleListRaw.split(',').map((s) => s.trim()).toList();
-  final staleSet = staleRules.toSet();
-
   final kept = <String>[];
-  for (final seg in segments) {
-    // Strip the prefix for comparison but keep the original segment text.
-    final bare = seg.startsWith('saropa_lints/') ? seg.substring(13) : seg;
-    // Also strip trailing rationale for matching purposes.
-    final bareName = _stripRationale(bare);
-    if (!staleSet.contains(bareName)) {
-      kept.add(seg);
+  var removed = 0;
+  for (final id in parsed.ids) {
+    // Only a judged spelling goes: a bare hyphenated id with the same name
+    // may belong to another plugin (see _isJudgedId) and stays.
+    if (_isJudgedId(id) && staleNames.contains(canonicalIgnoreId(id))) {
+      removed++;
+    } else {
+      kept.add(id);
     }
   }
+  if (removed == 0) return 0;
 
   if (kept.isEmpty) {
-    // Edge case: all rules pruned (shouldn't happen since caller checks,
-    // but defensive). Remove the whole comment.
-    _removeEntireIgnore(lines, lineIdx, line);
-    return staleRules.length;
+    // Every id is stale: the whole comment goes, rationale included, since
+    // the rationale only explains the suppression being removed.
+    _removeEntireIgnore(lines, lineIdx, match.start);
+  } else {
+    // Some ids stay: rebuild the list and keep everything after it verbatim.
+    // Bug fixed here: the old rebuild split on commas and dropped the
+    // ` -- reason` whenever the stale id was the last one in the list.
+    final keyword = fileWide ? 'ignore_for_file' : 'ignore';
+    final rest = listText.substring(parsed.listEnd);
+    lines[lineIdx] =
+        '${line.substring(0, match.start)}// $keyword: ${kept.join(', ')}$rest';
   }
+  // Count per id, not per comment, so the per-file tally matches the
+  // number of StaleIgnore entries resolved.
+  return removed;
+}
 
-  // Reconstruct the line with the pruned rule list.
-  final ignoreStart = line.indexOf(_ignoreLinePattern);
-  // Capture the prefix (code or whitespace before `// ignore:`).
-  final prefix = line.substring(0, ignoreStart);
-  final newRuleList = kept.join(', ');
-  lines[lineIdx] = '$prefix// ignore: $newRuleList';
-
-  return staleRules.length;
+/// Removes the whole directive comment starting at [commentStart] of line
+/// [lineIdx]. A standalone comment line is deleted; an inline comment is
+/// stripped and the code before it kept.
+void _removeEntireIgnore(List<String> lines, int lineIdx, int commentStart) {
+  final line = lines[lineIdx];
+  if (_isStandaloneComment(line)) {
+    lines.removeAt(lineIdx);
+    return;
+  }
+  // Bug fixed here: trimRight() also removed the `\r` of a CRLF line (the
+  // file is split on `\n` only), leaving one LF line in a CRLF file.
+  final eol = line.endsWith('\r') ? '\r' : '';
+  lines[lineIdx] = line.substring(0, commentStart).trimRight() + eol;
 }
 
 /// Matches `// ignore_for_file:` directives. Captures the rule list after
@@ -542,18 +618,16 @@ List<ScanDiagnostic> filterIgnoredDiagnostics({
   }).toList();
 }
 
-/// Strips trailing rationale text (` -- reason`) from a rule name segment
-/// for comparison purposes. Only double-dash is stripped — see the comment
-/// in [_extractRuleNames] for why single-dash was removed.
-String _stripRationale(String segment) {
-  final dashIdx = segment.indexOf(' --');
-  if (dashIdx >= 0) return segment.substring(0, dashIdx).trim();
-  return segment;
-}
-
 /// Serializes [staleIgnores] to the JSON format compatible with the scan
 /// CLI's `--format json` output convention.
-String staleIgnoresToJsonString(List<StaleIgnore> staleIgnores) {
+///
+/// Each entry carries `scope` (`line` or `file`). [extra] adds top-level
+/// sections (the CLI passes `unknownIgnores`). Both are additive, so the
+/// format `version` stays 1 and older readers keep working unchanged.
+String staleIgnoresToJsonString(
+  List<StaleIgnore> staleIgnores, {
+  Map<String, Object> extra = const {},
+}) {
   final list = staleIgnores
       .map(
         (s) => <String, Object>{
@@ -562,6 +636,7 @@ String staleIgnoresToJsonString(List<StaleIgnore> staleIgnores) {
           'targetLine': s.targetLine,
           'ruleName': s.ruleName,
           'commentText': s.commentText,
+          'scope': s.fileWide ? 'file' : 'line',
         },
       )
       .toList();
@@ -582,5 +657,6 @@ String staleIgnoresToJsonString(List<StaleIgnore> staleIgnores) {
       'byFile': byFile,
       'byRule': byRule,
     },
+    ...extra,
   });
 }

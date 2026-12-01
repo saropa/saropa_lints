@@ -1,5 +1,5 @@
 /// Evidence the stale-ignore check needs before it may call a `// ignore:`
-/// comment stale.
+/// or `// ignore_for_file:` entry stale.
 ///
 /// The reporter drops a finding a comment covers before the scan ever sees
 /// it, so "no finding on the target line" is not proof on its own: the
@@ -131,5 +131,21 @@ class StaleIgnoreCoverage {
     if (_failures.contains('$key\n$rule')) return false;
     final hidden = _commentHidden['$key\n$rule'];
     return hidden == null || ruleTargets.containsAll(hidden);
+  }
+
+  /// Whether a `// ignore_for_file:` entry for [rule] in [path] may be
+  /// judged.
+  ///
+  /// Same evidence as [canJudge] minus the line check: the probe never
+  /// honors `ignore_for_file`, so every finding of [rule] in a fully walked
+  /// file reaches the diagnostic list and "no finding in the file" is proof.
+  /// One gap anywhere (rule not run, file not walked to the end, rule threw
+  /// in this file, a finding with no known position) means the whole file
+  /// cannot be judged, because a file-wide entry covers every line of it.
+  bool canJudgeFile(String path, String rule) {
+    if (!rulesRun.contains(rule) || _unlocated.contains(rule)) return false;
+    final key = staleIgnorePathKey(path);
+    if (!_filesWalked.contains(key)) return false;
+    return !_failures.contains('$key\n$rule');
   }
 }

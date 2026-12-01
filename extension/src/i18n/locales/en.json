@@ -2858,14 +2858,20 @@
       "fixAction": "Remove stale ignores"
     },
     "diagnostic": {
-      "message": "Stale ignore: rule '{ruleName}' no longer fires on this line."
+      "message": "Stale ignore: rule '{ruleName}' no longer fires on this line.",
+      "fileMessage": "Stale ignore_for_file entry: rule '{ruleName}' does not fire anywhere in this file.",
+      "alias": "'{id}' is a config alias and suppresses nothing in a comment. Use '{replacement}'.",
+      "aliasUnprefixed": "'{id}' matches a saropa_lints config alias, which suppresses nothing in a comment. If it is meant for saropa_lints, use '{replacement}'.",
+      "unknown": "'{id}' names no current saropa_lints rule and suppresses nothing.",
+      "unknownWithSuggestion": "'{id}' names no current saropa_lints rule and suppresses nothing. Closest rule: '{suggestion}'."
     },
     "sidebar": {
       "fixLabel": "Prune ignores",
       "fixDescription": "Find and auto-remove dead // ignore: comments"
     },
     "quickFix": {
-      "title": "Fix stale ignores in this file"
+      "title": "Fix stale ignores in this file",
+      "titleOne": "Remove stale ignore '{ruleName}'"
     }
   },
   "acceptedFindings": {

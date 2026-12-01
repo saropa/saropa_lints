@@ -15,6 +15,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:saropa_lints/scan.dart';
+// Rule instances, for the alias map the unknown-ignore-id audit needs.
+import 'package:saropa_lints/saropa_lints.dart' show allSaropaRules;
+import 'package:saropa_lints/src/scan/ignore_id_audit.dart';
 import 'package:saropa_lints/src/init/migration.dart';
 import 'package:saropa_lints/src/native/saropa_context.dart';
 import 'package:saropa_lints/src/report/timing_emitter.dart';
@@ -178,6 +181,8 @@ Future<void> main(List<String> args) async {
       excludeGlobs,
       parsed.includeGlobs,
     );
+    // `--only-stale-ignore` narrows both modes to one (line, rule) entry.
+    final target = parsed.onlyStaleIgnore;
     if (parsed.findStaleIgnores) {
       _runFindStaleIgnores(
         scan,
@@ -186,9 +191,10 @@ Future<void> main(List<String> args) async {
         formatJson,
         parsed.jsonFilePath,
         quiet,
+        target,
       );
     }
-    _runFixStaleIgnores(scan, files, path, quiet);
+    _runFixStaleIgnores(scan, files, path, quiet, target);
   }
 
   // --resolve runs the slower, fully-resolved scan so that
@@ -791,6 +797,7 @@ List<StaleIgnore> _detectStale(
   StaleIgnoreScan scan,
   List<String> files, {
   required bool quiet,
+  StaleIgnoreTarget? target,
 }) {
   final uncovered = files.length - scan.coverage.walkedCount(files);
   if (uncovered > 0 && !quiet) {
@@ -799,16 +806,29 @@ List<StaleIgnore> _detectStale(
       'were kept.',
     );
   }
-  return detectStaleIgnores(
+  final stale = detectStaleIgnores(
     diagnostics: scan.diagnostics,
     files: files,
     coverage: scan.coverage,
   );
+  if (target == null) return stale;
+  // Per-id quick fix: keep only the picked entry, so the fixer removes that
+  // one id and leaves every other stale entry in the file for the user.
+  return [
+    for (final s in stale)
+      if (s.commentLine == target.line && s.ruleName == target.rule) s,
+  ];
 }
 
-/// Detects stale `// ignore:` comments by comparing ignore directives against
-/// the diagnostics the stale scan produced. An ignore is stale when its rule
-/// ran on the file and did not fire on the target line.
+/// Detects stale `// ignore:` and `// ignore_for_file:` entries by comparing
+/// directives against the diagnostics the stale scan produced. A line entry
+/// is stale when its rule ran on the file and did not fire on the target
+/// line; a file-wide entry when its rule fired nowhere in the file.
+///
+/// Also lists ids that name no current rule (aliases, unknown
+/// `saropa_lints/` ids) as a separate category. They never change the exit
+/// code: they were not judged, and failing existing CI gates on a new
+/// informational category would be a breaking change.
 void _runFindStaleIgnores(
   StaleIgnoreScan scan,
   List<String> files,
@@ -816,12 +836,34 @@ void _runFindStaleIgnores(
   bool formatJson,
   String? jsonFilePath,
   bool quiet,
+  StaleIgnoreTarget? target,
 ) {
-  final stale = _detectStale(scan, files, quiet: quiet);
+  final stale = _detectStale(scan, files, quiet: quiet, target: target);
+  // A targeted run is a single-entry fix refresh; the audit is noise there.
+  final unknown = target == null
+      ? auditIgnoreIds(files: files, aliases: buildIgnoreAliasMap(allSaropaRules))
+      : const <UnknownIgnoreId>[];
 
   if (formatJson) {
-    _writeJson(staleIgnoresToJsonString(stale), jsonFilePath, quiet: quiet);
+    _writeJson(
+      staleIgnoresToJsonString(
+        stale,
+        extra: {'unknownIgnores': unknownIgnoresToJson(unknown)},
+      ),
+      jsonFilePath,
+      quiet: quiet,
+    );
     _exitWithResults(stale.isEmpty ? 0 : 1);
+  }
+
+  // Unknown ids print first so they show even when nothing is stale.
+  final unknownLines = unknownIgnoresToText(
+    unknown,
+    (f) => p.relative(f, from: targetPath),
+  );
+  if (unknownLines.isNotEmpty) {
+    print('');
+    unknownLines.forEach(print);
   }
 
   if (stale.isEmpty) {
@@ -843,9 +885,14 @@ void _runFindStaleIgnores(
   for (final entry in byFile.entries) {
     print(p.relative(entry.key, from: targetPath));
     for (final s in entry.value) {
+      // A file-wide entry covers no single line; say so instead of printing
+      // its placeholder target line 0.
+      final where = s.fileWide
+          ? 'ignore_for_file'
+          : 'target line ${s.targetLine}';
       print(
         '  line ${s.commentLine.toString().padLeft(4)}  '
-        '${s.ruleName}  (target line ${s.targetLine})',
+        '${s.ruleName}  ($where)',
       );
     }
     print('');
@@ -911,13 +958,18 @@ void _runCheckAccepted({
 /// the source files. Prints a summary of what was fixed. Uses the same
 /// evidence-gated detection as [_runFindStaleIgnores], so a comment is only
 /// removed when the scan proved it unneeded.
+///
+/// With [target] only that one entry is removed (the per-id quick fix).
+/// Unknown and alias ids are never touched: they may belong to another
+/// analyzer, and rewriting an alias would start hiding findings.
 void _runFixStaleIgnores(
   StaleIgnoreScan scan,
   List<String> files,
   String targetPath,
   bool quiet,
+  StaleIgnoreTarget? target,
 ) {
-  final stale = _detectStale(scan, files, quiet: quiet);
+  final stale = _detectStale(scan, files, quiet: quiet, target: target);
 
   if (stale.isEmpty) {
     print('\nNo stale ignore comments found. Nothing to fix.');
@@ -1197,16 +1249,24 @@ void _printUsage() {
     '  Stale ignores are // ignore: comments whose suppressed rule no longer',
   );
   print('  fires — the code was fixed but the suppression was left behind.');
+  print('  An // ignore_for_file: entry is stale when its rule fires nowhere');
+  print('  in the file.');
   print('');
   print('  --find-stale-ignores');
   print(
-    '                      Detect stale // ignore: directives and report them.',
+    '                      Detect stale // ignore: and // ignore_for_file:',
   );
   print(
-    '                      Reports each stale ignore with file, line, and rule.',
+    '                      entries. Reports each with file, line, and rule.',
   );
-  print('                      Exits 1 if any found, 0 if clean.');
+  print('                      Also lists ids that name no current rule');
+  print('                      (aliases, unknown saropa_lints/ ids); those are');
+  print('                      reported only and never change the exit code.');
+  print('                      Exits 1 if any stale, 0 if clean.');
   print('                      Supports --format json and --json-file-path.');
+  print('  --only-stale-ignore <line>:<rule>');
+  print('                      Limit find/fix to the one entry at that comment');
+  print('                      line (use with --files <path>).');
   print('  --fix-stale-ignores');
   print(
     '                      Detect AND automatically remove stale // ignore:',

@@ -48,6 +48,7 @@ class ScanCliArgs {
     this.fixIgnores = false,
     this.findStaleIgnores = false,
     this.fixStaleIgnores = false,
+    this.onlyStaleIgnore,
     this.checkAccepted = false,
     this.checkSdkCompat = false,
     this.minSeverity,
@@ -175,6 +176,11 @@ class ScanCliArgs {
   /// Standalone comments are deleted; inline comments are stripped; multi-rule
   /// comments have only the stale rules pruned. Prints a summary of changes.
   final bool fixStaleIgnores;
+
+  /// `--only-stale-ignore <line>:<rule>`: limits both stale modes to the one
+  /// entry at that comment line for that rule. Null = every stale entry.
+  /// Used by the per-id quick fix so one click removes one id.
+  final StaleIgnoreTarget? onlyStaleIgnore;
 
   /// When true, run the normal scan and then report every entry in
   /// `saropa_accepted.yaml`: how many findings it hides, whether it is stale
@@ -306,6 +312,7 @@ ScanParseResult parseScanArgs(
   bool fixIgnores = false;
   bool findStaleIgnores = false;
   bool fixStaleIgnores = false;
+  StaleIgnoreTarget? onlyStaleIgnore;
   bool checkAccepted = false;
   bool checkSdkCompat = false;
   bool profile = false;
@@ -348,6 +355,23 @@ ScanParseResult parseScanArgs(
     // and then remove them from the source files automatically.
     if (arg == '--fix-stale-ignores') {
       fixStaleIgnores = true;
+      i++;
+      continue;
+    }
+    // Narrows the stale modes to one entry: `<comment line>:<rule>`. The
+    // per-id quick fix uses it with `--files <path>` so it removes the one id
+    // the user picked instead of every stale entry in the file.
+    if (arg == '--only-stale-ignore') {
+      i++;
+      final target = i < args.length
+          ? parseStaleIgnoreTarget(args[i])
+          : null;
+      if (target == null) {
+        return ScanParseInvalid(
+          '--only-stale-ignore requires <line>:<rule>, e.g. 12:avoid_print.',
+        );
+      }
+      onlyStaleIgnore = target;
       i++;
       continue;
     }
@@ -776,6 +800,7 @@ ScanParseResult parseScanArgs(
       fixIgnores: fixIgnores,
       findStaleIgnores: findStaleIgnores,
       fixStaleIgnores: fixStaleIgnores,
+      onlyStaleIgnore: onlyStaleIgnore,
       checkAccepted: checkAccepted,
       checkSdkCompat: checkSdkCompat,
       minSeverity: minSeverity,
@@ -803,4 +828,24 @@ ScanParseResult parseScanArgs(
       maxIssues: maxIssues,
     ),
   );
+}
+
+/// One stale-ignore entry picked by `--only-stale-ignore`: the 1-based line
+/// of the comment and the rule id on it.
+typedef StaleIgnoreTarget = ({int line, String rule});
+
+/// Parses `<line>:<rule>` for `--only-stale-ignore`; null when malformed.
+///
+/// The rule is reduced to the canonical form the detector reports (no
+/// `saropa_lints/` prefix, underscores), so a caller may pass the id exactly
+/// as it is written in the comment.
+StaleIgnoreTarget? parseStaleIgnoreTarget(String value) {
+  final match = RegExp(r'^(\d+):([\w\-/]+)$').firstMatch(value.trim());
+  if (match == null) return null;
+  final line = int.parse(match.group(1)!);
+  // Line numbers are 1-based; 0 can never name a comment.
+  if (line < 1) return null;
+  var rule = match.group(2)!;
+  if (rule.startsWith('saropa_lints/')) rule = rule.substring(13);
+  return (line: line, rule: rule.replaceAll('-', '_'));
 }

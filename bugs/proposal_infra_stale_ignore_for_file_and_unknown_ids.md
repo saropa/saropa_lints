@@ -1,6 +1,6 @@
 # PROPOSAL: Extend stale-ignore detection to `ignore_for_file`, unknown ids, and per-id quick fixes
 
-**Status: Open**
+**Status: In Progress** (items 1-3 implemented and tested 2026-12-01; extension surface unverified visually; item 4 and two follow-ups need a maintainer decision; see "Status 2026-12-01" at the end)
 
 <!-- Status values: Open → Accepted → In Progress → Closed -->
 
@@ -130,3 +130,32 @@ Not a lint rule in the first stage (scan option and extension behavior). If an a
 ---
 
 ## Commits
+
+---
+
+## Status 2026-12-01
+
+### Claims checked against the code
+
+- Confirmed: `ignore_for_file` lines were skipped by the detector; names outside `allSaropaRuleNames` were dropped silently; comment matching uses `code.lowerCaseName` only (aliases are not honored in comments); the per-file quick fix removed every stale entry in the file; `_pruneStaleRules` dropped `-- reason` when the pruned id was last; `IgnoreUtils.isIgnoredForFile` and `_commentNamesRule` match a name anywhere after the colon, rationale included.
+- Not confirmed as a gap: skipping a bare hyphenated id is correct. DCM ids are hyphenated (`avoid-late-keyword`), so a bare `avoid-x` may be another plugin's live suppression. Judging it from saropa findings could delete a live DCM ignore. Hyphenated ids are now judged only with the `saropa_lints/` prefix. Bare ones still count as reporter-honored lines in the coverage check.
+- "Rewrite alias ids where the mapping is exact": an unprefixed alias is not an exact mapping. `prefer_foreach` is both an alias here and a Dart SDK lint. Only `saropa_lints/<alias>` is certainly ours.
+- Additional bug found and fixed: inline-comment removal used `trimRight()` and dropped the `\r` of CRLF lines.
+
+### Implemented
+
+1. `ignore_for_file` judging (`lib/src/scan/stale_ignore_detector.dart`, `StaleIgnoreCoverage.canJudgeFile` in `stale_ignore_probe.dart`). An entry is stale only when the rule ran, the file was walked to the end, the rule did not throw in the file, no finding of the rule had an unknown position, and the rule reported nothing in the file. The probe already skips `ignore_for_file` suppression, so every finding reaches the list. `StaleIgnore.fileWide` and JSON `scope` mark these entries. The fixer prunes only stale ids and deletes the line when none remain. Line-level and file-wide entries for one rule cannot clash: both require zero findings at their scope.
+2. Strict directive parser (`lib/src/scan/ignore_directive_parser.dart`) used for judging and rewriting. It stops at ` --` rationale, skips `type=lint` and prose, skips `///` doc comments, and keeps everything after the id list (rationale, CRLF) verbatim on rewrite.
+3. Unknown-id audit (`lib/src/scan/ignore_id_audit.dart`). It is a category separate from stale. It reports `alias` (exact replacement from `configAliases`; current rule names win; aliases claimed by two rules are dropped) and `unknown` (`saropa_lints/<name>` matching no rule, with a closest-name hint). Unprefixed unknown names are not reported (SDK and other plugins). Unprefixed aliases are reported with hedged wording. These ids are never removed and never change the exit code. Output goes to CLI text and the JSON `unknownIgnores` section; the format stays `version: 1` because the change is additive.
+4. Per-id fix. The CLI takes `--only-stale-ignore <line>:<rule>`, used with `--files`. In the extension, `saropaLints.fixStaleIgnoreEntry` is the preferred quick fix and "Fix stale ignores in this file" is the second action. Unknown ids appear as Information diagnostics with no fix. File-wide entries have their own message.
+
+Tests: `test/scan/stale_ignore_for_file_test.dart` (new, 22 tests). The existing `stale_ignore_live_test.dart`, `stale_ignore_filter_test.dart`, `scan_cli_args_test.dart` and extension `staleIgnoreCommands.test.ts` all pass. An end-to-end CLI run on a temp project reported the stale file-wide id, the alias and the unknown id, and the targeted fix removed only the picked id while keeping `-- generated`.
+
+### Open
+
+- **Unverified visually:** the extension diagnostics and quick fixes were not rendered in an Extension Development Host. Check both themes: a stale `ignore_for_file` entry (Warning, file-wide wording), an unknown id (Information, no lightbulb fix), and a stale `// ignore:` (two actions, per-id preferred).
+- **Locale catalogs:** six new `en.json` keys (`staleIgnores.diagnostic.fileMessage|alias|aliasUnprefixed|unknown|unknownWithSuggestion`, `staleIgnores.quickFix.titleOne`) need the publish-time locale regeneration.
+- **Decision: analyzer diagnostic (item 4).** This remains scan-only. Judging needs every rule's findings for the file, including suppressed ones, and positive proof that each rule ran. In the editor, rules can be gated off by tier, runtime tier cap or memory shedding, and the native plugin API offers no ordered post-unit hook. A rule judging other rules' output would therefore report live comments as stale whenever a rule is shed. Adding it needs an engine design decision and a tier.
+- **Decision: honor aliases in comments, or auto-rewrite `saropa_lints/<alias>`.** Either change starts hiding findings that are visible today. Both are reported only for now.
+- **Not done:** no table of retired or renamed ids exists. A rename with no `configAliases` entry shows only as `unknown` (when prefixed). `plans/PLAN_rule_id_package_first_rename.md` should add aliases for every renamed id. Directive text inside string literals is still not detected; the coverage gate keeps such lines.
+- **Reporter over-match (not changed):** `IgnoreUtils` still honors a rule name mentioned in rationale prose. The judging side treats that as an unplaceable hidden finding, so it never deletes a comment because of it. Narrowing the reporter changes suppression behavior and is out of scope here.

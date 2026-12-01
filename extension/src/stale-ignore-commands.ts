@@ -4,10 +4,13 @@
  * Wraps `dart run saropa_lints:scan --find-stale-ignores` (detection) and
  * `--fix-stale-ignores` (auto-removal) behind command palette entries and
  * sidebar actions, publishing results as Problems-panel diagnostics so stale
- * ignores appear as squiggly lines on the offending comment lines. A
- * CodeActionProvider offers a per-file quick fix on each diagnostic, scoped
- * via the CLI's `--files` flag so the removal logic stays in one place (the
- * Dart fixer) instead of being re-implemented in TypeScript.
+ * ignores appear as squiggly lines on the offending comment lines. Stale
+ * `// ignore_for_file:` entries are included, and ids that name no current
+ * rule (aliases, unknown `saropa_lints/` ids) appear as Information
+ * diagnostics without a fix. A CodeActionProvider offers a per-id quick fix
+ * (`--only-stale-ignore`) plus a per-file one, scoped via the CLI's
+ * `--files` flag so the removal logic stays in one place (the Dart fixer)
+ * instead of being re-implemented in TypeScript.
  */
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -31,17 +34,49 @@ interface StaleIgnoreEntry {
   targetLine: number;
   ruleName: string;
   commentText: string;
+  /**
+   * `file` for a `// ignore_for_file:` entry (its rule fires nowhere in the
+   * file), `line` for `// ignore:`. Optional: CLIs older than this field
+   * omit it, and every entry they emit is line-level.
+   */
+  scope?: 'line' | 'file';
+}
+
+/**
+ * An ignore id that names no current saropa_lints rule (a config alias, or
+ * an unknown `saropa_lints/` id). Reported only: it suppresses nothing, and
+ * an unprefixed one may belong to another analyzer, so it is never removed.
+ */
+interface UnknownIgnoreEntry {
+  filePath: string;
+  commentLine: number;
+  scope: 'line' | 'file';
+  id: string;
+  kind: 'alias' | 'unknown';
+  prefixed: boolean;
+  /** Current rule id, when the id is a known alias (exact mapping). */
+  replacement?: string;
+  /** Closest current rule name for an unknown id (a hint, not exact). */
+  suggestion?: string;
 }
 
 /** Top-level JSON envelope from `--find-stale-ignores --format json`. */
 interface StaleIgnoreResult {
   version: number;
   staleIgnores: StaleIgnoreEntry[];
+  /** Absent from CLIs older than the unknown-id audit. */
+  unknownIgnores?: UnknownIgnoreEntry[];
   summary: {
     totalCount: number;
     byFile: Record<string, number>;
     byRule: Record<string, number>;
   };
+}
+
+/** One stale entry picked by the per-id quick fix (1-based comment line). */
+interface StaleIgnoreTarget {
+  line: number;
+  rule: string;
 }
 
 /** Diagnostic source string — also the CodeActionProvider's filter key. */
@@ -116,6 +151,17 @@ export function registerStaleIgnoreCommands(
     ),
   );
 
+  // Per-id quick fix: removes only the one id the diagnostic names from the
+  // one comment it sits on, leaving every other stale entry in the file for
+  // the user to review. Same no-confirmation rationale as the per-file fix.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'saropaLints.fixStaleIgnoreEntry',
+      (uri: vscode.Uri, line: number, rule: string) =>
+        runFixStaleIgnoresInFile(uri, { line, rule }),
+    ),
+  );
+
   // Quick fix: offers "Fix stale ignores in this file" on each stale-ignore
   // diagnostic. Scoped to Dart files only, matching where these diagnostics
   // can appear.
@@ -148,7 +194,7 @@ async function runFindStaleIgnores(): Promise<void> {
     const scan = await runFindScan(root, jsonPath, l10n('staleIgnores.progress.finding'));
     if (scan === null) return; // Cancelled or a genuine error already reported.
 
-    publishDiagnostics(scan.staleIgnores);
+    publishDiagnostics(scan);
 
     const count = scan.summary.totalCount;
     const fileCount = Object.keys(scan.summary.byFile).length;
@@ -325,7 +371,7 @@ async function runFindAndFixStaleIgnores(): Promise<void> {
     const scan = await runFindScan(root, jsonPath, l10n('staleIgnores.progress.finding'));
     if (scan === null) return; // Cancelled or a genuine error already reported.
 
-    publishDiagnostics(scan.staleIgnores);
+    publishDiagnostics(scan);
 
     if (scan.summary.totalCount === 0) {
       void vscode.window.showInformationMessage(l10n('staleIgnores.info.noneFound'));
@@ -361,8 +407,14 @@ async function runFindAndFixStaleIgnores(): Promise<void> {
  * diagnostics for any other file. No confirmation dialog — invoked from a
  * lightbulb quick fix on a single diagnostic, a much smaller blast radius
  * than the bulk sidebar/palette action.
+ *
+ * With [target] the CLI also gets `--only-stale-ignore <line>:<rule>`, so
+ * only that one id is removed from that one comment (the per-id quick fix).
  */
-async function runFixStaleIgnoresInFile(uri: vscode.Uri): Promise<void> {
+async function runFixStaleIgnoresInFile(
+  uri: vscode.Uri,
+  target?: StaleIgnoreTarget,
+): Promise<void> {
   await withBusyGuard(async () => {
     const root = getWorkspaceRootOrError();
     if (!root) return;
@@ -373,6 +425,7 @@ async function runFixStaleIgnoresInFile(uri: vscode.Uri): Promise<void> {
       root,
       l10n('staleIgnores.progress.fixing'),
       filePath,
+      target,
     );
     if (result === null) return; // Cancelled.
 
@@ -390,7 +443,7 @@ async function runFixStaleIgnoresInFile(uri: vscode.Uri): Promise<void> {
     const jsonPath = perFileJsonPath(root, filePath);
     const scan = await runFindScan(root, jsonPath, l10n('staleIgnores.progress.finding'), filePath);
     if (scan !== null) {
-      updateDiagnosticsForUri(uri, scan.staleIgnores);
+      updateDiagnosticsForUri(uri, scan);
     }
 
     vscode.window.setStatusBarMessage(
@@ -408,6 +461,7 @@ async function runFixScan(
   root: string,
   progressTitle: string,
   filePath?: string,
+  target?: StaleIgnoreTarget,
 ): Promise<{ ok: boolean; stdout: string; stderr: string } | null> {
   const result = await vscode.window.withProgress(
     {
@@ -422,6 +476,9 @@ async function runFixScan(
         root,
         ...(filePath ? ['--files', filePath] : []),
         '--fix-stale-ignores',
+        // Per-id fix: the Dart fixer removes only this entry. The removal
+        // logic stays in the CLI rather than being re-done in TypeScript.
+        ...(target ? ['--only-stale-ignore', `${target.line}:${target.rule}`] : []),
       ];
       // shell: false — same rationale as runFindScan: avoid cmd.exe wrapper to
       // prevent Flutter daemon interference on Windows.
@@ -469,11 +526,11 @@ async function showFixFailure(result: { stdout: string; stderr: string }): Promi
  * ENTIRE collection (clearing prior results first). Used for whole-project
  * find runs where every file's state is known fresh.
  */
-function publishDiagnostics(staleIgnores: StaleIgnoreEntry[]): void {
+function publishDiagnostics(scan: StaleIgnoreResult): void {
   const collection = getDiagnosticCollection();
   collection.clear();
 
-  const byFile = groupDiagnosticsByFile(staleIgnores);
+  const byFile = groupDiagnosticsByFile(scan);
   for (const [uriStr, diags] of byFile) {
     collection.set(vscode.Uri.parse(uriStr), diags);
   }
@@ -485,58 +542,102 @@ function publishDiagnostics(staleIgnores: StaleIgnoreEntry[]): void {
  * one file's state is known fresh and the rest of the collection (from a
  * possibly-earlier whole-project find) must be left alone.
  */
-function updateDiagnosticsForUri(uri: vscode.Uri, staleIgnores: StaleIgnoreEntry[]): void {
-  const byFile = groupDiagnosticsByFile(staleIgnores);
+function updateDiagnosticsForUri(uri: vscode.Uri, scan: StaleIgnoreResult): void {
+  const byFile = groupDiagnosticsByFile(scan);
   const diags = byFile.get(uri.toString()) ?? [];
   getDiagnosticCollection().set(uri, diags);
 }
 
-/** Builds one `vscode.Diagnostic` per stale ignore, grouped by file URI. */
-function groupDiagnosticsByFile(staleIgnores: StaleIgnoreEntry[]): Map<string, vscode.Diagnostic[]> {
+/**
+ * Builds one `vscode.Diagnostic` per stale entry (Warning) and per unknown
+ * id (Information), grouped by file URI. The severity split is what the
+ * code-action provider keys on: only Warning entries get a removal fix,
+ * because an unknown id is never deleted.
+ */
+function groupDiagnosticsByFile(scan: StaleIgnoreResult): Map<string, vscode.Diagnostic[]> {
   const byFile = new Map<string, vscode.Diagnostic[]>();
-
-  for (const entry of staleIgnores) {
-    const uri = vscode.Uri.file(entry.filePath);
-    const key = uri.toString();
-
-    // Diagnostic range: the full comment line. 0-based line index.
-    // `commentText` is `line.trim()` on the Dart side (leading whitespace
-    // stripped), so its length does NOT match the real column offset for
-    // indented ignore comments. Use MAX_SAFE_INTEGER for the end column —
-    // VS Code clamps it to the actual end of the line, covering the whole
-    // line regardless of indentation.
-    const lineIdx = entry.commentLine - 1;
-    const range = new vscode.Range(lineIdx, 0, lineIdx, Number.MAX_SAFE_INTEGER);
-
-    const diag = new vscode.Diagnostic(
-      range,
-      l10n('staleIgnores.diagnostic.message', { ruleName: entry.ruleName }),
-      vscode.DiagnosticSeverity.Warning,
-    );
-    diag.source = DIAGNOSTIC_SOURCE;
-    // Code links to the rule name so the user can search for it.
-    diag.code = entry.ruleName;
-
+  const add = (filePath: string, diag: vscode.Diagnostic): void => {
+    const key = vscode.Uri.file(filePath).toString();
     const list = byFile.get(key) ?? [];
     list.push(diag);
     byFile.set(key, list);
+  };
+
+  for (const entry of scan.staleIgnores) {
+    // A file-wide entry gets its own wording: "no longer fires on this
+    // line" would be wrong for a comment that covers the whole file.
+    const message = entry.scope === 'file'
+      ? l10n('staleIgnores.diagnostic.fileMessage', { ruleName: entry.ruleName })
+      : l10n('staleIgnores.diagnostic.message', { ruleName: entry.ruleName });
+    const diag = new vscode.Diagnostic(
+      commentLineRange(entry.commentLine),
+      message,
+      vscode.DiagnosticSeverity.Warning,
+    );
+    diag.source = DIAGNOSTIC_SOURCE;
+    // Code links to the rule name so the user can search for it; the per-id
+    // quick fix also reads it back as the rule to remove.
+    diag.code = entry.ruleName;
+    add(entry.filePath, diag);
+  }
+
+  // `?? []`: CLIs older than the unknown-id audit omit the section.
+  for (const entry of scan.unknownIgnores ?? []) {
+    const diag = new vscode.Diagnostic(
+      commentLineRange(entry.commentLine),
+      unknownIgnoreMessage(entry),
+      vscode.DiagnosticSeverity.Information,
+    );
+    diag.source = DIAGNOSTIC_SOURCE;
+    diag.code = entry.id;
+    add(entry.filePath, diag);
   }
 
   return byFile;
 }
 
+/**
+ * The whole comment line, 0-based. `commentText` is `line.trim()` on the
+ * Dart side (leading whitespace stripped), so its length does NOT match the
+ * real column offset for indented comments. MAX_SAFE_INTEGER as the end
+ * column is clamped by VS Code to the actual end of the line.
+ */
+function commentLineRange(commentLine: number): vscode.Range {
+  const lineIdx = commentLine - 1;
+  return new vscode.Range(lineIdx, 0, lineIdx, Number.MAX_SAFE_INTEGER);
+}
+
+/**
+ * Message for an unknown id. An unprefixed alias gets hedged wording,
+ * because the same name may be another analyzer's live id.
+ */
+function unknownIgnoreMessage(entry: UnknownIgnoreEntry): string {
+  if (entry.kind === 'alias') {
+    const replacement = entry.replacement ?? '';
+    return entry.prefixed
+      ? l10n('staleIgnores.diagnostic.alias', { id: entry.id, replacement })
+      : l10n('staleIgnores.diagnostic.aliasUnprefixed', { id: entry.id, replacement });
+  }
+  return entry.suggestion
+    ? l10n('staleIgnores.diagnostic.unknownWithSuggestion', { id: entry.id, suggestion: entry.suggestion })
+    : l10n('staleIgnores.diagnostic.unknown', { id: entry.id });
+}
+
 // ── Quick fix ────────────────────────────────────────────────────────────────
 
 /**
- * Offers a "Fix stale ignores in this file" quick fix on each stale-ignore
- * diagnostic. Delegates to `saropaLints.fixStaleIgnoresInFile` (the CLI's
- * `--fix-stale-ignores --files <path>`) rather than editing text directly —
- * the comment-removal logic (standalone vs inline, multi-rule pruning) lives
- * once in the Dart fixer (`lib/src/scan/stale_ignore_detector.dart`), so this
- * avoids re-implementing and risking drift from that source of truth. The
- * fix is file-scoped, not line-scoped: clicking it may remove more than the
- * one clicked diagnostic if the file has other stale ignores too, which the
- * action's label makes explicit.
+ * Offers, on each stale-ignore diagnostic, a per-id quick fix ("Remove
+ * stale ignore '<rule>'", preferred) and a second file-wide action ("Fix
+ * stale ignores in this file"). Both delegate to the CLI's
+ * `--fix-stale-ignores --files <path>` (the per-id one adds
+ * `--only-stale-ignore <line>:<rule>`) rather than editing text directly —
+ * the comment-removal logic (standalone vs inline, multi-rule pruning,
+ * rationale kept) lives once in the Dart fixer
+ * (`lib/src/scan/stale_ignore_detector.dart`), so this avoids re-implementing
+ * and risking drift from that source of truth.
+ *
+ * Unknown-id diagnostics (Information severity) get no action: an unknown
+ * id is reported only, never removed.
  */
 export class StaleIgnoreCodeActionProvider implements vscode.CodeActionProvider {
   provideCodeActions(
@@ -544,22 +645,50 @@ export class StaleIgnoreCodeActionProvider implements vscode.CodeActionProvider 
     _range: vscode.Range,
     context: vscode.CodeActionContext,
   ): vscode.CodeAction[] {
-    const staleDiags = context.diagnostics.filter((d) => d.source === DIAGNOSTIC_SOURCE);
+    const staleDiags = context.diagnostics.filter(
+      (d) => d.source === DIAGNOSTIC_SOURCE && d.severity === vscode.DiagnosticSeverity.Warning,
+    );
     if (staleDiags.length === 0) return [];
 
-    const action = new vscode.CodeAction(
+    const actions = staleDiags
+      .map((d) => perIdAction(document.uri, d))
+      .filter((a): a is vscode.CodeAction => a !== undefined);
+    // Only the first per-id action is preferred, so "apply preferred fix"
+    // removes exactly the id under the cursor and nothing else.
+    if (actions.length > 0) actions[0].isPreferred = true;
+
+    const fileAction = new vscode.CodeAction(
       l10n('staleIgnores.quickFix.title'),
       vscode.CodeActionKind.QuickFix,
     );
-    action.diagnostics = staleDiags;
-    action.isPreferred = true;
-    action.command = {
+    fileAction.diagnostics = staleDiags;
+    fileAction.command = {
       command: 'saropaLints.fixStaleIgnoresInFile',
       title: l10n('staleIgnores.quickFix.title'),
       arguments: [document.uri],
     };
-    return [action];
+    actions.push(fileAction);
+    return actions;
   }
+}
+
+/**
+ * The per-id action for one stale diagnostic, or undefined when the
+ * diagnostic carries no rule code (then only the file-wide action applies).
+ * The comment line is the diagnostic's own line, 1-based for the CLI.
+ */
+function perIdAction(uri: vscode.Uri, diag: vscode.Diagnostic): vscode.CodeAction | undefined {
+  const rule = typeof diag.code === 'string' ? diag.code : undefined;
+  if (!rule) return undefined;
+  const title = l10n('staleIgnores.quickFix.titleOne', { ruleName: rule });
+  const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+  action.diagnostics = [diag];
+  action.command = {
+    command: 'saropaLints.fixStaleIgnoreEntry',
+    title,
+    arguments: [uri, diag.range.start.line + 1, rule],
+  };
+  return action;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
