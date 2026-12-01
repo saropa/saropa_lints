@@ -2174,7 +2174,7 @@ class PreferJsonCodegenRule extends SaropaLintRule {
 
 /// Warns when the `DateTime()` or `DateTime.utc()` constructor is used directly.
 ///
-/// Since: v14.3.14 | Updated: v14.3.14 | Rule version: v1
+/// Since: v14.3.14 | Updated: v17.14.0 | Rule version: v3
 ///
 /// The `DateTime` constructor silently rolls over out-of-range values:
 /// `DateTime(2026, 13, 1)` produces `2027-01-01` with no error. This makes
@@ -2193,6 +2193,10 @@ class PreferJsonCodegenRule extends SaropaLintRule {
 /// final date = DateTime.tryParse('$year-$month-$day');
 /// final date = DateTime.parse(iso8601String);
 /// ```
+///
+/// Not reported when no component can silently roll over: in-range literals
+/// and consts, fields of a valid `DateTime`, range-checked values, a varying
+/// year with a fixed month and day, and `DateTime(y, m + 1, 0).day`.
 ///
 /// **Quick fix available:** Replace with DateTime.tryParse().
 class AvoidDateTimeConstructorRule extends SaropaLintRule {
@@ -2239,9 +2243,10 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
         '2027-01-01 with no error, warning, or exception. Code that builds '
         'dates from variables (user input, API responses, computed fields) '
         'has no way to detect invalid components after construction. '
-        'All-literal calls with in-range values are allowed. Use '
-        'DateTime.tryParse() or DateTime.parse() for validated date '
-        'creation. {v2}',
+        'Calls whose components cannot roll over (in-range constants, '
+        'fields of a valid DateTime, range-checked values) are allowed. '
+        'Use DateTime.tryParse() or DateTime.parse() for validated date '
+        'creation. {v3}',
     correctionMessage:
         'Use DateTime.tryParse() (returns null on invalid input) or '
         'DateTime.parse() (throws FormatException). For component-based '
@@ -2262,14 +2267,9 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
       final String? namedConstructor = constructorName.name?.name;
       if (namedConstructor != null && namedConstructor != 'utc') return;
 
-      final NodeList<Argument> args = node.argumentList.arguments;
-
-      if (allLiteralsInRange(args)) return;
-
-      // Suppress when all date components (year, month, day) come from an
-      // existing DateTime — those values are already validated by the source
-      // object, so the constructor cannot produce a silently wrong date.
-      if (componentsFromValidDateTime(args)) return;
+      // Suppress when no component can silently roll over (constants,
+      // valid-DateTime fields, range-checked values, days-in-month idiom).
+      if (hasSafeComponents(node)) return;
 
       // Suppress when the result is stored in a local and a later `if` in
       // the same block compares its components back to the inputs.
@@ -2293,16 +2293,9 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     if (block is! Block) return false;
     final String name = decl.name.lexeme;
 
-    bool exits(Statement s) =>
-        s is ReturnStatement ||
-        s is BreakStatement ||
-        s is ContinueStatement ||
-        (s is ExpressionStatement && s.expression is ThrowExpression) ||
-        (s is Block && s.statements.isNotEmpty && exits(s.statements.last));
-
     for (final Statement next in block.statements) {
       if (next.offset <= stmt.offset) continue;
-      if (next is! IfStatement || !exits(next.thenStatement)) continue;
+      if (next is! IfStatement || !_exits(next.thenStatement)) continue;
       final String cond = next.expression.toSource();
       if (cond.contains('$name.month') || cond.contains('$name.day')) {
         return true;
@@ -2311,9 +2304,271 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     return false;
   }
 
-  /// Returns true when every positional argument is an integer literal
-  /// within the valid range for its position in the DateTime constructor.
-  /// Day upper bound is 31 (not calendar-aware — Feb 31 passes).
+  /// True when [s] always leaves the surrounding flow (return, throw,
+  /// rethrow, break, continue), so code after it only runs when the `if`
+  /// holding it was not taken.
+  static bool _exits(Statement s) =>
+      s is ReturnStatement ||
+      s is BreakStatement ||
+      s is ContinueStatement ||
+      (s is ExpressionStatement &&
+          (s.expression is ThrowExpression ||
+              s.expression is RethrowExpression)) ||
+      (s is Block && s.statements.isNotEmpty && _exits(s.statements.last));
+
+  /// True when no argument of [node] can make the constructor silently
+  /// produce a different date than the one written. Shared by both
+  /// `avoid_datetime_constructor` rules so they agree on what is safe.
+  static bool hasSafeComponents(InstanceCreationExpression node) {
+    final NodeList<Argument> args = node.argumentList.arguments;
+
+    // All-constant calls keep their older, calendar-unaware day bound (31).
+    if (allLiteralsInRange(args)) return true;
+
+    // Named arguments are not part of the DateTime signature; cannot judge.
+    if (args.isEmpty || args.any((a) => a is NamedArgument)) return false;
+    if (_isDaysInMonthIdiom(node)) return true;
+
+    final List<Expression> values = [
+      for (final Argument a in args) a.argumentExpression,
+    ];
+
+    // The year never rolls over, but a `dynamic` value is unknowable.
+    if (values[0].staticType?.isDartCoreInt != true) return false;
+    // Year only: month and day default to 1.
+    if (values.length == 1) return true;
+
+    final Expression? day = values.length > 2 ? values[2] : null;
+    final String? dayReceiver = day == null ? null : _dayReceiver(day);
+
+    // A day taken from a DateTime is only valid next to that DateTime's own
+    // month. Time arguments stay unrestricted, as day arithmetic on a valid
+    // date is deliberate calendar math.
+    if (dayReceiver != null) {
+      return _isOwnYearMonth(values[0], values[1], dayReceiver);
+    }
+
+    if (!_isSafeMonthAndDay(values[1], day, node)) return false;
+
+    // Hour, minute, second, millisecond, microsecond.
+    for (int i = 3; i < values.length; i++) {
+      if (!_isSafeTimePart(values[i], i, node)) return false;
+    }
+    return true;
+  }
+
+  /// `DateTime(y, m + 1, 0).day`: day 0 is the computation (last day of the
+  /// previous month) and only `.day` is read, so no wrong date escapes.
+  static bool _isDaysInMonthIdiom(InstanceCreationExpression node) {
+    final NodeList<Argument> args = node.argumentList.arguments;
+    // Time arguments could shift the result onto another day.
+    if (args.length != 3) return false;
+    if (_constInt(args[2].argumentExpression) != 0) return false;
+
+    AstNode? parent = node.parent;
+    while (parent is ParenthesizedExpression) {
+      parent = parent.parent;
+    }
+    return parent is PropertyAccess && parent.propertyName.name == 'day';
+  }
+
+  /// The receiver of a day argument shaped `x.day`, `x.day + n`,
+  /// `n + x.day` or `x.day - n` (any int `n`), else null.
+  static String? _dayReceiver(Expression day) {
+    final String? direct = _dateTimeFieldReceiver(day, 'day');
+    if (direct != null || day is! BinaryExpression) return direct;
+
+    final String op = day.operator.lexeme;
+    if (op != '+' && op != '-') return null;
+    final Expression left = day.leftOperand;
+    final Expression right = day.rightOperand;
+
+    final String? fromLeft = _dateTimeFieldReceiver(left, 'day');
+    if (fromLeft != null && right.staticType?.isDartCoreInt == true) {
+      return fromLeft;
+    }
+    // `n - x.day` is not an offset from the date, so only `+` is mirrored.
+    if (op == '+' && left.staticType?.isDartCoreInt == true) {
+      return _dateTimeFieldReceiver(right, 'day');
+    }
+    return null;
+  }
+
+  /// True when [month] is `receiver.month` and [year] is `receiver.year` or a
+  /// constant leap year. Any other year is rejected: Feb 29 carried into a
+  /// non-leap year silently becomes Mar 1.
+  static bool _isOwnYearMonth(
+    Expression year,
+    Expression month,
+    String receiver,
+  ) {
+    if (_dateTimeFieldReceiver(month, 'month') != receiver) return false;
+    if (_dateTimeFieldReceiver(year, 'year') == receiver) return true;
+
+    final int? y = _constInt(year);
+    return y != null && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+  }
+
+  /// True when [month] stays meaningful and [day] (null means omitted, which
+  /// defaults to 1) exists in every month that [month] can name. A day that
+  /// comes from a DateTime is handled by the caller, not here.
+  static bool _isSafeMonthAndDay(
+    Expression month,
+    Expression? day,
+    InstanceCreationExpression use,
+  ) {
+    final int maxDay;
+    final int? constMonth = _constInt(month);
+    if (constMonth != null) {
+      if (constMonth < 1 || constMonth > 12) return false;
+      // Non-leap lengths: Feb 29 with a varying year can roll over.
+      const List<int> lengths = [
+        31,
+        28,
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+      ];
+      maxDay = lengths[constMonth - 1];
+    } else {
+      // The month is only known at run time: 28 days exist in all of them.
+      maxDay = 28;
+      if (!_isValidMonthSource(month, use) && !_isMonthOffset(month, use)) {
+        return false;
+      }
+    }
+
+    if (day == null) return true;
+    final int? constDay = _constInt(day);
+    if (constDay != null) return constDay >= 1 && constDay <= maxDay;
+    return _isRangeGuarded(day, 1, maxDay, use);
+  }
+
+  /// A non-constant month known to be in 1..12: a DateTime's `.month`, or a
+  /// value range-checked before the call.
+  static bool _isValidMonthSource(
+    Expression month,
+    InstanceCreationExpression use,
+  ) =>
+      _dateTimeFieldReceiver(month, 'month') != null ||
+      _isRangeGuarded(month, 1, 12, use);
+
+  /// `validMonth + k` / `validMonth - k` with a constant `k`. The overflow
+  /// moves to a neighboring year as intended; the caller limits the day to 28
+  /// so `Jan 31 + 1 month` style rollover stays reported.
+  static bool _isMonthOffset(Expression month, InstanceCreationExpression use) {
+    if (month is! BinaryExpression) return false;
+    final String op = month.operator.lexeme;
+    if (op != '+' && op != '-') return false;
+    final Expression left = month.leftOperand;
+    final Expression right = month.rightOperand;
+
+    if (_constInt(right) != null) return _isValidMonthSource(left, use);
+    return op == '+' &&
+        _constInt(left) != null &&
+        _isValidMonthSource(right, use);
+  }
+
+  /// True when the time argument at [position] (3..7) is an in-range constant,
+  /// the matching field of a valid DateTime, or range-checked.
+  static bool _isSafeTimePart(
+    Expression value,
+    int position,
+    InstanceCreationExpression use,
+  ) {
+    const List<String> names = [
+      'hour',
+      'minute',
+      'second',
+      'millisecond',
+      'microsecond',
+    ];
+    const List<int> maxValues = [23, 59, 59, 999, 999];
+    final int index = position - 3;
+    if (index >= names.length) return false;
+
+    final int? constant = _constInt(value);
+    if (constant != null) return constant >= 0 && constant <= maxValues[index];
+    return _dateTimeFieldReceiver(value, names[index]) != null ||
+        _isRangeGuarded(value, 0, maxValues[index], use);
+  }
+
+  /// The compile-time int value of a literal or a reference to a `const`
+  /// (local, top-level or static, such as `DateTime.december`), else null.
+  static int? _constInt(Expression expr) {
+    if (expr is IntegerLiteral) return expr.value;
+    if (expr is ParenthesizedExpression) return _constInt(expr.expression);
+
+    final Element? element = switch (expr) {
+      SimpleIdentifier() => expr.element,
+      PrefixedIdentifier() => expr.identifier.element,
+      PropertyAccess() => expr.propertyName.element,
+      _ => null,
+    };
+    // Top-level and static consts are read through their synthetic getter.
+    final VariableElement? variable = switch (element) {
+      PropertyAccessorElement() => element.variable,
+      VariableElement() => element,
+      _ => null,
+    };
+    if (variable == null || !variable.isConst) return null;
+    return variable.computeConstantValue()?.toIntValue();
+  }
+
+  /// True when exiting `if`s that run before [use] limit the local or
+  /// parameter [value] to [min]..[max]. Fields and getters are not accepted
+  /// (they can change between the check and the call), and neither is a
+  /// variable that is written anywhere in the function.
+  static bool _isRangeGuarded(
+    Expression value,
+    int min,
+    int max,
+    InstanceCreationExpression use,
+  ) {
+    if (value is! SimpleIdentifier) return false;
+    final Element? element = value.element;
+    if (element is! LocalVariableElement &&
+        element is! FormalParameterElement) {
+      return false;
+    }
+
+    final _GuardBounds bounds = _GuardBounds(element!);
+    FunctionBody? outermost;
+    // Only earlier statements of enclosing blocks are certain to have run.
+    for (AstNode child = use; child.parent != null; child = child.parent!) {
+      final AstNode parent = child.parent!;
+      if (parent is FunctionBody) outermost = parent;
+      if (parent is! Block) continue;
+      for (final Statement s in parent.statements) {
+        if (identical(s, child)) break;
+        if (s is IfStatement &&
+            s.caseClause == null &&
+            _exits(s.thenStatement)) {
+          bounds.readExitCondition(s.expression);
+        }
+      }
+    }
+
+    final int? lower = bounds.lower;
+    final int? upper = bounds.upper;
+    if (lower == null || upper == null || lower < min || upper > max) {
+      return false;
+    }
+    final _WriteFinder writes = _WriteFinder(element);
+    outermost?.accept(writes);
+    return !writes.found;
+  }
+
+  /// Returns true when every positional argument is an integer literal or
+  /// `const` within the valid range for its position in the DateTime
+  /// constructor. Day upper bound is 31 (not calendar-aware — Feb 31 passes).
   static bool allLiteralsInRange(NodeList<Argument> args) {
     if (args.isEmpty) return false;
 
@@ -2324,8 +2579,8 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
 
     for (int i = 0; i < args.length; i++) {
       final Argument arg = args[i];
-      if (arg is! IntegerLiteral) return false;
-      final int? value = arg.value;
+      if (arg is NamedArgument) return false;
+      final int? value = _constInt(arg.argumentExpression);
       if (value == null) return false;
       if (i < minValues.length) {
         if (value < minValues[i] || value > maxValues[i]) return false;
@@ -2334,116 +2589,35 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     return true;
   }
 
-  /// Returns true when the first 3 positional args (year, month, day) are all
-  /// property accesses on a DateTime-typed expression — meaning the components
-  /// are sourced from an already-valid DateTime, not from raw user input.
-  ///
-  /// Allows `± intLiteral` on the day arg (position 2) because Dart's DateTime
-  /// constructor documents rollover behavior for out-of-range day values, and
-  /// day arithmetic on a valid date is an intentional idiom.
-  ///
-  /// Remaining args (positions 3+) may be anything — hour/min/sec/ms/us don't
-  /// affect date validity and are commonly set to literal 0 in strip-time code.
-  static bool componentsFromValidDateTime(NodeList<Argument> args) {
-    if (args.length < 3) return false;
-
-    // Named arguments are unusual for DateTime() and signal intent we can't
-    // verify with this positional heuristic.
-    if (args.any((a) => a is NamedArgument)) return false;
-
-    const List<String> expectedProperties = ['year', 'month', 'day'];
-
-    // Collect the receiver source from each of the 3 date-component args.
-    // All three must share the same DateTime-typed receiver.
-    String? commonReceiver;
-
-    for (int i = 0; i < 3; i++) {
-      final _DateComponentMatch? match = _matchDateComponent(
-        args[i].argumentExpression,
-        expectedProperties[i],
-        // Only the day arg (i==2) allows ± arithmetic for rollover.
-        allowArithmetic: i == 2,
-      );
-      if (match == null) return false;
-
-      if (commonReceiver == null) {
-        commonReceiver = match.receiverSource;
-      } else if (commonReceiver != match.receiverSource) {
-        // Mixed receivers (e.g., dt1.year, dt2.month) — not safe to suppress.
-        return false;
-      }
+  /// The receiver text when [expr] reads [field] from a core `DateTime`:
+  /// `x.field`, `a.b.field`, or a bare `field` that resolves to the DateTime
+  /// getter on an implicit `this` (as inside `extension on DateTime`).
+  static String? _dateTimeFieldReceiver(Expression expr, String field) {
+    if (expr is SimpleIdentifier) {
+      final Element? element = expr.element;
+      if (expr.name != field || element is! GetterElement) return null;
+      final Element? owner = element.enclosingElement;
+      // `this` so that bare and `this.`-qualified reads compare equal.
+      return owner is InterfaceElement && _isCoreDateTime(owner.thisType)
+          ? 'this'
+          : null;
     }
 
-    // Verify the receiver's static type is DateTime (or DateTime?).
-    final DartType? receiverType = _receiverStaticType(
-      args[0].argumentExpression,
-    );
-    if (receiverType == null || !_isCoreDateTime(receiverType)) return false;
-
-    return true;
-  }
-
-  /// Matches a single date-component argument: a property access (.year,
-  /// .month, or .day) on some receiver, optionally wrapped in `± intLiteral`
-  /// when [allowArithmetic] is true.
-  static _DateComponentMatch? _matchDateComponent(
-    Expression arg,
-    String expectedProperty, {
-    required bool allowArithmetic,
-  }) {
-    // Direct property access: `dt.year`.
-    final _DateComponentMatch? direct = _matchPropertyAccess(
-      arg,
-      expectedProperty,
-    );
-    if (direct != null) return direct;
-
-    // Arithmetic wrapper: `dt.day - 1` or `dt.day + 3`.
-    if (allowArithmetic && arg is BinaryExpression) {
-      final String op = arg.operator.lexeme;
-      if (op != '+' && op != '-') return null;
-
-      // The int literal may be on either side: `dt.day - 1` or `1 + dt.day`.
-      final Expression left = arg.leftOperand;
-      final Expression right = arg.rightOperand;
-
-      if (right is IntegerLiteral) {
-        return _matchPropertyAccess(left, expectedProperty);
-      }
-      if (left is IntegerLiteral) {
-        return _matchPropertyAccess(right, expectedProperty);
-      }
-    }
-
-    return null;
-  }
-
-  /// Checks if [expr] is a property access with the given name and returns
-  /// the receiver info. Handles both `PropertyAccess` (e.g., `obj.prop`) and
-  /// `PrefixedIdentifier` (e.g., `local.prop` without a dot receiver).
-  static _DateComponentMatch? _matchPropertyAccess(
-    Expression expr,
-    String expectedProperty,
-  ) {
+    final Expression? target;
+    final String name;
     if (expr is PropertyAccess) {
-      if (expr.propertyName.name != expectedProperty) return null;
-      final String? source = expr.target?.toSource();
-      if (source == null) return null;
-      return _DateComponentMatch(receiverSource: source);
+      target = expr.target;
+      name = expr.propertyName.name;
+    } else if (expr is PrefixedIdentifier) {
+      target = expr.prefix;
+      name = expr.identifier.name;
+    } else {
+      return null;
     }
-    if (expr is PrefixedIdentifier) {
-      if (expr.identifier.name != expectedProperty) return null;
-      return _DateComponentMatch(receiverSource: expr.prefix.toSource());
-    }
-    return null;
-  }
-
-  /// Extracts the static type of the receiver from a property access arg.
-  /// Used to verify the receiver is actually DateTime-typed.
-  static DartType? _receiverStaticType(Expression expr) {
-    if (expr is PropertyAccess) return expr.target?.staticType;
-    if (expr is PrefixedIdentifier) return expr.prefix.staticType;
-    return null;
+    if (name != field || target == null) return null;
+    final DartType? type = target.staticType;
+    if (type == null || !_isCoreDateTime(type)) return null;
+    return target.toSource();
   }
 
   /// Returns true if [type] is the core `dart:core` DateTime type,
@@ -2456,14 +2630,109 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
   }
 }
 
-/// Internal match result for [AvoidDateTimeConstructorRule._matchDateComponent].
-/// Carries the source text of the receiver expression so we can verify all
-/// three date components share the same source DateTime.
-class _DateComponentMatch {
-  _DateComponentMatch({required this.receiverSource});
+/// The range a variable is left in after the exiting guards that precede a
+/// constructor call. Used by [AvoidDateTimeConstructorRule].
+class _GuardBounds {
+  _GuardBounds(this.element);
 
-  /// The source code text of the receiver, e.g. "dateTime" or "widget.date".
-  final String receiverSource;
+  /// The local or parameter being bounded.
+  final Element element;
+
+  /// Tightest inclusive bounds proven so far; null while unbounded.
+  int? lower;
+  int? upper;
+
+  /// Reads the condition of an exiting `if`. Code after it runs only when the
+  /// condition was false, so every `||` operand is false there. `&&` proves
+  /// nothing about a single operand and is ignored.
+  void readExitCondition(Expression condition) {
+    if (condition is ParenthesizedExpression) {
+      readExitCondition(condition.expression);
+      return;
+    }
+    if (condition is! BinaryExpression) return;
+    String op = condition.operator.lexeme;
+    final Expression left = condition.leftOperand;
+    final Expression right = condition.rightOperand;
+    if (op == '||') {
+      readExitCondition(left);
+      readExitCondition(right);
+      return;
+    }
+
+    final int? limit;
+    if (_isElement(left)) {
+      limit = AvoidDateTimeConstructorRule._constInt(right);
+    } else if (_isElement(right)) {
+      limit = AvoidDateTimeConstructorRule._constInt(left);
+      // `1 > month` reads as `month < 1`.
+      op = const {'<': '>', '<=': '>=', '>': '<', '>=': '<='}[op] ?? op;
+    } else {
+      return;
+    }
+    if (limit == null) return;
+
+    // Each case is the negation of the comparison that caused the exit.
+    if (op == '<') _raiseLower(limit);
+    if (op == '<=') _raiseLower(limit + 1);
+    if (op == '>') _dropUpper(limit);
+    if (op == '>=') _dropUpper(limit - 1);
+  }
+
+  /// True when [e] is a plain read of the bounded variable.
+  bool _isElement(Expression e) =>
+      e is SimpleIdentifier && e.element == element;
+
+  /// Keeps the largest lower bound seen.
+  void _raiseLower(int value) {
+    final int? current = lower;
+    if (current == null || value > current) lower = value;
+  }
+
+  /// Keeps the smallest upper bound seen.
+  void _dropUpper(int value) {
+    final int? current = upper;
+    if (current == null || value < current) upper = value;
+  }
+}
+
+/// Finds any write to [element] (`=`, `+=`, `++`, `--`, pattern assignment);
+/// a written variable may no longer hold the range-checked value.
+class _WriteFinder extends RecursiveAstVisitor<void> {
+  _WriteFinder(this.element);
+
+  final Element element;
+  bool found = false;
+
+  /// Records a write when the written element is the tracked one.
+  void _check(Element? written) {
+    if (written == element) found = true;
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    _check(node.writeElement);
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    // writeElement is set only for `++` / `--`.
+    _check(node.writeElement);
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    _check(node.writeElement);
+    super.visitPostfixExpression(node);
+  }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) {
+    _check(node.element);
+    super.visitAssignedVariablePattern(node);
+  }
 }
 
 // =============================================================================
@@ -2473,10 +2742,10 @@ class _DateComponentMatch {
 /// Warns when a `DateTime()` or `DateTime.utc()` constructor result is used
 /// directly without the opportunity to validate.
 ///
-/// Since: v14.4.0 | Updated: v14.4.0 | Rule version: v1
+/// Since: v14.4.0 | Updated: v17.14.0 | Rule version: v3
 ///
-/// Unlike `avoid_datetime_constructor` (which flags all variable-arg
-/// constructor calls), this rule only fires when the constructed DateTime
+/// Unlike `avoid_datetime_constructor` (which flags every call whose
+/// components can roll over), this rule only fires when the constructed DateTime
 /// is consumed immediately — passed as an argument, returned, used in a
 /// field initializer, or embedded in an expression — without being
 /// assigned to a local variable where range checks could follow.
@@ -2539,7 +2808,7 @@ class AvoidDateTimeConstructorUnvalidatedRule extends SaropaLintRule {
         'over out-of-range values, so without a post-construction check '
         'the caller has no way to detect invalid input. Assign the result '
         'to a local variable and verify the components match the input '
-        'before using it. {v2}',
+        'before using it. {v3}',
     correctionMessage:
         'Assign the DateTime to a local variable, then verify '
         'date.month == month && date.day == day before using it. '
@@ -2560,15 +2829,9 @@ class AvoidDateTimeConstructorUnvalidatedRule extends SaropaLintRule {
       final String? named = constructorName.name?.name;
       if (named != null && named != 'utc') return;
 
-      final NodeList<Argument> args = node.argumentList.arguments;
-
-      if (AvoidDateTimeConstructorRule.allLiteralsInRange(args)) return;
-
-      // Same suppression as the primary rule — components sourced from a
-      // valid DateTime can't produce a silently wrong date.
-      if (AvoidDateTimeConstructorRule.componentsFromValidDateTime(args)) {
-        return;
-      }
+      // Same suppression as the primary rule: a call that cannot roll over
+      // needs no post-construction check.
+      if (AvoidDateTimeConstructorRule.hasSafeComponents(node)) return;
 
       if (_isConsumedInline(node)) {
         reporter.atNode(node);
@@ -2576,6 +2839,8 @@ class AvoidDateTimeConstructorUnvalidatedRule extends SaropaLintRule {
     });
   }
 
+  /// True when the constructed value does not land in a local variable where
+  /// its components could be checked.
   static bool _isConsumedInline(InstanceCreationExpression node) {
     final AstNode? parent = node.parent;
     if (parent == null) return false;
@@ -2599,14 +2864,42 @@ class AvoidDateTimeConstructorUnvalidatedRule extends SaropaLintRule {
       return false;
     }
 
-    // Ternary branch, null-coalescing, cascade — consumed inline.
-    if (parent is ConditionalExpression) return true;
+    // A ternary branch is consumed inline unless the (possibly nested or
+    // parenthesized) ternary itself is what a local receives.
+    if (parent is ConditionalExpression) return !_flowsIntoLocal(parent);
+
+    // Operand of an operator, including null-coalescing.
     if (parent is BinaryExpression) return true;
+
+    // `local = DateTime(...)` is as checkable as `final local = ...`.
     if (parent is AssignmentExpression) {
-      return parent.leftHandSide != node;
+      return parent.leftHandSide != node && !_isPlainLocalWrite(parent);
     }
 
     return false;
+  }
+
+  /// True when [value], looking out through ternaries and parentheses,
+  /// initializes a local variable or is assigned to one.
+  static bool _flowsIntoLocal(Expression value) {
+    AstNode? parent = value.parent;
+    while (parent is ConditionalExpression ||
+        parent is ParenthesizedExpression) {
+      parent = parent?.parent;
+    }
+    if (parent is VariableDeclaration) {
+      return parent.parent?.parent is VariableDeclarationStatement;
+    }
+    return parent is AssignmentExpression && _isPlainLocalWrite(parent);
+  }
+
+  /// True for `x = value` where `x` is a local variable or parameter. Fields,
+  /// properties, indexes, top-level variables and compound operators are not.
+  static bool _isPlainLocalWrite(AssignmentExpression node) {
+    if (node.operator.lexeme != '=') return false;
+    if (node.leftHandSide is! SimpleIdentifier) return false;
+    final Element? target = node.writeElement;
+    return target is LocalVariableElement || target is FormalParameterElement;
   }
 }
 

@@ -167,3 +167,13 @@ _Not yet. Open report._
 - Dart SDK version: 3.14.0 (stable), windows_x64
 - custom_lint version: n/a
 - Triggering project/file: saropa_dart_utils (`d:\src\saropa_dart_utils`), sites listed above
+
+---
+
+## Resolution (2026-12-01) — Fixed (defects 1 and 3); defect 2 fixed via the companion; one claim rejected
+
+Status: Closed. `_isConsumedInline` now treats plain `=` to a local or parameter, and a ternary (through nested ternaries and parentheses) that initializes or is assigned to a local, as non-inline. Fields, properties, indexes and compound operators (`??=`) still report. Defect 2 is covered by the shared helper described in the companion report. Tests: `test/rules/data/avoid_datetime_constructor_safe_components_test.dart`; fixtures: `example/lib/json_datetime/avoid_datetime_constructor_unvalidated_fixture.dart`.
+
+Rejected claim: the reproducer marks `DateTime firstOfMonth(DateTime d) => DateTime(d.year, d.month);` and `raw(...) => DateTime(y, m, d);` as reported. Arrow bodies (`ExpressionFunctionBody`) were never in `_isConsumedInline`, so this rule never reported them. The `return` forms are reported. Pinned by a test; widening the rule to arrow bodies is not part of this fix.
+
+Fixture change: `BadFieldInit` used `DateTime(2026 + 1, 1, 1)`, which is now safe (year only varies); changed to `DateTime(2026, 12 + 1, 1)`.

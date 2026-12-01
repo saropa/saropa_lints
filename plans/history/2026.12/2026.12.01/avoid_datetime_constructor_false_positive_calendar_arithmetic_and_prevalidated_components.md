@@ -216,3 +216,15 @@ _Not yet. Open report._
 - Dart SDK version: 3.14.0 (stable), windows_x64
 - custom_lint version: n/a
 - Triggering project/file: saropa_dart_utils (`d:\src\saropa_dart_utils`), sites listed in the Reproducer table
+
+---
+
+## Resolution (2026-12-01) — Fixed, with two deviations from the suggested fix
+
+Status: Closed. Rule logic is now one shared `AvoidDateTimeConstructorRule.hasSafeComponents` in `json_datetime_rules.dart`, used by both rules. Shapes 1-8 no longer report; tests in `test/rules/data/avoid_datetime_constructor_safe_components_test.dart`, fixtures extended in `example/lib/json_datetime/avoid_datetime_constructor_fixture.dart`.
+
+Deviations (suggested fix would have hidden real rollovers):
+- Year "any int is safe" was not applied when the day comes from a DateTime. `DateTime(y, d.month, d.day)` rolls Feb 29 into Mar 1 in a non-leap `y`, so year must be `d.year` (or a constant leap year such as `0`, covering `DateTime(0, month, day)`).
+- A literal or const day is bounded per month, not 1..28 everywhere: 1..28 when the month is not a constant, the real non-leap length when it is. `DateTime(y, 2, 29)` still reports.
+- Range guards are checked by value: both bounds must be present and inside the position's range (`m < 0 || m > 99` does not count), `&&` conditions do not count, and a variable written anywhere in the function is rejected.
+- Fixture line `DateTime(dt.year, dt.month, 15)` flipped to OK (day 15 exists in every month).

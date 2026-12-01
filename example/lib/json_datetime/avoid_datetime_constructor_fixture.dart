@@ -38,16 +38,15 @@ void badOutOfRangeLiterals() {
 }
 
 void badMixedSources(DateTime dt, int month) {
-  // expect_lint: avoid_datetime_constructor
   // Mixed: year from DateTime, month from raw int — not fully sourced.
+  // expect_lint: avoid_datetime_constructor
   final mixed1 = DateTime(dt.year, month, dt.day);
 
-  // expect_lint: avoid_datetime_constructor
-  // Only two of three components from DateTime (day missing).
-  final mixed2 = DateTime(dt.year, dt.month, 15);
+  // OK — day 15 exists in every month, so nothing can roll over.
+  final constDay = DateTime(dt.year, dt.month, 15);
 
+  // Month arithmetic with a carried-over day: Jan 31 + 1 month is Mar 3.
   // expect_lint: avoid_datetime_constructor
-  // Month arithmetic is not allowed — only day arithmetic is safe.
   final mixed3 = DateTime(dt.year, dt.month + 1, dt.day);
 }
 
@@ -104,6 +103,58 @@ void goodExamples(String dateString) {
 
   // OK — DateTime.fromMicrosecondsSinceEpoch
   final micro = DateTime.fromMicrosecondsSinceEpoch(1000000);
+}
+
+const int _twentyEight = 28;
+
+// OK — omitted day, int day offset, month arithmetic onto day 1, year only,
+// in-range consts, and the days-in-month idiom.
+void goodCalendarArithmetic(DateTime d, int y, int m, int n) {
+  final firstOfMonth = DateTime(d.year, d.month);
+  final stepped = DateTime(d.year, d.month, d.day + n);
+  final nextMonthStart = DateTime(d.year, d.month + 1);
+  final yearOnly = DateTime(y);
+  final jan4 = DateTime(y, 1, 4);
+  final lastOfYear = DateTime(d.year, DateTime.december, 31);
+  final daysInMonth = DateTime(y, m + 1, 0).day;
+}
+
+void badOverflowUsedAsDate(DateTime d, int y, int m) {
+  // expect_lint: avoid_datetime_constructor
+  final lastDay = DateTime(y, m + 1, 0);
+
+  // A leap day carried into another year rolls over to Mar 1.
+  // expect_lint: avoid_datetime_constructor
+  final otherYear = DateTime(y, d.month, d.day);
+
+  // Feb 29 does not exist in most years.
+  // expect_lint: avoid_datetime_constructor
+  final leapDay = DateTime(y, 2, 29);
+}
+
+// OK — month range-checked by an exiting guard before the call.
+DateTime? goodRangeGuarded(int year, int month) {
+  if (month < 1 || month > 12) return null;
+  final first = DateTime(year, month);
+  final next = DateTime(year, month + 1);
+  return DateTime(year, month, _twentyEight);
+}
+
+DateTime? badUnguarded(int year, int month) {
+  // expect_lint: avoid_datetime_constructor
+  return DateTime(year, month);
+}
+
+DateTime badGuardDoesNotExit(int year, int month) {
+  if (month < 1 || month > 12) print('out of range');
+  // expect_lint: avoid_datetime_constructor
+  return DateTime(year, month);
+}
+
+// OK — implicit-this getters are the components of a valid DateTime.
+extension _Bounds on DateTime {
+  DateTime get dayStart => DateTime(year, month, day);
+  DateTime get monthStart => DateTime(year, month);
 }
 
 // OK — result stored in a local, then components round-trip checked.
