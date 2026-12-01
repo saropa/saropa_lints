@@ -1181,7 +1181,9 @@ class RequireIgnoreCommentPluginPrefixRule extends SaropaLintRule {
         'IDE and analyzer will not suppress this diagnostic. Prefix each '
         'saropa_lints rule name with saropa_lints/ so the suppression works.',
     correctionMessage: 'Add the saropa_lints/ prefix before the rule name.',
-    severity: DiagnosticSeverity.WARNING,
+    // INFO, not WARNING: a missing prefix is a hygiene problem with a one-click
+    // fix, not a defect in the code being analyzed.
+    severity: DiagnosticSeverity.INFO,
   );
 
   static final Set<String> _allSaropaRuleNames = rule_names.allSaropaRuleNames;
@@ -1333,7 +1335,8 @@ class RequireIgnoreCommentPluginPrefixRule extends SaropaLintRule {
       correctionMessage: suggestion != null
           ? 'Replace with saropa_lints/$suggestion.'
           : 'Replace the rule name with a registered saropa_lints rule name.',
-      severity: DiagnosticSeverity.WARNING,
+      // INFO to match the default variant above — same hygiene-level issue.
+      severity: DiagnosticSeverity.INFO,
     );
   }
 }

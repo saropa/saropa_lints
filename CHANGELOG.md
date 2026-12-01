@@ -83,6 +83,10 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 - After `pubspec.lock` changes, a notice offers to open What's New and refreshes only the changed packages in the background; turn that refresh off with `saropaLints.packageApi.refreshAfterLockChange`.
 - Other extensions can read package API status, usage, surfaces and diffs through `SaropaLintsApi.packages`, and Saropa Utils findings, when that extension is installed, appear beside the list; no action required.
 
+### Changed
+
+- `require_ignore_comment_plugin_prefix` now reports at info severity instead of warning, since a missing `saropa_lints/` prefix is a one-click hygiene fix; no action required.
+
 ### Changed (Extension)
 
 - The package changelog reader keeps wrapped and numbered bullets, labels breaking, behavior and documentation-only changes separately, and matches named parameters to their owner's calls, so opportunity cards no longer present breaking or documentation changes as features to adopt; no action required.

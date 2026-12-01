@@ -780,7 +780,7 @@ const Set<String> essentialRules = <String>{
   'undefined_enum_constructor',
   'yield_in_non_generator',
   // Ignore-comment infrastructure
-  'require_ignore_comment_plugin_prefix', // WARNING - bare ignore silently ineffective in IDE
+  'require_ignore_comment_plugin_prefix', // INFO - bare ignore silently ineffective in IDE
   // Tier 1 quick wins — batch 1
   'avoid_focused_tests', // WARNING - solo:true silently skips entire suite in CI
 };
