@@ -88,6 +88,10 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 - The package changelog reader keeps wrapped and numbered bullets, labels breaking, behavior and documentation-only changes separately, and matches named parameters to their owner's calls, so opportunity cards no longer present breaking or documentation changes as features to adopt; no action required.
 - Changelog lists that are shortened now say how many changes or releases are left out, and the changelog is shown when `pubspec.lock` is older than a release your constraint already allows; no action required.
 
+### Fixed (Extension)
+
+- A skipped Package Vibrancy pub query no longer adds a second item to the footer; it shows as a problem row in the Saropa status bar item, with an Explain link that opens the same details and Run pub get with project SDK action.
+
 ### Fixed
 
 - `avoid_future_ignore` no longer reports `ignore()` on a future that is awaited or returned later in the same function (e.g. `completer.future.ignore()` then `await completer.future`). Fresh call results, reassigned variables and hand-written getters still report.

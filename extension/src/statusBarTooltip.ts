@@ -265,6 +265,12 @@ export interface StatusBarInput {
   readonly route?: RouteInfo;
   /** One line per workspace readiness issue, naming the issue. */
   readonly readinessIssues: readonly string[];
+  /**
+   * One localized reason line per project folder whose Vibrancy pub query was
+   * skipped. Shown as a Problems row inside this item instead of a second
+   * footer item, so the footer keeps a single Saropa entry.
+   */
+  readonly pubSkips?: readonly string[];
   /** Memory-pressure and system-health summary lines (not the readiness count). */
   readonly memoryHints: readonly string[];
   readonly memory?: MemoryModel;
@@ -274,6 +280,7 @@ const REPORT_CMD = 'saropaLints.openViolationsWideReport';
 const VIBRANCY_CMD = 'saropaLints.openProjectVibrancyReport';
 const HEALTH_CMD = 'saropaLints.showProcessHealth';
 const COMPAT_CMD = 'saropaLints.configureCompatibility';
+const PUB_SKIP_CMD = 'saropaLints.packageVibrancy.explainLastSkip';
 
 /** One diagnosis per state — the "not set up" case is the same message whichever source noticed it. */
 function causeFor(input: StatusBarInput, notSetUp: boolean): string {
@@ -357,6 +364,15 @@ export function buildStatusBarModel(input: StatusBarInput): StatusBarModel {
     problems.push({
       text: issue,
       link: { label: l10n(T + 'problem.reviewReadiness'), commandId: 'saropaLints.showWorkspaceReadiness' },
+    });
+  }
+
+  // Pub guard skips live here (not in a separate status bar item): the link
+  // opens the same "Explain Last Vibrancy Skip" modal with the pub get action.
+  for (const skip of input.pubSkips ?? []) {
+    problems.push({
+      text: l10n(T + 'problem.pubSkipped', { reason: skip }),
+      link: { label: l10n(T + 'problem.explainPubSkip'), commandId: PUB_SKIP_CMD },
     });
   }
 

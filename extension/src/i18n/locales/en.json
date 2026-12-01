@@ -17,10 +17,6 @@
       "lockConstraint": "pubspec.lock sdks constraint",
       "none": "no project SDK evidence"
     },
-    "statusItem": {
-      "text": "Vibrancy: pub skipped",
-      "tooltip": "Package Vibrancy skipped a pub query so pubspec.lock is not rewritten. Click for details."
-    },
     "explain": {
       "title": "Package Vibrancy skipped a pub query",
       "none": "No Vibrancy pub query has been skipped in this session.",
@@ -776,7 +772,9 @@
       },
       "problem": {
         "openCompat": "Open version compatibility card",
-        "reviewReadiness": "Review workspace issues"
+        "reviewReadiness": "Review workspace issues",
+        "pubSkipped": "Package Vibrancy skipped a pub query to protect pubspec.lock. {reason}",
+        "explainPubSkip": "Explain"
       },
       "memory": {
         "saropa": "Saropa Lints",

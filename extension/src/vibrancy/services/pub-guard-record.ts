@@ -1,7 +1,7 @@
 /**
  * Records the Vibrancy pub guard's decisions so the user can ask WHY a pub
- * query was skipped ("Explain Last Vibrancy Skip") and so a status-bar item can
- * appear on a skip and disappear on the next successful pass.
+ * query was skipped ("Explain Last Vibrancy Skip") and so the Saropa status bar
+ * item can list a skip and drop it on the next successful pass.
  *
  * Pure state + formatting only (no `vscode` import) so it is unit-testable;
  * the UI lives in `pub-guard-explain.ts`, which subscribes via [onGuardOutcome].

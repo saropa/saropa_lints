@@ -40,6 +40,8 @@ export const STATUS_BAR_TRUSTED_COMMANDS: readonly string[] = [
   'saropaLints.configureCompatibility',
   'saropaLints.showWorkspaceReadiness',
   'saropaLints.showAbout',
+  // Problems row "Explain" link for a skipped Vibrancy pub query.
+  'saropaLints.packageVibrancy.explainLastSkip',
 ];
 
 /**

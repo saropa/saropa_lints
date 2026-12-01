@@ -173,6 +173,7 @@ import {
 import { SIDEBAR_SECTION_CONFIG_KEYS, defaultSidebarSectionVisible, sidebarSectionContextKey } from './sidebarSectionVisibilityKeys';
 import { forceUpgradeCheck } from './upgrade-checker';
 import { getRouteStatus, onRouteStatusChange, registerStartupDetection } from './compat/startupController';
+import { getSkips, onGuardOutcome } from './vibrancy/services/pub-guard-record';
 import { buildUnifiedStatusText, STATUS_BAR_TRUSTED_COMMANDS } from './statusBarLabel';
 import {
   buildStatusBarModel,
@@ -1362,6 +1363,8 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
       details,
       route: route ? { state: route.state, text: route.text, tip: route.tip } : undefined,
       readinessIssues: cachedReadinessLines,
+      // Skipped Vibrancy pub queries show as a Problems row in this one item.
+      pubSkips: getSkips().map((d) => (d.reasonKey ? l10n(d.reasonKey, d.reasonParams) : '')),
       memoryHints: memoryStatus?.hints ?? [],
       memory: memoryStatus?.memory,
     });
@@ -1500,6 +1503,9 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
     }
   };
   updateAllStatusBars();
+  // A pub guard skip (or its clearing) changes the Problems rows, so re-render
+  // the single status item; there is no separate footer item for it.
+  context.subscriptions.push({ dispose: onGuardOutcome(() => updateAllStatusBars()) });
 
   // System health monitor: polls Dart/Flutter process memory and orphan count.
   const processMonitor = new ProcessMonitor();

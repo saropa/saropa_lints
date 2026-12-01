@@ -1,17 +1,16 @@
 /**
- * UI for the Vibrancy pub guard: a clickable status-bar item shown when a pub
- * query was skipped, and the "Explain Last Vibrancy Skip" command it runs.
+ * UI for the Vibrancy pub guard: the "Explain Last Vibrancy Skip" command.
  *
- * Why a persistent item and not a transient message: a skipped scan otherwise
- * looks like a hung or empty dashboard, and a 15s toast is gone before the user
- * notices. The item stays until clicked or until no folder has a recorded skip.
+ * The skip cue itself is a Problems row in the existing Saropa status bar item
+ * (see statusBarTooltip.ts), not a second footer item: the footer already has a
+ * Saropa section, and a separate item duplicated it. That row links here.
  */
 
 import * as vscode from 'vscode';
 import { l10n } from '../../i18n/runtime';
 import { planPubGet, runPubGetWithProjectSdk } from './flutter-cli';
 import {
-    buildExplainModel, buildFolderPickItems, getSkips, GuardDecision, onGuardOutcome,
+    buildExplainModel, buildFolderPickItems, getSkips, GuardDecision,
 } from './pub-guard-record';
 
 /** Command id contributed in package.json. */
@@ -72,25 +71,9 @@ export async function explainLastSkip(): Promise<void> {
 }
 
 /**
- * Registers the command and the status-bar item. Returns disposables for
+ * Registers the explain command. Returns disposables for
  * `context.subscriptions`.
  */
 export function registerExplainSkip(): Array<{ dispose(): unknown }> {
-    const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
-    item.command = EXPLAIN_SKIP_COMMAND;
-    // Codicon prefix is a glyph (not user copy); the words are localized.
-    item.text = `$(warning) ${l10n('pubGuard.statusItem.text')}`;
-    item.tooltip = l10n('pubGuard.statusItem.tooltip');
-
-    const command = vscode.commands.registerCommand(EXPLAIN_SKIP_COMMAND, async () => {
-        // Clicking acknowledges the skip; the item returns only on the next skip.
-        item.hide();
-        await explainLastSkip();
-    });
-    // Show on a refused outcome; hide only when NO folder has a recorded skip
-    // (an allowed pass in one folder must not hide another folder's skip).
-    const unsubscribe = onGuardOutcome((safe) => {
-        if (!safe) { item.show(); } else if (getSkips().length === 0) { item.hide(); }
-    });
-    return [item, command, { dispose: unsubscribe }];
+    return [vscode.commands.registerCommand(EXPLAIN_SKIP_COMMAND, explainLastSkip)];
 }
