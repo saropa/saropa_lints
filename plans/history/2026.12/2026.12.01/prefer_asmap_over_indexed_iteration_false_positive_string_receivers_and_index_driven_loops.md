@@ -1,6 +1,6 @@
 # BUG: `prefer_asmap_over_indexed_iteration` — false positive on `String` receivers and index-driven loops (lookahead, cursor skip, neighbor access)
 
-**Status: Open**
+**Status: Fixed (2026-12-01), rule v2**
 
 Created: 2026-12-01
 Rule: `prefer_asmap_over_indexed_iteration`
@@ -163,3 +163,19 @@ Real sites (saropa_dart_utils): `lib/graph/bipartite_utils.dart` `bipartiteParti
 **Mechanism:** `_indexedTargets` collects `x[i]` receivers but never compares the single collected target with the bound receiver, and `_mutatesTarget` checks only growth/shrink method calls on the bound receiver, not `target[...] = ...` assignments.
 
 **Suggested detector change:** do not report when the single indexed target differs from the bound receiver and the body assigns to an element of that target. Keep reporting when the differing target is only read (a parallel list built to the same length is a genuine `.indexed` candidate). Fixture: add both snippets above as expect-NO-lint.
+
+---
+
+## Resolution
+
+All five claims verified against the code and fixed in `PreferAsmapOverIndexedIterationRule` (v2):
+
+- Bounded receiver must be statically a `List` (or subtype / `T extends List`); `String`, `Set`, dynamic and unresolved types are skipped.
+- Body writing the index (`i++`, `++i`, `i += n`, `i = ...`) suppresses the lint.
+- `x[i + n]` / `x[i - n]` on the bounded list suppresses the lint.
+- Condition left operand must be the bare index (`i + 1 < x.length` suppressed).
+- A different bare-indexed list whose elements the body assigns (`used[i] = true`, `seen[v] = true`, `used[i]++`) suppresses the lint; a read-only parallel list still reports.
+- Extra defect found: `i += 2` strides reported although `asMap().entries` cannot express them; now only `i++`, `++i`, `i += 1` qualify.
+- Correction message now mentions `.indexed`.
+
+Tests: `test/rules/data/prefer_asmap_over_indexed_iteration_test.dart` (11 silent, 6 still-firing, resolved harness); fixture `example/lib/collection/prefer_asmap_over_indexed_iteration_fixture.dart` extended.

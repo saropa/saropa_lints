@@ -2770,7 +2770,13 @@ class RequireConstListItemsRule extends SaropaLintRule {
 
 /// Prefer asMap().entries for indexed iteration over manual index.
 ///
-/// Since: v4.13.0 | Rule version: v1
+/// Since: v4.13.0 | Rule version: v2
+///
+/// Reports only the plain walk `for (i = 0; i < x.length; i++)` where the
+/// rewrite is possible. It stays silent when the bounded receiver is not a
+/// [List] (`String`, `Set`, custom types have no `asMap()`), when the body
+/// moves the index itself, reads a neighbor such as `x[i + 1]`, or indexes a
+/// separate state list that it also writes.
 ///
 /// **Bad:**
 /// ```dart
@@ -2805,9 +2811,10 @@ class PreferAsmapOverIndexedIterationRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_asmap_over_indexed_iteration',
-    '[prefer_asmap_over_indexed_iteration] Prefer asMap().entries for indexed iteration over manual index variable.',
+    '[prefer_asmap_over_indexed_iteration] Prefer asMap().entries for indexed iteration over manual index variable. {v2}',
+    // `.indexed` is the Dart 3 alternative that avoids building a map view.
     correctionMessage:
-        'Consider using list.asMap().entries to iterate with index and value.',
+        'Consider using list.asMap().entries or list.indexed to iterate with index and value.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -2826,17 +2833,27 @@ class PreferAsmapOverIndexedIterationRule extends SaropaLintRule {
       final condition = parts.condition;
       if (condition is! BinaryExpression) return;
       if (condition.operator.type != TokenType.LT) return;
+      // The left side must be the bare index: `i + 1 < x.length` is an
+      // adjacent-pair walk that needs the index after any rewrite.
+      if (!_isIdentifierNamed(condition.leftOperand, indexName)) return;
       // `list.length` on a simple-identifier receiver is a PrefixedIdentifier,
       // not a PropertyAccess; matching only PropertyAccess missed the canonical
       // `i < list.length` loop bound on a plain variable (BUG FIX 2026-07-16).
       final rightOperand = condition.rightOperand;
-      final bool boundIsLength =
-          (rightOperand is PropertyAccess &&
-              rightOperand.propertyName.name == 'length') ||
-          (rightOperand is PrefixedIdentifier &&
-              rightOperand.identifier.name == 'length');
-      if (!boundIsLength) return;
+      final Expression? bound = switch (rightOperand) {
+        PropertyAccess(propertyName: SimpleIdentifier(name: 'length')) =>
+          rightOperand.realTarget,
+        PrefixedIdentifier(identifier: SimpleIdentifier(name: 'length')) =>
+          rightOperand.prefix,
+        _ => null,
+      };
+      // asMap() is declared on List only. A String, Set or custom type with
+      // `length` + `[]` would not compile after the suggested rewrite.
+      if (bound == null || !_isList(bound.staticType)) return;
+      // asMap().entries and .indexed visit every element once, so only a
+      // unit stride can be rewritten (`i += 2` cannot).
       if (parts.updaters.length != 1) return;
+      if (!_isUnitStep(parts.updaters.first, indexName)) return;
       // The index is the algorithm, not bookkeeping, when the loop does not
       // start at 0 (e.g. the inner `j = i + 1` of a pairwise scan) or when
       // it seeds a nested loop's range (the outer `i` of that scan).
@@ -2848,16 +2865,68 @@ class PreferAsmapOverIndexedIterationRule extends SaropaLintRule {
       // The index also addresses a second collection: asMap() on one list
       // would not remove the index.
       if (targets.length > 1) return;
+      final String boundTarget = bound.toSource();
+      if (_indexDrivesBody(node.body, indexName, boundTarget, targets.first)) {
+        return;
+      }
       // The iterated list grows/shrinks in the loop (BFS style): asMap()
       // would throw ConcurrentModificationError.
-      final String? boundTarget = switch (rightOperand) {
-        PropertyAccess() => rightOperand.target?.toSource(),
-        PrefixedIdentifier() => rightOperand.prefix.name,
-        _ => null,
-      };
-      if (boundTarget != null && _mutatesTarget(node.body, boundTarget)) return;
+      if (_mutatesTarget(node.body, boundTarget)) return;
       reporter.atNode(node);
     });
+  }
+
+  /// True when [type] is a [List] or a subtype of it. Unresolved and `dynamic`
+  /// receivers return false, because `asMap()` cannot be proven to exist.
+  static bool _isList(DartType? type) {
+    // A type parameter (`T extends List<int>`) is judged by its bound.
+    if (type is TypeParameterType) return _isList(type.bound);
+    if (type is! InterfaceType) return false;
+    return type.isDartCoreList ||
+        type.allSupertypes.any((InterfaceType t) => t.isDartCoreList);
+  }
+
+  static bool _isIdentifierNamed(Expression node, String name) =>
+      node is SimpleIdentifier && node.name == name;
+
+  /// True for `i++`, `++i` and `i += 1`.
+  static bool _isUnitStep(Expression updater, String indexName) {
+    return switch (updater) {
+      PostfixExpression(:final operator, :final operand) =>
+        operator.type == TokenType.PLUS_PLUS &&
+            _isIdentifierNamed(operand, indexName),
+      PrefixExpression(:final operator, :final operand) =>
+        operator.type == TokenType.PLUS_PLUS &&
+            _isIdentifierNamed(operand, indexName),
+      AssignmentExpression(
+        :final operator,
+        :final leftHandSide,
+        rightHandSide: IntegerLiteral(value: 1),
+      ) =>
+        operator.type == TokenType.PLUS_EQ &&
+            _isIdentifierNamed(leftHandSide, indexName),
+      _ => false,
+    };
+  }
+
+  /// True when the body uses the index in a way an element-wise loop cannot
+  /// express. [indexed] is the single receiver indexed by the bare index.
+  static bool _indexDrivesBody(
+    Statement body,
+    String indexName,
+    String boundTarget,
+    String indexed,
+  ) {
+    // A bare-indexed list other than the bounded one is only a problem when it
+    // is written (visited/used flags). A read-only parallel list is still a
+    // genuine `.indexed` candidate.
+    final visitor = _IndexDrivenVisitor(
+      indexName,
+      boundTarget,
+      indexed == boundTarget ? null : indexed,
+    );
+    body.accept(visitor);
+    return visitor.found;
   }
 
   static bool _indexFeedsNestedLoop(Statement body, String indexName) {
@@ -2907,6 +2976,68 @@ class _MutationVisitor extends RecursiveAstVisitor<void> {
       _onMatch();
     }
     super.visitMethodInvocation(node);
+  }
+}
+
+/// Sets [found] when a loop body shows that the index is load-bearing:
+/// it writes the index (`i++` to skip an escape), reads a neighbor of the
+/// bounded list (`x[i + 1]`), or assigns an element of [_stateTarget].
+class _IndexDrivenVisitor extends RecursiveAstVisitor<void> {
+  _IndexDrivenVisitor(this._indexName, this._boundTarget, this._stateTarget);
+
+  final String _indexName;
+  final String _boundTarget;
+
+  /// Parallel list indexed instead of the bounded one; null when they match.
+  final String? _stateTarget;
+
+  bool found = false;
+
+  /// Records a write to the index itself or to a state list element.
+  void _checkWrite(Expression written) {
+    if (written is SimpleIdentifier && written.name == _indexName) found = true;
+    // Any element counts: entries not yet visited can be overwritten.
+    if (_stateTarget != null &&
+        written is IndexExpression &&
+        written.target?.toSource() == _stateTarget) {
+      found = true;
+    }
+  }
+
+  /// Only `++`/`--` write; `x!`, `-i` and `!x` are plain reads.
+  void _checkStep(TokenType operator, Expression operand) {
+    if (operator == TokenType.PLUS_PLUS || operator == TokenType.MINUS_MINUS) {
+      _checkWrite(operand);
+    }
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    _checkWrite(node.leftHandSide);
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    _checkStep(node.operator.type, node.operand);
+    super.visitPostfixExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    _checkStep(node.operator.type, node.operand);
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitIndexExpression(IndexExpression node) {
+    final Expression index = node.index;
+    final bool isBare = index is SimpleIdentifier && index.name == _indexName;
+    // `x[i + 1]`, `x[i - 1]` and the like keep the index after any rewrite.
+    if (!isBare && node.target?.toSource() == _boundTarget) {
+      index.accept(_IdentifierMentionVisitor(_indexName, () => found = true));
+    }
+    super.visitIndexExpression(node);
   }
 }
 
