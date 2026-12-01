@@ -87,9 +87,12 @@ export async function runRefresh(service: PackageApiService, options: RefreshOpt
                 if (token.isCancellationRequested) { return finishCanceled(service); }
                 const step = steps[i];
                 const label = stepLabel(step);
+                // Compute the percent once, outside the l10n params object: the CI key checker
+                // read the nested call's `0` argument as an extra interpolation parameter.
+                const startPercent = overallPercent(i, steps.length, 0, null);
                 report(l10n('packageApi.progress.step', {
-                    step: String(i + 1), steps: String(steps.length), percent: String(overallPercent(i, steps.length, 0, null)), label, elapsed: elapsed(),
-                }), overallPercent(i, steps.length, 0, null));
+                    step: String(i + 1), steps: String(steps.length), percent: String(startPercent), label, elapsed: elapsed(),
+                }), startPercent);
                 const onEvent = (e: ProgressEvent): void => {
                     if (e.event === 'warning') { service.log(`package-api ${e.command}: ${e.message}`); return; }
                     const pct = overallPercent(i, steps.length, e.done, e.total);
