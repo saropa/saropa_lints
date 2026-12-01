@@ -1,7 +1,7 @@
 # Plan: package API diff, usage counts, and a public contract
 
-**Status:** Draft. `saropa_dart_utils` has answered (2026-12-01, folded in); no other consumer has been
-asked. Two rounds folded in. Open decisions (section 7) are not approved. Nothing built.
+**Status:** Draft, waiting on the maintainer's decisions (section 8). `saropa_dart_utils` has answered
+three rounds (2026-12-01, folded in); no other consumer has been asked. Nothing built.
 **Created:** 2026-12-01
 **Consumer handover:** [HANDOVER_package_api_diff_and_usage.md](HANDOVER_package_api_diff_and_usage.md)
 
@@ -235,6 +235,8 @@ library API would not work for this consumer.
 
 Our files are an **optional input**. The scanner must work without them.
 
+They key members by `declaredIn` plus qualified name and match extension members by their `on` type.
+
 Confirmed in their second response (2026-12-01):
 
 - The id rule is accepted.
@@ -448,8 +450,20 @@ The protocol copies theirs (`tool/scanner/lib/src/governor/lease.dart` and `plat
   one-at-a-time.
 - Known gaps in the copied design: after a machine sleeps, a live holder can look stale for one
   heartbeat; and a holder whose slot was recovered keeps rewriting `.hb`, because the writer does not
-  check the token. `procStart` guards pid reuse on Linux only.
+  check the token (ours must; see below). `procStart` guards pid reuse on Linux only.
 - Unverified: behavior on Windows and macOS, and two real processes contending end to end.
+
+Their third response (2026-12-01):
+
+- They would move to this directory and `SAROPA_SLOTS_DIR`, keep the lease format and stale rules, and
+  take `slot-0` for a whole scan, **only if decision 11 is approved**. They will not build before that.
+- Heartbeat bug (writer does not check the token): they confirm it and report it fixed, with a
+  regression test. Our writer must also stop once the lock file's token differs; do not copy `71e0801`
+  as it stands.
+- Wait message: they report it now names the holder's pid, command and start time. Ours does the same.
+- Their analyzer detector treats `package-api` as a busy analyzer on purpose. With the slot approved
+  they would exclude it, so one run is not counted twice. Not changed.
+- Neither reported fix is on their pushed branch as of `f0261f5`, so both are unverified.
 
 ### 4.7 Interoperability (requirement)
 
@@ -513,6 +527,26 @@ range, `severity`, `message`, `confidence`, `fixable`, `fixSafety`, `clusterId`.
   `saropaUtils.revealFinding` and `saropaUtils.fixFinding` commands with `{ id }`. `runScan` is called
   only from an explicit user action. We refresh on `onDidChange`.
 
+Agreed in their third response (2026-12-01): they consume `exports.packages` only if present, with no
+hard dependency, and call `refresh` only from a user action. As reported by them, and not found on
+their pushed branch (`f0261f5`):
+
+- `ScannerFinding` gains optional `needsUpgrade?: { minVersion: string }`; `apiVersion` stays 1. CLI
+  findings carry the same shape plus `fix.requiresUpgrade: true`. The pushed CLI code
+  (`tool/scanner/lib/src/pipeline.dart:182-202`) carries `needsUpgrade` as a `>=x` string, so read
+  either form as unknown until the new shape is seen.
+- Every API finding gains an optional absolute `root`. Their extension scans only the first workspace
+  folder; with no `root`, `file` is relative to that folder.
+- `getUtilsVersionInfo()` stays an optional addition.
+
+Their CLI document carries `version: 1` (`tool/scanner/lib/src/report/report.dart:87`) with additive
+changes only. They plan to add `schemaVersion: 1` beside it (not done): accept either key. That
+`.saropa_scan/last_run.json` is the same document as `scan --format json` is unverified, so the reader
+checks the version key and ignores a file without it.
+
+Unverified by their account and ours: any of this against real surface or usage files; the slot on
+Windows and macOS; the compiled `scan` returning 75 under real contention.
+
 #### Version negotiation and absence
 
 | Case | Behavior, both sides |
@@ -566,12 +600,13 @@ Pass criteria, all required:
 - [ ] `SaropaLintsApi.packages` with its types, `onDidChange` and extension README entry.
 - [ ] `ScannerApi` consumer: findings in the package view, reveal and fix, refresh on change.
 - [ ] Interop tests for every row of the negotiation table (4.7), with stand-in APIs.
-- [ ] Read their findings outside VS Code (`last_run.json`), once its format is confirmed stable (T2).
+- [ ] Read their findings outside VS Code (`last_run.json`), keyed on `version` or `schemaVersion`, after
+      checking it matches `scan --format json`.
 - [ ] Review state and first-run baseline.
 - [ ] Tiering and caps.
 - [ ] What's New view, notification, localization keys.
 - [ ] Retire the full-history opportunity cards and the score they feed.
-- [ ] Send `saropa_dart_utils` the second reply in the handover and fold in its answers to T1-T4.
+- [ ] Send `saropa_dart_utils` the reply in the handover; tell them the outcome of decision 11.
 - [ ] CHANGELOG, README and CODEBASE_INDEX entries.
 
 ## 6. Verification
@@ -598,3 +633,11 @@ Pass criteria, all required:
 | 9 | Run usage analysis automatically? | After a lockfile change only for changed packages; full recount on request |
 | 10 | Walk intermediate releases for exact `since` (downloads each one)? | Yes by default, cached; `--no-walk` gives a bounded range. Confirm after the prototype measures it |
 | 11 | Share a machine-wide analysis slot with `saropa_scan` (section 4.6)? Shared infrastructure | Yes, for `package-api` only, in a neutral `saropa/slots` directory. Lint scans taking it is a separate later decision |
+
+## 8. Before this leaves draft
+
+1. The maintainer rules on the decisions in section 7. Decision 11 comes first: `saropa_dart_utils`
+   is waiting on it. Decision 10 may be confirmed after the prototype measures it.
+2. Nothing further is needed from `saropa_dart_utils`.
+
+Next work item: the `material_ui` prototype (section 5). It gates all build work.
