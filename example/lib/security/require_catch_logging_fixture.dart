@@ -4,6 +4,9 @@
 
 /// Fixture for `require_catch_logging` lint rule.
 
+// dart:io supplies SocketException so the broad-IO-type BAD case resolves.
+import 'dart:io';
+
 // NOTE: require_catch_logging fires on catch blocks without
 // logging or rethrow statements.
 //
@@ -51,8 +54,10 @@ void _good600Continue(List<String> files) {
   for (final file in files) {
     try {
       processFile(file);
-    } on Exception {
-      continue; // Permission denied or file vanished mid-walk -- skip it.
+    } on FormatException {
+      // Narrow type: `on Exception` would be reported (too broad to
+      // acknowledge one expected failure), so the walk names the failure.
+      continue; // Malformed entry -- skip it.
     }
   }
 }
@@ -64,9 +69,45 @@ void _good600Break(List<String> files) {
   for (final file in files) {
     try {
       processFile(file);
-    } on Exception {
-      break; // Abort the walk entirely once one file fails to process.
+    } on FormatException {
+      break; // Abort the walk entirely once one entry fails to parse.
     }
+  }
+}
+
+// BAD: `on Exception` is too broad to count as acknowledging a specific
+// failure, so a silent fallback is reported (e.g. a failed login).
+// expect_lint: require_catch_logging
+Future<bool> _bad600OnException() async {
+  try {
+    riskyCheck();
+    return true;
+  } on Exception {
+    return false;
+  }
+}
+
+// BAD: broad IO/network type, same reasoning (certificate or connection
+// failures are security-relevant and must be logged).
+// expect_lint: require_catch_logging
+Future<bool> _bad600OnSocketException() async {
+  try {
+    riskyCheck();
+    return true;
+  } on SocketException {
+    return false;
+  }
+}
+
+// BAD: narrow type, but the body calls an unrelated method purely to look
+// busy; the call is not logging, so the failure is still swallowed.
+// expect_lint: require_catch_logging
+String? _bad600NarrowWithCall(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    showStatus('skipped');
+    return null;
   }
 }
 

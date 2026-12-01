@@ -15,7 +15,13 @@ import '../../support/resolved_rule_harness.dart';
 
 /// Number of diagnostics the rule reports for [code].
 Future<int> _count(String code) async {
-  final diagnostics = await runRuleResolved(RequireCatchLoggingRule(), code);
+  // dart:async/dart:io are always imported so TimeoutException and the IO
+  // exception types resolve to their real SDK types (an unresolved type
+  // would be treated as narrow and hide the behavior under test).
+  final diagnostics = await runRuleResolved(
+    RequireCatchLoggingRule(),
+    "import 'dart:async';\nimport 'dart:io';\n$code",
+  );
   return diagnostics.length;
 }
 
@@ -37,7 +43,11 @@ void main() {
     const Map<String, String> good = <String, String>{
       'returns an identifier': 'on FormatException { return s; }',
       'returns a literal': "on NoSuchMethodError { return ''; }",
-      'on Exception': 'on Exception { return s; }',
+      // Narrow, user-visible failure types stay exempt. `Exception` and IO
+      // types moved to the "still fires" group below (too broad).
+      'on TimeoutException': 'on TimeoutException { return s; }',
+      'on StateError': 'on StateError { return s; }',
+      'assignment plus return': "on FormatException { s = ''; return s; }",
       'wildcard variable': 'on FormatException catch (_) { return s; }',
       'unused named variable': 'on FormatException catch (e) { return s; }',
     };
@@ -74,6 +84,17 @@ void f(List<String> items) {
   group('require_catch_logging still fires', () {
     // Broad, untyped, empty, or fall-through catches remain swallows.
     const Map<String, String> bad = <String, String>{
+      // Broad types: one clause covers many unrelated failures, so a silent
+      // fallback hides security-relevant errors (failed login, TLS reject).
+      'on Exception': 'on Exception { return s; }',
+      'on SocketException': 'on SocketException { return s; }',
+      'on HandshakeException': 'on HandshakeException { return s; }',
+      'on IOException': 'on IOException { return s; }',
+      'on HttpException': 'on HttpException { return s; }',
+      'on TlsException': 'on TlsException { return s; }',
+      'on OSError': 'on OSError { return s; }',
+      'narrow type plus unrelated call':
+          'on FormatException { s.trim(); return s; }',
       'on Object': 'on Object { return s; }',
       'on dynamic': 'on dynamic { return s; }',
       'on Error': 'on Error { return s; }',

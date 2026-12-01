@@ -4702,13 +4702,22 @@ class AvoidUserControlledUrlsRule extends SaropaLintRule {
 
 /// Warns when catch blocks silently swallow exceptions without logging.
 ///
-/// Since: v4.0.0 | Updated: v17.13.0 | Rule version: v3
+/// Since: v4.0.0 | Updated: v17.14.0 | Rule version: v3
 ///
 /// Alias: silent_catch, empty_catch_logging, exception_swallowing
 ///
 /// Catch blocks that neither log the exception nor rethrow it hide errors
 /// and make debugging impossible. Security-relevant exceptions may go
 /// unnoticed, violating OWASP logging requirements.
+///
+/// A catch on a NARROW type (`FormatException`, `TimeoutException`,
+/// `StateError`, ...) that answers with `return`/`continue`/`break` and calls
+/// nothing else is exempt: naming one specific failure is the
+/// acknowledgement. Broad types (`Object`, `dynamic`, `Error`, `Exception`
+/// and the IO/network families `IOException`, `SocketException`,
+/// `HandshakeException`, `HttpException`, `TlsException`, `OSError`,
+/// `FileSystemException`, ...) are still reported, as are narrow catches
+/// whose body calls an unrelated method alongside the control flow.
 ///
 /// **BAD:**
 /// ```dart
@@ -4871,7 +4880,12 @@ class RequireCatchLoggingRule extends SaropaLintRule {
       // Broad types (`Object`, `dynamic`, `Error`) and untyped catches are
       // excluded so `on Object { return null; }` and `catch (e) { return
       // null; }` still report.
-      if (_isNarrowTypedCatch(node) && catchHandlesViaControlFlow(body)) {
+      // The body must also be free of side-effect calls: `on X { audit.skip();
+      // return null; }` is a swallow dressed up with a call that is not a
+      // logger, so only assignments/counters may accompany the control flow.
+      if (_isNarrowTypedCatch(node) &&
+          catchHandlesViaControlFlow(body) &&
+          _hasNoSideEffectCalls(body)) {
         return;
       }
 
@@ -4905,8 +4919,50 @@ class RequireCatchLoggingRule extends SaropaLintRule {
     });
   }
 
+  /// Catch types too broad to count as an acknowledgement of one expected
+  /// failure. `Exception` and the network/IO families (login, HTTP, socket,
+  /// TLS, file system) cover many unrelated failures, several of them
+  /// security-relevant (certificate rejection, connection reset by an
+  /// attacker), so a silent fallback on them is a swallow, not control flow.
+  static const Set<String> _broadCatchTypeNames = <String>{
+    'Object',
+    'dynamic',
+    'Error',
+    'Exception',
+    'IOException',
+    'SocketException',
+    'HandshakeException',
+    'HttpException',
+    'TlsException',
+    'CertificateException',
+    'OSError',
+    'FileSystemException',
+    'WebSocketException',
+    'ProcessException',
+  };
+
+  /// True when every non-control-flow statement in [body] is a plain
+  /// assignment, increment or declaration, i.e. nothing is called.
+  ///
+  /// Keeps the narrow-type exemption from being dodged by padding the body
+  /// with an unrelated call (`audit.skip();`) that merely lacks a log-like
+  /// name. Calls inside the returned expression are not inspected.
+  bool _hasNoSideEffectCalls(Block body) {
+    for (final Statement stmt in body.statements) {
+      if (stmt is! ExpressionStatement) continue;
+      final Expression expr = stmt.expression;
+      if (expr is AssignmentExpression ||
+          expr is PostfixExpression ||
+          expr is PrefixExpression) {
+        continue;
+      }
+      return false;
+    }
+    return true;
+  }
+
   /// True when [node] has an `on <Type>` clause naming a type narrower than
-  /// the catch-all types `Object`, `dynamic` and `Error`.
+  /// the catch-all and broad network/IO types in [_broadCatchTypeNames].
   ///
   /// Checks the resolved type when available and falls back to the written
   /// name, because the syntactic scan pass has no type information (and an
@@ -4918,19 +4974,21 @@ class RequireCatchLoggingRule extends SaropaLintRule {
     final DartType? type = typeNode.type;
     if (type != null) {
       if (type is DynamicType || type.isDartCoreObject) return false;
-      // `Error` itself covers every programming error; subclasses such as
-      // `NoSuchMethodError` name a specific failure and stay narrow.
+      // Match by element name so broad dart:core / dart:io types are excluded
+      // while subclasses such as `NoSuchMethodError` (a specific failure)
+      // and user-defined exceptions stay narrow. The library check stops a
+      // user type that happens to be called `Error` from being treated as
+      // broad only when it is not declared in the SDK libraries.
       if (type is InterfaceType &&
-          type.element.name == 'Error' &&
-          type.element.library.isDartCore) {
+          _broadCatchTypeNames.contains(type.element.name) &&
+          (type.element.library.isInSdk)) {
         return false;
       }
       return true;
     }
 
     if (typeNode is NamedType) {
-      final String name = typeNode.name.lexeme;
-      return name != 'Object' && name != 'dynamic' && name != 'Error';
+      return !_broadCatchTypeNames.contains(typeNode.name.lexeme);
     }
     return true;
   }
