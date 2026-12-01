@@ -1096,8 +1096,16 @@ export interface UseSdkDeps {
      * `dart.flutterSdkPath`, so it must be pinned too or the selected dart never changes.
      */
     readonly isDartSdkPathSet: () => boolean;
-    /** Writes the workspace-FOLDER-scoped setting; rejects on failure. */
-    readonly writeSetting: (key: SdkSettingWrite['key'], value: string) => Promise<void>;
+    /**
+     * Current workspace-FOLDER-level value of the setting (undefined = not set at
+     * folder level). Captured before each write so a later failure can put it back.
+     */
+    readonly readSetting: (key: SdkSettingWrite['key']) => string | undefined;
+    /**
+     * Writes the workspace-FOLDER-scoped setting; rejects on failure. An undefined
+     * value clears the folder-level entry (used to restore a previously unset one).
+     */
+    readonly writeSetting: (key: SdkSettingWrite['key'], value: string | undefined) => Promise<void>;
     readonly resetCache: () => void;
     /** Triggers the Vibrancy rescan so the skip is re-evaluated with the new SDK. */
     readonly rescan: () => PromiseLike<unknown> | void;
@@ -1133,6 +1141,42 @@ export function useSdkConfirmMessage(writes: readonly SdkSettingWrite[]): string
 }
 
 /**
+ * Undoes the already-applied [done] writes (newest first) after [failed] could
+ * not be written, and returns the warning text. Why: the Flutter + Dart settings
+ * are one logical change; keeping only the first would leave Dart-Code selecting
+ * an inconsistent SDK pair. Nothing applied: the plain failure message. All
+ * restored: says nothing was changed. A restore that itself fails is named with
+ * the value it left behind so the user can fix it by hand.
+ */
+async function failureMessage(
+    failed: SdkSettingWrite,
+    error: string,
+    done: ReadonlyArray<{ write: SdkSettingWrite; previous: string | undefined }>,
+    deps: UseSdkDeps,
+): Promise<string> {
+    if (done.length === 0) {
+        return l10n('pubGuard.useSdk.failed', { setting: failed.settingId, error });
+    }
+    const stuck: SdkSettingWrite[] = [];
+    for (const d of [...done].reverse()) {
+        try {
+            await deps.writeSetting(d.write.key, d.previous);
+        } catch {
+            // Keep going: restoring the other settings is still worth doing.
+            stuck.push(d.write);
+        }
+    }
+    if (stuck.length === 0) {
+        return l10n('pubGuard.useSdk.failedRolledBack', { setting: failed.settingId, error });
+    }
+    // Identifiers/paths only, so joining them is not a translatable-sentence concatenation.
+    return l10n('pubGuard.useSdk.failedRestoreFailed', {
+        setting: failed.settingId, error,
+        changed: stuck.map((w) => `${w.settingId} = ${w.value}`).join(', '),
+    });
+}
+
+/**
  * "Use this SDK for the workspace". Nothing is written unless [UseSdkDeps.confirm]
  * resolves true (one confirmation for all writes); cancel is a clean no-op. After
  * a successful write the probe cache is dropped (a cached `dart --version` for the
@@ -1148,15 +1192,19 @@ export async function useMatchedSdk(
     if (!(await deps.confirm(writes))) { return 'cancelled'; }
     // Identifiers only (not prose), so joining them is not a translatable-sentence concatenation.
     const ids = writes.map((w) => w.settingId).join(', ');
+    // Writes that already succeeded, with the folder-level value each replaced, so a
+    // later failure can undo them instead of leaving a half-applied pair of settings.
+    const done: Array<{ write: SdkSettingWrite; previous: string | undefined }> = [];
     for (const w of writes) {
         try {
+            // Captured BEFORE the write: afterwards the old value is gone and cannot be restored.
+            const previous = deps.readSetting(w.key);
             await deps.writeSetting(w.key, w.value);
+            done.push({ write: w, previous });
         } catch (e) {
             // A rejected write (read-only settings file, no folder) must be visible, not swallowed.
-            // Writes are sequential, so an earlier one may already stand; the message names the one that failed.
-            deps.notify('warning', l10n('pubGuard.useSdk.failed', {
-                setting: w.settingId, error: e instanceof Error ? e.message : String(e),
-            }));
+            const error = e instanceof Error ? e.message : String(e);
+            deps.notify('warning', await failureMessage(w, error, done, deps));
             return 'failed';
         }
     }
@@ -1196,7 +1244,11 @@ export function isDartSdkPathConfigured(cwd: string): boolean {
 export interface FolderSettingsApi {
     readonly workspace: {
         getWorkspaceFolder(uri: unknown): { readonly uri: { readonly fsPath: string } } | undefined;
-        getConfiguration(section: string, scope: unknown): { update(key: string, value: unknown, target: unknown): PromiseLike<void> };
+        getConfiguration(section: string, scope: unknown): {
+            update(key: string, value: unknown, target: unknown): PromiseLike<void>;
+            /** Per-level values; only the folder level matters for restoring. */
+            inspect?(key: string): { workspaceFolderValue?: unknown } | undefined;
+        };
     };
     readonly Uri: { file(p: string): unknown };
     readonly ConfigurationTarget: { readonly WorkspaceFolder: unknown };
@@ -1212,7 +1264,7 @@ export interface FolderSettingsApi {
  */
 export async function writeFolderSdkSetting(
     cwd: string,
-    setting: Pick<SdkSettingWrite, 'key' | 'value'>,
+    setting: { readonly key: SdkSettingWrite['key']; readonly value: string | undefined },
     api: FolderSettingsApi | undefined = tryVscode() as unknown as FolderSettingsApi | undefined,
 ): Promise<void> {
     let folder: string | undefined;
@@ -1225,6 +1277,28 @@ export async function writeFolderSdkSetting(
     if (!api || !folder) { throw new Error(l10n('pubGuard.useSdk.noFolder')); }
     await api.workspace.getConfiguration('dart', api.Uri.file(folder))
         .update(setting.key, setting.value, api.ConfigurationTarget.WorkspaceFolder);
+}
+
+/**
+ * The value `dart.<key>` has at WORKSPACE-FOLDER level for the folder containing
+ * [cwd] (undefined = unset there). Folder level only, not the effective value:
+ * [writeFolderSdkSetting] writes that level, so restoring must put back exactly it
+ * (restoring an inherited user value would pin it into the folder). [api] is injectable.
+ */
+export function readFolderSdkSetting(
+    cwd: string,
+    key: SdkSettingWrite['key'],
+    api: FolderSettingsApi | undefined = tryVscode() as unknown as FolderSettingsApi | undefined,
+): string | undefined {
+    try {
+        const folder = api?.workspace.getWorkspaceFolder(api.Uri.file(cwd))?.uri.fsPath;
+        if (!api || !folder) { return undefined; }
+        const v = api.workspace.getConfiguration('dart', api.Uri.file(folder)).inspect?.(key)?.workspaceFolderValue;
+        return typeof v === 'string' ? v : undefined;
+    } catch {
+        // Unreadable settings: treated as unset; the write itself reports real failures.
+        return undefined;
+    }
 }
 
 /** Collaborators for [installWithFvm]; every side effect is injected so the flow is unit-testable. */

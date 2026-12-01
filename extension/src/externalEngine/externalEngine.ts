@@ -12,7 +12,6 @@
  * Pure helpers live here (unit-tested); the vscode glue is in
  * externalEngineCommand.ts.
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 /** Dart SDK floor of the current engine (saropa_lints 17.x). */
@@ -63,18 +62,21 @@ export function buildEngineScanArgs(projectRoot: string, tier: string): string[]
 }
 
 /**
- * Dart SDK [major, minor] the project last resolved with, from
- * `.dart_tool/version` (written by pub). Undefined when absent/unreadable so
- * callers never act on a guess.
+ * Dart SDK [major, minor] the project last resolved with: pub's
+ * `generatorVersion` in `.dart_tool/package_config.json`, read through the shared
+ * [readSdkEvidence] so every SDK check parses it identically. NOT
+ * `.dart_tool/version`: the Flutter tool writes the FLUTTER version there
+ * (3.35.x), which is numerically above [ENGINE_MIN_DART] and would wrongly mark a
+ * Flutter project on Dart 3.9 as new enough. Undefined when there is no
+ * generatorVersion (or it is unparseable), so callers never act on a guess.
  */
 export function readProjectDartVersion(projectRoot: string): [number, number] | undefined {
-  try {
-    const raw = fs.readFileSync(path.join(projectRoot, '.dart_tool', 'version'), 'utf8').trim();
-    const m = /^(\d+)\.(\d+)/.exec(raw);
-    return m ? [Number(m[1]), Number(m[2])] : undefined;
-  } catch {
-    return undefined;
-  }
+  // Lazy require: sdk-toolchain pulls in a module cycle (lspResolution), so it is
+  // loaded on first use rather than at import time (same pattern as lspResolution).
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { readSdkEvidence } = require('../vibrancy/services/sdk-toolchain') as typeof import('../vibrancy/services/sdk-toolchain');
+  const m = /^(\d+)\.(\d+)/.exec(readSdkEvidence(projectRoot, undefined).dartVersion ?? '');
+  return m ? [Number(m[1]), Number(m[2])] : undefined;
 }
 
 /** True when the project's SDK is known and below the engine floor. */

@@ -77,6 +77,7 @@ function makeEnv(
             return opts.pubGetOk === false ? { success: false, errorMessage: 'boom' } : { success: true };
         },
         isDartSdkPathSet: () => opts.dartSdkPathSet ?? false,
+        readSetting: () => undefined,
         writeSetting: async (cwd, key, value) => { rec.writes.push([cwd, key, value]); },
         resetCache: () => { rec.log.push('reset'); },
     };

@@ -14,6 +14,7 @@ import { readConfiguredPluginVersion } from '../analysisOptionsVersion';
 import { readInstalledVersion } from '../upgrade-checker';
 import { deriveSdkPinsOrNull } from '../vibrancy/services/sdk-pins';
 import { parseEnvironmentConstraints } from '../vibrancy/services/pubspec-parser';
+import { parseDepSpecs, usesFlutterSdk } from '../vibrancy/services/pub-dep-specs';
 import * as semver from 'semver';
 import { findFvmPin } from './fvmPin';
 import { comparePinWithResolution, type PinMismatch } from './pinResolution';
@@ -193,6 +194,23 @@ export function parseMinDartVersion(pubspec: string): string | undefined {
 }
 
 /**
+ * True unless the project's own pubspec provably has no Flutter SDK dependency.
+ * Same rule as the SDK guard's evidence reader (`usesFlutterSdk`): a missing or
+ * unreadable pubspec counts as Flutter, so only an affirmative pure-Dart pubspec
+ * discards `.dart_tool/version`.
+ */
+function isFlutterProject(root: string): boolean {
+  const text = readText(path.join(root, 'pubspec.yaml'));
+  if (text === undefined) return true;
+  try {
+    return usesFlutterSdk(parseDepSpecs(text));
+  } catch {
+    // Unparseable pubspec: keep the Flutter default rather than drop real evidence.
+    return true;
+  }
+}
+
+/**
  * SDK rows of the facts. With an FVM pin the pinned SDK is the source and
  * `.dart_tool/` is only compared against it: `.dart_tool/` records whichever
  * SDK last ran `pub get`, which was the cause of the pinned-Flutter bug.
@@ -218,7 +236,12 @@ async function readSdkFacts(
     };
   } else {
     if (pkgConfig !== undefined) facts.dartVersion = parseDartVersion(pkgConfig);
-    if (flutterFile !== undefined) facts.flutterVersion = parseFlutterVersion(flutterFile);
+    // `.dart_tool/version` is written by the Flutter tool, so in a pure Dart project it
+    // only exists because someone ran `flutter pub get` there. It must not make a
+    // Dart project look like a Flutter one (wrong version row, meta pin lookup).
+    if (flutterFile !== undefined && isFlutterProject(root)) {
+      facts.flutterVersion = parseFlutterVersion(flutterFile);
+    }
   }
   if (!facts.flutterVersion) return;
   // Pinned SDK not installed: the default lookup would ask the PATH Flutter and

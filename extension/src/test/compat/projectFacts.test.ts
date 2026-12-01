@@ -116,7 +116,7 @@ describe('readProjectFacts', () => {
 
   it('reads a full project (CRLF)', async () => {
     const root = tmp();
-    write(root, 'pubspec.yaml', crlf('name: app\ndev_dependencies:\n  saropa_lints: ^16.10.0\n'));
+    write(root, 'pubspec.yaml', crlf('name: app\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  saropa_lints: ^16.10.0\n'));
     write(root, 'pubspec.lock', crlf(LOCK));
     write(root, '.dart_tool/package_config.json', '{"generatorVersion":"3.9.2"}');
     write(root, '.dart_tool/version', '3.35.0\r\n');
@@ -143,6 +143,24 @@ describe('readProjectFacts', () => {
     write(root, '.dart_tool/version', '3.35.0\n');
     const f = await readProjectFacts(root, async () => sdk);
     assert.strictEqual(f.flutterMetaPin, '1.16.0');
+  });
+
+  it('ignores a stray .dart_tool/version in a pure Dart project', async () => {
+    const root = tmp();
+    write(root, 'pubspec.yaml', crlf('name: tool\ndependencies:\n  http: ^1.0.0\n'));
+    write(root, '.dart_tool/package_config.json', '{"generatorVersion":"3.9.2"}');
+    write(root, '.dart_tool/version', '3.35.0\n');
+    const f = await readProjectFacts(root, noFlutter);
+    assert.strictEqual(f.flutterVersion, undefined);
+    assert.strictEqual(f.dartVersion, '3.9.2');
+  });
+
+  it('still sets flutterVersion for a project that depends on the Flutter SDK', async () => {
+    const root = tmp();
+    write(root, 'pubspec.yaml', 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n');
+    write(root, '.dart_tool/version', '3.35.0\n');
+    const f = await readProjectFacts(root, noFlutter);
+    assert.strictEqual(f.flutterVersion, '3.35.0');
   });
 
   it('flags a disabled plugins block', async () => {

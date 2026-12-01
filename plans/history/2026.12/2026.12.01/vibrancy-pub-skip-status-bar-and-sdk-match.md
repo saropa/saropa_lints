@@ -118,3 +118,30 @@ Addendum covering the SDK search hardening and the "Use this SDK for the workspa
 - Locale catalogs were not regenerated; `pubGuard.useSdk.confirmBoth` and `pubGuard.useSdk.doneBoth` are English-only in translated locales.
 - The whole suite was not run; the `out-test/test/i18n` locale-parity tests fail independently of this change.
 - Scoped mocha (sdk-toolchain, pub-guard-record, pub-guard-explain, statusBarTooltip, sidebarToggleLabel, compat/projectToolSpawn, debug/lspResolution): 211 passing, 0 failing; both typechecks clean.
+
+### Addendum 3: engine floor units, stray Flutter version file, settings rollback
+
+#### Fixed: "Scan with latest engine" floor compared a Flutter version with a Dart floor
+
+- `readProjectDartVersion` in `externalEngine/externalEngine.ts` read `.dart_tool/version` as a Dart version and compared it with Dart 3.11. For Flutter projects that file holds the Flutter version (for example 3.35), which is numerically above 3.11, so a Flutter project on Dart 3.5 was judged new enough.
+- It now returns the major and minor of pub's `generatorVersion` through the shared `readSdkEvidence` (loaded lazily because of the `sdk-toolchain` and `lspResolution` import cycle). The caller's contract (`[major, minor]` or undefined) is unchanged.
+- Behavior with no `generatorVersion`: undefined, so nothing is flagged. With no files at all this equals the previous behavior; with only a Flutter `.dart_tool/version` the previous result (the Flutter number read as Dart) is intentionally gone.
+- Tests: Flutter 3.35 with generatorVersion 3.5 needs the engine; generatorVersion 3.11 with Flutter 3.41 does not; pure Dart with generatorVersion 3.8; no generatorVersion for Flutter and for pure Dart yields undefined and no flag.
+
+#### Fixed: stray `.dart_tool/version` set `flutterVersion` for a pure Dart project
+
+- `compat/projectFacts.ts` now sets `facts.flutterVersion` from `.dart_tool/version` only when the project's own pubspec depends on the Flutter SDK (`usesFlutterSdk(parseDepSpecs(...))`, the same detector `readProjectEvidence` uses). A missing or unparseable pubspec keeps the Flutter default, so existing behavior for those cases is unchanged. The FVM-pin branch is untouched.
+- Tests: pure Dart with a stray file leaves `flutterVersion` undefined (`dartVersion` still read); a Flutter project still gets it. The existing full-project test now declares the Flutter dependency.
+
+#### Fixed: half-applied "Use this SDK for the workspace" writes
+
+- `useMatchedSdk` captures each setting's workspace-folder-level value before writing it (new injected `readSetting`; production binding `readFolderSdkSetting` reads `inspect().workspaceFolderValue`). When a later write fails, applied writes are restored newest first; a previously unset setting is cleared by writing undefined. The warning says nothing was changed (`pubGuard.useSdk.failedRolledBack`). If a restore fails, the warning (`pubGuard.useSdk.failedRestoreFailed`) names the setting left changed and its value. A failure on the first write keeps the existing message. Cache reset and rescan still run only on success.
+- New keys, English only: `pubGuard.useSdk.failedRolledBack`, `pubGuard.useSdk.failedRestoreFailed`.
+- Tests: second write fails with first restored to its prior value; prior unset cleared; restore failure gives the distinct message naming the setting; first-write failure restores nothing; success path unchanged; `readFolderSdkSetting` returns the folder-level value or undefined.
+
+#### Not verified
+
+- Visual verification in the Extension Development Host (F5) has NOT happened; the new warnings have not been seen.
+- Locale catalogs were not regenerated; the two new `pubGuard.useSdk` keys are English-only in translated locales.
+- `readFolderSdkSetting` and the `realEnv()` binding run against a fake `vscode` slice, not the real settings API; whether `inspect().workspaceFolderValue` round-trips through a real settings.json is untested.
+- The whole suite was not run; the `out-test/test/i18n` locale-parity tests fail independently of this change.

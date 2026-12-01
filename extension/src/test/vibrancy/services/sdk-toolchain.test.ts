@@ -17,7 +17,7 @@ import {
     sdkSettingFor, useMatchedSdk, UseSdkDeps, MatchedSdk, settingsToWrite, useSdkConfirmMessage, isProjectSdkBelow,
     readGeneratorVersion, readProjectEvidence, selectComparison, checkProjectSdk, flutterRootOf,
     readFlutterVersion, readToolVersions, absolutePathDirs, isOnPath, fvmInstallOffer, installWithFvm,
-    FvmInstallDeps, writeFolderSdkSetting, FolderSettingsApi,
+    FvmInstallDeps, writeFolderSdkSetting, readFolderSdkSetting, FolderSettingsApi,
 } from '../../../vibrancy/services/sdk-toolchain';
 import { VIBRANCY_SCAN_COMMAND } from '../../../vibrancy/services/pub-guard-record';
 import { l10n } from '../../../i18n/runtime';
@@ -694,9 +694,10 @@ describe('sdk-toolchain', () => {
             const writes: Array<[string, string]> = [];
             const notes: Array<[string, string]> = [];
             const deps: UseSdkDeps = {
+                readSetting: () => undefined,
                 confirm: async (ws) => { log.push(`confirm:${ws.map((w) => `${w.settingId}:${w.value}`).join('+')}`); return true; },
                 isDartSdkPathSet: () => false,
-                writeSetting: async (k, v) => { log.push('write'); writes.push([k, v]); },
+                writeSetting: async (k, v) => { log.push('write'); writes.push([k, v as string]); },
                 resetCache: () => { log.push('reset'); },
                 rescan: () => { log.push('rescan'); },
                 notify: (l, m) => { log.push('notify'); notes.push([l, m]); },
@@ -768,6 +769,94 @@ describe('sdk-toolchain', () => {
             assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
             assert.ok(!log.includes('reset') && !log.includes('rescan'));
             assert.ok(notes[0][1].includes('dart.sdkPath') && notes[0][1].includes('denied'));
+        });
+
+        describe('rollback when the second of two writes fails', () => {
+            const dartRoot = path.join(fvmRoot, 'bin', 'cache', 'dart-sdk');
+            /** Two-write setup: the Flutter write succeeds, the Dart write rejects with `denied`. */
+            const twoWrites = (prior: Record<string, string | undefined>, restoreFails = false) => {
+                const calls: Array<[string, string | undefined]> = [];
+                const harness = makeDeps({
+                    isDartSdkPathSet: () => true,
+                    readSetting: (k) => prior[k],
+                    writeSetting: async (k, v) => {
+                        calls.push([k, v]);
+                        // The failing write is the first (and only) attempt at sdkPath.
+                        if (k === 'sdkPath' && v === dartRoot) { throw new Error('denied'); }
+                        if (restoreFails && k === 'flutterSdkPath' && v !== fvmRoot) { throw new Error('locked'); }
+                    },
+                });
+                return { ...harness, calls };
+            };
+
+            it('restores the first setting to its prior folder value and says nothing was changed', async () => {
+                const { deps, calls, notes, log } = twoWrites({ flutterSdkPath: '/old/flutter' });
+                assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+                assert.deepStrictEqual(calls, [
+                    ['flutterSdkPath', fvmRoot], ['sdkPath', dartRoot], ['flutterSdkPath', '/old/flutter'],
+                ]);
+                assert.strictEqual(notes.length, 1);
+                assert.strictEqual(notes[0][0], 'warning');
+                assert.strictEqual(notes[0][1], l10n('pubGuard.useSdk.failedRolledBack', { setting: 'dart.sdkPath', error: 'denied' }));
+                assert.ok(notes[0][1].includes('nothing was changed'));
+                assert.ok(!log.includes('reset') && !log.includes('rescan'));
+            });
+
+            it('clears the first setting (undefined) when it was unset before', async () => {
+                const { deps, calls } = twoWrites({});
+                assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+                assert.deepStrictEqual(calls[calls.length - 1], ['flutterSdkPath', undefined]);
+            });
+
+            it('a failed restore gets a distinct message naming the setting left changed', async () => {
+                const { deps, notes } = twoWrites({ flutterSdkPath: '/old/flutter' }, true);
+                assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+                assert.strictEqual(notes.length, 1);
+                assert.strictEqual(notes[0][1], l10n('pubGuard.useSdk.failedRestoreFailed', {
+                    setting: 'dart.sdkPath', error: 'denied', changed: `dart.flutterSdkPath = ${fvmRoot}`,
+                }));
+                assert.notStrictEqual(notes[0][1], l10n('pubGuard.useSdk.failedRolledBack', { setting: 'dart.sdkPath', error: 'denied' }));
+                assert.ok(notes[0][1].includes('dart.flutterSdkPath') && notes[0][1].includes('could not be undone'));
+            });
+
+            it('a failure on the FIRST write restores nothing and keeps the plain message', async () => {
+                const calls: string[] = [];
+                const { deps, notes } = makeDeps({
+                    isDartSdkPathSet: () => true,
+                    writeSetting: async (k) => { calls.push(k); throw new Error('read-only'); },
+                });
+                assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+                assert.deepStrictEqual(calls, ['flutterSdkPath']);
+                assert.strictEqual(notes[0][1], l10n('pubGuard.useSdk.failed', { setting: 'dart.flutterSdkPath', error: 'read-only' }));
+            });
+
+            it('success path is unchanged: no restore writes, no rollback message', async () => {
+                const { deps, writes, notes } = makeDeps({ isDartSdkPathSet: () => true, readSetting: () => '/old' });
+                assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'applied');
+                assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot], ['sdkPath', dartRoot]]);
+                assert.deepStrictEqual(notes.map((n) => n[0]), ['info']);
+            });
+        });
+
+        describe('readFolderSdkSetting', () => {
+            const api = (folderValue: unknown, folder: string | null = '/ws/app'): FolderSettingsApi => ({
+                workspace: {
+                    getWorkspaceFolder: () => (folder ?{ uri: { fsPath: folder } } : undefined),
+                    getConfiguration: () => ({
+                        update: async () => undefined,
+                        inspect: () => ({ workspaceFolderValue: folderValue }),
+                    }),
+                },
+                Uri: { file: (p: string) => p },
+                ConfigurationTarget: { WorkspaceFolder: 'WorkspaceFolder' },
+            });
+            it('returns the folder-level string value', () => {
+                assert.strictEqual(readFolderSdkSetting('/ws/app', 'flutterSdkPath', api('/old/flutter')), '/old/flutter');
+            });
+            it('returns undefined when unset at folder level or no folder is open', () => {
+                assert.strictEqual(readFolderSdkSetting('/ws/app', 'sdkPath', api(undefined)), undefined);
+                assert.strictEqual(readFolderSdkSetting('/x', 'sdkPath', api('/v', null)), undefined);
+            });
         });
 
         it('settingsToWrite returns one write, or two only for Flutter with dart.sdkPath set', () => {

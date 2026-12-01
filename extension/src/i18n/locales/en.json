@@ -51,6 +51,8 @@
       "done": "{setting} set to {path}. Rescanning Package Vibrancy.",
       "doneBoth": "{flutterSetting} set to {flutterPath} and {dartSetting} set to {dartPath}. Rescanning Package Vibrancy.",
       "failed": "Could not set {setting}: {error}",
+      "failedRolledBack": "Could not set {setting}: {error}. The earlier change was undone, so nothing was changed.",
+      "failedRestoreFailed": "Could not set {setting}: {error}. The earlier change could not be undone: {changed} is still changed. Reset it in Settings.",
       "rescanFailed": "{setting} was set, but the Package Vibrancy rescan could not start: {error}",
       "noFolder": "The project is not inside an open workspace folder."
     },

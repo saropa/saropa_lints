@@ -61,18 +61,64 @@ describe('engine argv', () => {
   });
 });
 
+/** Writes a project with the given pubspec, optional generatorVersion and optional Flutter `.dart_tool/version`. */
+function makeProject(opts: { flutter: boolean; generator?: string; versionFile?: string }): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'saropa-engine-'));
+  fs.writeFileSync(
+    path.join(root, 'pubspec.yaml'),
+    // Flutter projects declare the SDK dependency; pure Dart ones do not.
+    opts.flutter ? 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n' : 'name: app\ndependencies:\n  http: ^1.0.0\n',
+  );
+  fs.mkdirSync(path.join(root, '.dart_tool'));
+  if (opts.generator) {
+    fs.writeFileSync(path.join(root, '.dart_tool', 'package_config.json'), JSON.stringify({ generatorVersion: opts.generator }));
+  }
+  if (opts.versionFile) fs.writeFileSync(path.join(root, '.dart_tool', 'version'), opts.versionFile);
+  return root;
+}
+
+/** Runs [body] with a project dir and always removes it. */
+function withProject(opts: Parameters<typeof makeProject>[0], body: (root: string) => void): void {
+  const root = makeProject(opts);
+  try {
+    body(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe('readProjectDartVersion / projectNeedsExternalEngine', () => {
-  it('reads .dart_tool/version and flags Dart 3.8 as needing the external engine', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'saropa-engine-'));
-    try {
-      fs.mkdirSync(path.join(root, '.dart_tool'));
-      fs.writeFileSync(path.join(root, '.dart_tool', 'version'), '3.8.1');
+  it('Flutter 3.35 on Dart 3.5 needs the external engine (Flutter number is not a Dart version)', () => {
+    withProject({ flutter: true, generator: '3.5.4', versionFile: '3.35.0' }, (root) => {
+      const v = readProjectDartVersion(root);
+      assert.deepStrictEqual(v, [3, 5]);
+      assert.strictEqual(projectNeedsExternalEngine(v), true);
+    });
+  });
+  it('Flutter project resolved with Dart 3.11+ does not need it', () => {
+    withProject({ flutter: true, generator: '3.11.0', versionFile: '3.41.0' }, (root) => {
+      const v = readProjectDartVersion(root);
+      assert.deepStrictEqual(v, [3, 11]);
+      assert.strictEqual(projectNeedsExternalEngine(v), false);
+    });
+  });
+  it('pure Dart project uses its generatorVersion', () => {
+    withProject({ flutter: false, generator: '3.8.1' }, (root) => {
       const v = readProjectDartVersion(root);
       assert.deepStrictEqual(v, [3, 8]);
       assert.strictEqual(projectNeedsExternalEngine(v), true);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    });
+  });
+  it('no generatorVersion: undefined, so nothing is flagged, even with a Flutter .dart_tool/version', () => {
+    // Prior behavior (no files at all) was also undefined; the only change is that a
+    // lone Flutter version file is no longer misread as a Dart version.
+    withProject({ flutter: true, versionFile: '3.35.0' }, (root) => {
+      assert.strictEqual(readProjectDartVersion(root), undefined);
+    });
+    withProject({ flutter: false }, (root) => {
+      assert.strictEqual(readProjectDartVersion(root), undefined);
+      assert.strictEqual(projectNeedsExternalEngine(readProjectDartVersion(root)), false);
+    });
   });
   it('does not flag Dart 3.14 or an unknown version', () => {
     assert.strictEqual(projectNeedsExternalEngine([3, 14]), false);

@@ -11,7 +11,7 @@ import { l10n } from '../../i18n/runtime';
 import { choosePubGetAction, planPubGet, runPubGetWithProjectSdk } from './flutter-cli';
 import {
     MatchedSdk, PubGetChoice, resetProbeCache, useMatchedSdk, useSdkConfirmMessage,
-    writeFolderSdkSetting, installWithFvm, isDartSdkPathConfigured,
+    writeFolderSdkSetting, readFolderSdkSetting, installWithFvm, isDartSdkPathConfigured,
 } from './sdk-toolchain';
 import { ResolvedDart } from '../../debug/lspResolution';
 import {
@@ -50,7 +50,10 @@ export interface ExplainEnv {
     readonly choosePubGetAction: (cwd: string) => Promise<PubGetChoice>;
     readonly runPubGet: (cwd: string, exe: ResolvedDart) => Promise<PubGetResult>;
     readonly isDartSdkPathSet: (cwd: string) => boolean;
-    readonly writeSetting: (cwd: string, key: 'sdkPath' | 'flutterSdkPath', value: string) => Promise<void>;
+    /** Folder-level value of the setting (undefined = unset), captured for rollback. */
+    readonly readSetting: (cwd: string, key: 'sdkPath' | 'flutterSdkPath') => string | undefined;
+    /** Undefined value clears the folder-level entry (rollback of a previously unset setting). */
+    readonly writeSetting: (cwd: string, key: 'sdkPath' | 'flutterSdkPath', value: string | undefined) => Promise<void>;
     readonly resetCache: () => void;
 }
 
@@ -75,6 +78,7 @@ export function realEnv(): ExplainEnv {
         choosePubGetAction,
         runPubGet: runPubGetWithProjectSdk,
         isDartSdkPathSet: isDartSdkPathConfigured,
+        readSetting: readFolderSdkSetting,
         writeSetting: (cwd, key, value) => writeFolderSdkSetting(cwd, { key, value }),
         resetCache: resetProbeCache,
     };
@@ -114,6 +118,7 @@ async function applyMatchedSdk(env: ExplainEnv, cwd: string, matched: MatchedSdk
             return (await env.showWarn(useSdkConfirmMessage(writes), use)) === use;
         },
         isDartSdkPathSet: () => env.isDartSdkPathSet(cwd),
+        readSetting: (key) => env.readSetting(cwd, key),
         writeSetting: (key, value) => env.writeSetting(cwd, key, value),
         resetCache: env.resetCache,
         // Command id shared with pub-guard-record (manifest-checked by a test).
