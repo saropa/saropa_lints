@@ -193,23 +193,33 @@ abstract final class _IgnoredFutureUse {
   /// False when control cannot flow from [from] to [to]: they sit in exclusive
   /// branches, or the block holding [from] exits before reaching [to].
   static bool _isReachable(AstNode from, AstNode to) {
+    // Walk up from the `ignore()` call one ancestor at a time, stopping at the
+    // function body: control cannot leave the function and come back, so
+    // nothing above it matters.
     AstNode node = from;
     AstNode? parent = node.parent;
     while (parent != null && parent is! FunctionBody) {
       if (!_contains(parent, to)) {
         // Still inside the branch of `ignore()`: look for an early exit.
+        // A `return`/`break`/`throw` after the call in this block means the
+        // later read is skipped, so the future is never consumed on this path.
         if (_exitsAfter(parent, node)) return false;
       } else if (!_contains(node, to)) {
         // First common ancestor: reject the exclusive-branch shapes.
+        // `if (c) { f.ignore(); } else { await f; }` - the two arms never
+        // both run, so the `await` does not consume what `ignore()` dropped.
         if (parent is IfStatement && node == parent.thenStatement) {
           final Statement? other = parent.elseStatement;
           if (other != null && _contains(other, to)) return false;
         }
+        // Different `case` bodies of one `switch` are likewise exclusive
+        // (Dart has no implicit fall-through between non-empty cases).
         if (parent is SwitchStatement && node is SwitchMember) return false;
       }
       node = parent;
       parent = node.parent;
     }
+    // No exit or exclusive-branch split found: the read can follow the call.
     return true;
   }
 

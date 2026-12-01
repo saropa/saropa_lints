@@ -2285,6 +2285,8 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
   /// the round-trip validation (`date.month != month || date.day != day`)
   /// the correction message recommends.
   static bool isRoundTripValidated(InstanceCreationExpression node) {
+    // Only `final d = DateTime(...);` inside a block qualifies: any other
+    // shape (argument, return, field initializer) leaves no local to check.
     final AstNode? decl = node.parent;
     if (decl is! VariableDeclaration) return false;
     final AstNode? stmt = decl.parent?.parent;
@@ -2294,7 +2296,10 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     final String name = decl.name.lexeme;
 
     for (final Statement next in block.statements) {
+      // Checks written before the declaration cannot validate it.
       if (next.offset <= stmt.offset) continue;
+      // The `if` must exit on failure; a check that only logs still lets the
+      // rolled-over date through.
       if (next is! IfStatement || !_exits(next.thenStatement)) continue;
       final String cond = next.expression.toSource();
       if (cond.contains('$name.month') || cond.contains('$name.day')) {
@@ -2402,9 +2407,13 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     Expression month,
     String receiver,
   ) {
+    // The month must come from the same DateTime as the day, otherwise the
+    // day may not exist in that month.
     if (_dateTimeFieldReceiver(month, 'month') != receiver) return false;
+    // Same DateTime's year: its Feb 29 stays in a leap year.
     if (_dateTimeFieldReceiver(year, 'year') == receiver) return true;
 
+    // A constant year is safe only if leap (Gregorian rule), so Feb 29 exists.
     final int? y = _constInt(year);
     return y != null && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
   }
@@ -2420,6 +2429,7 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     final int maxDay;
     final int? constMonth = _constInt(month);
     if (constMonth != null) {
+      // Month 0 or 13 rolls into the neighboring year: always a surprise.
       if (constMonth < 1 || constMonth > 12) return false;
       // Non-leap lengths: Feb 29 with a varying year can roll over.
       const List<int> lengths = [
@@ -2445,9 +2455,12 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
       }
     }
 
+    // Omitted day defaults to 1, which exists in every month.
     if (day == null) return true;
+    // A constant day must fit the shortest month the month argument can name.
     final int? constDay = _constInt(day);
     if (constDay != null) return constDay >= 1 && constDay <= maxDay;
+    // A runtime day is safe only when an exiting `if` bounded it already.
     return _isRangeGuarded(day, 1, maxDay, use);
   }
 
@@ -2470,7 +2483,9 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     final Expression left = month.leftOperand;
     final Expression right = month.rightOperand;
 
+    // `month + 1` / `month - 1`: constant on the right, source on the left.
     if (_constInt(right) != null) return _isValidMonthSource(left, use);
+    // `1 + month` is the same; `1 - month` is not an offset of the month.
     return op == '+' &&
         _constInt(left) != null &&
         _isValidMonthSource(right, use);
@@ -2492,10 +2507,14 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     ];
     const List<int> maxValues = [23, 59, 59, 999, 999];
     final int index = position - 3;
+    // More than 8 positional arguments is not a valid DateTime call.
     if (index >= names.length) return false;
 
+    // Constants must fit the field's range; every time field starts at 0.
     final int? constant = _constInt(value);
     if (constant != null) return constant >= 0 && constant <= maxValues[index];
+    // Runtime value: the same-named field of a valid DateTime is in range,
+    // and so is a value an earlier exiting `if` bounded.
     return _dateTimeFieldReceiver(value, names[index]) != null ||
         _isRangeGuarded(value, 0, maxValues[index], use);
   }
@@ -2504,8 +2523,11 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
   /// (local, top-level or static, such as `DateTime.december`), else null.
   static int? _constInt(Expression expr) {
     if (expr is IntegerLiteral) return expr.value;
+    // `(12)` is still the constant 12.
     if (expr is ParenthesizedExpression) return _constInt(expr.expression);
 
+    // Resolve the referenced element for each identifier shape; anything else
+    // (calls, arithmetic) is not a compile-time constant we can read here.
     final Element? element = switch (expr) {
       SimpleIdentifier() => expr.element,
       PrefixedIdentifier() => expr.identifier.element,
@@ -2518,6 +2540,7 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
       VariableElement() => element,
       _ => null,
     };
+    // A non-const variable can change, so it is never a known value.
     if (variable == null || !variable.isConst) return null;
     return variable.computeConstantValue()?.toIntValue();
   }
@@ -2532,8 +2555,10 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
     int max,
     InstanceCreationExpression use,
   ) {
+    // Only a plain variable read can be tracked across statements.
     if (value is! SimpleIdentifier) return false;
     final Element? element = value.element;
+    // Fields and getters may change between the check and the call.
     if (element is! LocalVariableElement &&
         element is! FormalParameterElement) {
       return false;
@@ -2558,9 +2583,12 @@ class AvoidDateTimeConstructorRule extends SaropaLintRule {
 
     final int? lower = bounds.lower;
     final int? upper = bounds.upper;
+    // Both sides must be proven and inside the wanted range; a one-sided
+    // guard (`if (m > 12) return;`) still allows 0 or negatives.
     if (lower == null || upper == null || lower < min || upper > max) {
       return false;
     }
+    // A write after the guard (or in a loop) could undo the proven range.
     final _WriteFinder writes = _WriteFinder(element);
     outermost?.accept(writes);
     return !writes.found;
@@ -2650,6 +2678,7 @@ class _GuardBounds {
       readExitCondition(condition.expression);
       return;
     }
+    // Only comparisons carry bounds; calls, negations, etc. are ignored.
     if (condition is! BinaryExpression) return;
     String op = condition.operator.lexeme;
     final Expression left = condition.leftOperand;
@@ -2668,8 +2697,10 @@ class _GuardBounds {
       // `1 > month` reads as `month < 1`.
       op = const {'<': '>', '<=': '>=', '>': '<', '>=': '<='}[op] ?? op;
     } else {
+      // Neither side is the bounded variable: nothing to learn about it.
       return;
     }
+    // The other side is not a known constant: no usable bound.
     if (limit == null) return;
 
     // Each case is the negation of the comparison that caused the exit.

@@ -4590,12 +4590,18 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
       return true;
     }
 
+    // Zero hits, or one hit that is not the trailing word (`priceTag`-style
+    // prefixes) or is weak: not treated as financial.
     return false;
   }
 
   /// True for `amount` / `_amount`, but not compounds such as `paymentAmount`.
   static bool _isBareAmount(Expression operand) {
+    // Only plain identifiers are judged by name; `order.amount` or a call
+    // result carries no usable naming evidence, so it is not "bare amount".
     if (operand is! SimpleIdentifier) return false;
+    // Exactly one word: `paymentAmount` has its own money word and needs no
+    // corroboration, so it must not take the bare-`amount` path.
     final List<String> words = _splitIdentifier(operand.name);
     return words.length == 1 && words.first == _contextualMoneyWord;
   }
@@ -4616,9 +4622,12 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
   /// Searches the whole subtree so `amount * (1 + taxRate)` and
   /// `amount + order.fee` stay reported.
   static bool _mentionsMoney(Expression expression) {
+    // A lone identifier has no children to visit; judge its own name.
     if (expression is SimpleIdentifier) {
       return _hasStrongMoneyWord(expression.name);
     }
+    // Compound expression: any financial identifier anywhere below counts,
+    // so `1 + taxRate` or `order.fee` can vouch for the bare `amount`.
     final _MoneyWordFinder finder = _MoneyWordFinder();
     expression.visitChildren(finder);
     return finder.found;
@@ -4640,15 +4649,21 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
       parent = current.parent;
     }
 
+    // `final fee = amount * rate;` - the declared name names the quantity.
     if (parent is VariableDeclaration) {
       return _hasStrongMoneyWord(parent.name.lexeme);
     }
+    // `invoice.total = amount * rate;` - judge the assignment target.
     if (parent is AssignmentExpression) {
       return _mentionsMoney(parent.leftHandSide);
     }
+    // `return amount * rate;` - the enclosing function's name stands in for
+    // the receiving variable.
     if (parent is ReturnStatement || parent is ExpressionFunctionBody) {
       return _enclosingFunctionIsMoney(parent!);
     }
+    // Any other consumer (argument, condition, string interpolation) gives no
+    // evidence the value is money, so the bare `amount` stays unflagged.
     return false;
   }
 
@@ -4657,18 +4672,24 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
   static bool _enclosingFunctionIsMoney(AstNode returned) {
     AstNode? current = returned.parent;
     while (current != null) {
+      // Named method: its name describes what it returns (`computeTax`).
       if (current is MethodDeclaration) {
         return _hasStrongMoneyWord(current.name.lexeme);
       }
+      // Named top-level/local function: same reasoning.
       if (current is FunctionDeclaration) {
         return _hasStrongMoneyWord(current.name.lexeme);
       }
+      // Anonymous closure (not the body of a FunctionDeclaration): it has no
+      // name to vouch for the value, and an outer function's name would
+      // describe a different return value, so stop without claiming money.
       if (current is FunctionExpression &&
           current.parent is! FunctionDeclaration) {
         return false;
       }
       current = current.parent;
     }
+    // Reached the top of the tree without a named function.
     return false;
   }
 
@@ -4680,10 +4701,15 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
     Expression other,
     BinaryExpression node,
   ) {
+    // Non-identifier operands (literals, property accesses, calls) are not
+    // judged by name here; only a financial-looking identifier qualifies.
     if (operand is! SimpleIdentifier || !_looksFinancial(operand.name)) {
       return false;
     }
+    // Any financial name other than a bare `amount` is conclusive alone.
     if (!_isBareAmount(operand)) return true;
+    // Bare `amount` is ambiguous (animation/geometry helpers): require the
+    // other operand or the receiving name to show a strong money word.
     return _mentionsMoney(other) || _resultIsMoney(node);
   }
 
@@ -4705,7 +4731,8 @@ class AvoidMoneyArithmeticOnDoubleRule extends SaropaLintRule {
         return;
       }
 
-      // Check if any operand is a double
+      // Only double arithmetic loses precision; int cents/Decimal are fine.
+      // A missing static type (unresolved code) yields null and never reports.
       final String? leftType = node.leftOperand.staticType?.element?.name;
       final String? rightType = node.rightOperand.staticType?.element?.name;
 
