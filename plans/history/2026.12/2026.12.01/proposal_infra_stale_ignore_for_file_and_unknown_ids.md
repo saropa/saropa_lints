@@ -1,6 +1,6 @@
 # PROPOSAL: Extend stale-ignore detection to `ignore_for_file`, unknown ids, and per-id quick fixes
 
-**Status: In Progress** (items 1-3 implemented and tested 2026-12-01; extension surface unverified visually; item 4 and two follow-ups need a maintainer decision; see "Status 2026-12-01" at the end)
+**Status: Closed (items 1-3 shipped; item 4 and alias decisions remain open, see end)** (items 1-3 implemented and tested 2026-12-01; extension surface unverified visually; item 4 and two follow-ups need a maintainer decision; see "Status 2026-12-01" at the end)
 
 <!-- Status values: Open → Accepted → In Progress → Closed -->
 
