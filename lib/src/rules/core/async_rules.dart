@@ -26,11 +26,27 @@ import '../../fixes/async/convert_stateless_to_stateful_for_stream_fix.dart';
 
 /// Warns when calling .ignore() on a Future.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v17.14.0 | Rule version: v7
 ///
 /// Alias: no_future_ignore, future_ignore_error, silent_future_discard
 ///
-/// **Quick fix available:** Adds a comment to flag for manual review.
+/// Not reported when the same future is awaited or returned later in the same
+/// function body: `ignore()` then only keeps an early error from surfacing as
+/// unhandled, and the later consumer still receives it.
+///
+/// **Bad:**
+/// ```dart
+/// fetch().ignore(); // nobody ever sees the error
+/// ```
+///
+/// **Good:**
+/// ```dart
+/// completer.future.ignore(); // marks an early error as handled
+/// await prepare();
+/// return await completer.future; // the error still arrives here
+/// ```
+///
+/// **Quick fix available:** Replaces `x.ignore()` with `unawaited(x)`.
 class AvoidFutureIgnoreRule extends SaropaLintRule {
   AvoidFutureIgnoreRule() : super(code: _code);
 
@@ -51,7 +67,7 @@ class AvoidFutureIgnoreRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_future_ignore',
-    '[avoid_future_ignore] Calling Future.ignore() discards all errors and exceptions from the Future, causing failures to go unnoticed. This can result in silent bugs, missed exceptions, and unreliable app behavior, especially in production where error reporting is critical. {v6}',
+    '[avoid_future_ignore] Calling Future.ignore() discards all errors and exceptions from the Future, causing failures to go unnoticed. This can result in silent bugs, missed exceptions, and unreliable app behavior, especially in production where error reporting is critical. {v7}',
     correctionMessage:
         'Use await to handle the Future, unawaited() if you intentionally ignore it, or add .catchError() to log or handle errors. Never ignore errors in production code.',
     severity: DiagnosticSeverity.WARNING,
@@ -71,9 +87,11 @@ class AvoidFutureIgnoreRule extends SaropaLintRule {
 
       // Check the static type if available
       final DartType? type = target.staticType;
-      if (type != null && _staticTypeIsFuture(type)) {
-        reporter.atNode(node);
-      }
+      if (type == null || !_staticTypeIsFuture(type)) return;
+      // A later await/return of this same future still delivers the error, so
+      // nothing is discarded.
+      if (_IgnoredFutureUse.isConsumedLater(node, target)) return;
+      reporter.atNode(node);
     });
   }
 
@@ -82,6 +100,212 @@ class AvoidFutureIgnoreRule extends SaropaLintRule {
     ({required CorrectionProducerContext context}) =>
         WrapFutureIgnoreInUnawaitedFix(context: context),
   ];
+}
+
+/// Decides whether the future behind an `ignore()` call is still awaited or
+/// returned afterwards (support for [AvoidFutureIgnoreRule]).
+///
+/// Deliberately narrow: anything it cannot prove to be the same future object
+/// (a method call, a hand-written getter, a reassigned variable) stays reported.
+abstract final class _IgnoredFutureUse {
+  /// True when a later `await`/`return` in the same function body reads the
+  /// same future as [target], on a path reachable from [ignoreCall].
+  static bool isConsumedLater(MethodInvocation ignoreCall, Expression target) {
+    final List<Element>? receiver = _stablePath(target);
+    final FunctionBody? body = ignoreCall.thisOrAncestorOfType<FunctionBody>();
+    // No stable receiver or no enclosing body: nothing can be proven.
+    if (receiver == null || body == null) return false;
+
+    final _FutureUseCollector uses = _FutureUseCollector();
+    body.accept(uses);
+
+    return uses.consumed.any((Expression use) {
+      // Only later reads count; `if (x) return f; f.ignore();` discards.
+      if (use.offset < ignoreCall.end) return false;
+      // A closure's await may never run, so it proves nothing.
+      if (use.thisOrAncestorOfType<FunctionBody>() != body) return false;
+      final List<Element>? path = _stablePath(use);
+      if (path == null || !_samePath(path, receiver)) return false;
+      return _isReachable(ignoreCall, use) &&
+          !_isReassigned(ignoreCall, use, receiver, uses.writes);
+    });
+  }
+
+  /// The elements named by [expression] (`f`, `c.future`, `this.pending`), or
+  /// null when re-evaluating it could produce a different future.
+  static List<Element>? _stablePath(Expression expression) {
+    final Expression read = expression.unParenthesized;
+    // `this` adds no segment, so `this.pending` and `pending` compare equal.
+    if (read is ThisExpression) return <Element>[];
+    if (read is SimpleIdentifier) {
+      final Element? element = _stableElement(read.element);
+      return element == null ? null : <Element>[element];
+    }
+    final Expression prefix;
+    final SimpleIdentifier name;
+    if (read is PrefixedIdentifier) {
+      prefix = read.prefix;
+      name = read.identifier;
+    } else if (read is PropertyAccess) {
+      // `realTarget` covers cascade sections, where `target` is null.
+      prefix = read.realTarget;
+      name = read.propertyName;
+    } else {
+      // Method calls, index reads, etc. can yield a new future each time.
+      return null;
+    }
+    final List<Element>? head = _stablePath(prefix);
+    final Element? tail = _stableElement(name.element);
+    return head == null || tail == null ? null : <Element>[...head, tail];
+  }
+
+  /// [element] without generic substitution, if reading it twice yields the
+  /// same object absent an assignment; otherwise null.
+  static Element? _stableElement(Element? element) {
+    // Variables, plus the static/import qualifiers that can precede them.
+    if (element is LocalVariableElement ||
+        element is FormalParameterElement ||
+        element is InterfaceElement ||
+        element is PrefixElement) {
+      return element?.baseElement;
+    }
+    if (element is! GetterElement) return null;
+    // Field or top-level variable reads are stable; a hand-written getter may
+    // build a new future per call. `Completer.future` is the known exception.
+    if (element.isOriginVariable) return element.baseElement;
+    final bool isCompleterFuture =
+        element.name == 'future' &&
+        element.enclosingElement.name == 'Completer' &&
+        element.library.uri.toString() == 'dart:async';
+    return isCompleterFuture ? element.baseElement : null;
+  }
+
+  /// Whether both paths name the same declarations, segment by segment, so
+  /// that `a.future` never matches `b.future`.
+  static bool _samePath(List<Element> a, List<Element> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// False when control cannot flow from [from] to [to]: they sit in exclusive
+  /// branches, or the block holding [from] exits before reaching [to].
+  static bool _isReachable(AstNode from, AstNode to) {
+    AstNode node = from;
+    AstNode? parent = node.parent;
+    while (parent != null && parent is! FunctionBody) {
+      if (!_contains(parent, to)) {
+        // Still inside the branch of `ignore()`: look for an early exit.
+        if (_exitsAfter(parent, node)) return false;
+      } else if (!_contains(node, to)) {
+        // First common ancestor: reject the exclusive-branch shapes.
+        if (parent is IfStatement && node == parent.thenStatement) {
+          final Statement? other = parent.elseStatement;
+          if (other != null && _contains(other, to)) return false;
+        }
+        if (parent is SwitchStatement && node is SwitchMember) return false;
+      }
+      node = parent;
+      parent = node.parent;
+    }
+    return true;
+  }
+
+  /// Whether a statement following [child] in [parent] leaves the block.
+  static bool _exitsAfter(AstNode parent, AstNode child) {
+    final List<Statement> statements;
+    if (parent is Block) {
+      statements = parent.statements;
+    } else if (parent is SwitchMember) {
+      statements = parent.statements;
+    } else {
+      return false;
+    }
+    return statements.any(
+      (Statement s) =>
+          s.offset >= child.end &&
+          (s is ReturnStatement ||
+              s is BreakStatement ||
+              s is ContinueStatement ||
+              (s is ExpressionStatement &&
+                  (s.expression is ThrowExpression ||
+                      s.expression is RethrowExpression))),
+    );
+  }
+
+  /// Whether the receiver (or a prefix of it, such as `c` in `c.future`) is
+  /// assigned between the `ignore()` and the later read, which would make the
+  /// read refer to a different future.
+  static bool _isReassigned(
+    AstNode ignoreCall,
+    AstNode use,
+    List<Element> receiver,
+    List<({int offset, String target})> writes,
+  ) {
+    int start = ignoreCall.end;
+    // A loop around only the `ignore()` re-runs its earlier assignments before
+    // the read, so the whole loop is part of the window.
+    AstNode? node = ignoreCall.parent;
+    while (node != null && node is! FunctionBody && !_contains(node, use)) {
+      if (node is ForStatement ||
+          node is WhileStatement ||
+          node is DoStatement) {
+        start = node.offset;
+      }
+      node = node.parent;
+    }
+    // Names, not elements: an assignment target resolves to the setter, and a
+    // shadowing name only errs toward reporting.
+    final String path = receiver.map((Element e) => e.name).join('.');
+    return writes.any((({int offset, String target}) write) {
+      if (write.offset < start || write.offset >= use.offset) return false;
+      final String written = write.target.replaceFirst('this.', '');
+      return path == written || path.startsWith('$written.');
+    });
+  }
+
+  /// Source-range containment, used for the ancestor checks above.
+  static bool _contains(AstNode outer, AstNode inner) =>
+      outer.offset <= inner.offset && inner.end <= outer.end;
+}
+
+/// Collects awaited/returned expressions and assignment targets in one body.
+class _FutureUseCollector extends RecursiveAstVisitor<void> {
+  /// Operands of `await` and `return`.
+  final List<Expression> consumed = <Expression>[];
+
+  /// Every assignment, as source offset plus assigned name.
+  final List<({int offset, String target})> writes =
+      <({int offset, String target})>[];
+
+  @override
+  void visitAwaitExpression(AwaitExpression node) {
+    consumed.add(node.expression);
+    super.visitAwaitExpression(node);
+  }
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    // Returning the future hands its error to the caller.
+    final Expression? value = node.expression;
+    if (value != null) consumed.add(value);
+    super.visitReturnStatement(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    writes.add((offset: node.offset, target: node.leftHandSide.toSource()));
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) {
+    // `(a, b) = ...` reassigns without an AssignmentExpression per name.
+    writes.add((offset: node.offset, target: node.name.lexeme));
+    super.visitAssignedVariablePattern(node);
+  }
 }
 
 /// Warns when calling toString() or using string interpolation on a Future.

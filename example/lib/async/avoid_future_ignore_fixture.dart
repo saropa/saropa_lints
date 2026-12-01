@@ -117,3 +117,19 @@ void _bad85() {
 void _good85() async {
   await _fetch85(); // properly await the Future
 }
+
+// GOOD: ignore() only marks an early error as handled; the same future is
+// awaited below, so the error still reaches this function.
+Future<void> _goodAwaitedLater85() async {
+  final Future<void> pending = _fetch85();
+  pending.ignore();
+  await _fetch85();
+  await pending;
+}
+
+// BAD: the later await creates a second future; the ignored one is lost.
+Future<void> _badOtherFuture85() async {
+  // expect_lint: avoid_future_ignore
+  _fetch85().ignore();
+  await _fetch85();
+}
