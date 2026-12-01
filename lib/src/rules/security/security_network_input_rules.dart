@@ -11,6 +11,7 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 
 import '../../catch_body_logging_utils.dart';
 import '../../parameter_reference_utils.dart';
@@ -4701,7 +4702,7 @@ class AvoidUserControlledUrlsRule extends SaropaLintRule {
 
 /// Warns when catch blocks silently swallow exceptions without logging.
 ///
-/// Since: v4.0.0 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.0.0 | Updated: v17.13.0 | Rule version: v3
 ///
 /// Alias: silent_catch, empty_catch_logging, exception_swallowing
 ///
@@ -4771,7 +4772,7 @@ class RequireCatchLoggingRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_catch_logging',
-    '[require_catch_logging] Catch block swallows the exception without logging or rethrowing. Security-relevant errors such as authentication failures, permission violations, and data corruption go completely undetected. This prevents incident response, makes debugging production issues impossible, and hides potential attack activity. {v2}',
+    '[require_catch_logging] Catch block swallows the exception without logging or rethrowing. Security-relevant errors such as authentication failures, permission violations, and data corruption go completely undetected. This prevents incident response, makes debugging production issues impossible, and hides potential attack activity. {v3}',
     correctionMessage:
         'Log the exception with a structured logger (e.g., logger.error(message, error, stackTrace)) or rethrow to ensure errors are visible for debugging and monitoring.',
     severity: DiagnosticSeverity.WARNING,
@@ -4862,6 +4863,18 @@ class RequireCatchLoggingRule extends SaropaLintRule {
         }
       }
 
+      // A NARROW typed catch (`on FormatException { return s; }`) that
+      // answers with control flow is an expected-failure fallback: naming a
+      // specific type is itself the acknowledgement, so it does not need an
+      // exception variable. Without this, the C1 usage check below flagged
+      // every parameterless typed fallback (the `tryParse`-style idiom).
+      // Broad types (`Object`, `dynamic`, `Error`) and untyped catches are
+      // excluded so `on Object { return null; }` and `catch (e) { return
+      // null; }` still report.
+      if (_isNarrowTypedCatch(node) && catchHandlesViaControlFlow(body)) {
+        return;
+      }
+
       // Check if the exception variable is actually used in the body.
       // This MUST come BEFORE the control-flow check (C1 fix): a catch
       // like `catch (e) { return null; }` where `e` is never referenced
@@ -4890,6 +4903,36 @@ class RequireCatchLoggingRule extends SaropaLintRule {
 
       reporter.atNode(node);
     });
+  }
+
+  /// True when [node] has an `on <Type>` clause naming a type narrower than
+  /// the catch-all types `Object`, `dynamic` and `Error`.
+  ///
+  /// Checks the resolved type when available and falls back to the written
+  /// name, because the syntactic scan pass has no type information (and an
+  /// alias such as `typedef Any = Object` only resolves with types).
+  bool _isNarrowTypedCatch(CatchClause node) {
+    final TypeAnnotation? typeNode = node.exceptionType;
+    if (typeNode == null) return false;
+
+    final DartType? type = typeNode.type;
+    if (type != null) {
+      if (type is DynamicType || type.isDartCoreObject) return false;
+      // `Error` itself covers every programming error; subclasses such as
+      // `NoSuchMethodError` name a specific failure and stay narrow.
+      if (type is InterfaceType &&
+          type.element.name == 'Error' &&
+          type.element.library.isDartCore) {
+        return false;
+      }
+      return true;
+    }
+
+    if (typeNode is NamedType) {
+      final String name = typeNode.name.lexeme;
+      return name != 'Object' && name != 'dynamic' && name != 'Error';
+    }
+    return true;
   }
 
   /// True when another catch clause of the same `try` logs or rethrows.

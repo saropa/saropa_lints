@@ -1,6 +1,6 @@
 # BUG: `require_catch_logging` — False positive on a parameterless typed catch that returns a fallback (marked Fixed, still fires)
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -156,21 +156,13 @@ This keeps `on Object { return null; }` (fixture `_bad600ReturnNull`, `_bad600Re
 
 ---
 
-## Changes Made
+## Resolution (2026-12-01)
 
-_Not yet. Open report._
+Confirmed by source reading and by running the rule through the resolved harness: the C1 usage check made the control-flow exemption unreachable for any catch without a used exception variable, so `_good600Return`, `_good600Continue` and `_good600Break` fired despite being marked GOOD. The fixture's GOOD cases were never executed, so nothing caught it.
 
----
+Fix in `RequireCatchLoggingRule.runWithReporter`: before the usage check, a narrow typed catch (`_isNarrowTypedCatch`) whose body ends in return/continue/break is exempt, with or without an exception variable. Narrow means any `on <Type>` other than `Object`, `dynamic` or `Error`. The resolved type is used when present and the written name otherwise (the syntactic scan has no types). `on Exception` counts as narrow, per the fixture. `on Error` stays broad (maintainer call, kept firing as before). Untyped `catch (e) { return null; }` (C1), `on Object`, empty bodies and typed catches with no control flow still report. Message tag bumped to `{v3}`.
 
-## Tests Added
-
-_Not yet. Open report._
-
----
-
-## Commits
-
-_Not yet. Open report._
+Tests: `test/rules/security/require_catch_logging_test.dart` (new, 14 cases) plus a fixture-wide check that only `_bad600*` functions are reported. Fixture additions: `_good600TypedFallback`, `_good600TypedWildcard`, `_bad600ObjectReturnsValue`, `_bad600UntypedDiscarded`, `_bad600TypedEmpty`, `_bad600TypedNoControlFlow`.
 
 ---
 

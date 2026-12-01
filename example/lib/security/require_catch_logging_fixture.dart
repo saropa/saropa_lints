@@ -178,4 +178,64 @@ Object? _bad600SiblingLogsButEmpty() {
   }
 }
 
+// GOOD: narrow typed catch with NO exception variable returns a non-literal
+// fallback (the tryParse idiom). Naming FormatException is the
+// acknowledgement that this failure is expected. Mirrors
+// bugs/require_catch_logging_false_positive_paramless_typed_catch_fallback.md.
+String _good600TypedFallback(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException {
+    return s;
+  }
+}
+
+// GOOD: same with the wildcard discard marker.
+String _good600TypedWildcard(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on FormatException catch (_) {
+    return s;
+  }
+}
+
+// BAD: catch-all `on Object` returning a non-literal still discards the
+// failure -- only narrow types are exempt.
+// expect_lint: require_catch_logging
+String _bad600ObjectReturnsValue(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } on Object {
+    return s;
+  }
+}
+
+// BAD: untyped catch whose variable is discarded (C1) keeps reporting.
+// expect_lint: require_catch_logging
+String _bad600UntypedDiscarded(String s) {
+  try {
+    return Uri.decodeComponent(s);
+  } catch (e) {
+    return s;
+  }
+}
+
+// BAD: narrow typed but empty body -- nothing handles the failure.
+// expect_lint: require_catch_logging
+void _bad600TypedEmpty() {
+  try {
+    Uri.decodeComponent('%');
+  } on FormatException {}
+}
+
+// BAD: narrow typed catch with no control flow (UI side effect only).
+// expect_lint: require_catch_logging
+void _bad600TypedNoControlFlow(String s) {
+  try {
+    Uri.decodeComponent(s);
+  } on FormatException {
+    showStatus('x');
+  }
+}
+
 void main() {}
