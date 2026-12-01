@@ -1,6 +1,7 @@
 # Plan: package API diff, usage counts, and a public contract
 
-**Status:** Draft, awaiting consumer answers. Nothing built.
+**Status:** Draft. `saropa_dart_utils` has answered (2026-12-01, folded in); no other consumer has been
+asked. Open decisions (section 7) are not approved. Nothing built.
 **Created:** 2026-12-01
 **Consumer handover:** [HANDOVER_package_api_diff_and_usage.md](HANDOVER_package_api_diff_and_usage.md)
 
@@ -50,8 +51,17 @@ Existing Dart pieces to reuse:
 - Per declaration: kind, qualified name, parameters (name, type, required, named, default value
   source), return or declared type, supertypes, deprecation message, doc comment summary, exporting
   libraries.
-- Identity: public library plus qualified name, never the declaring file, so a file move inside
-  `lib/src/` is not reported as a removal and an addition.
+- Identity (the API id): `<public library URI>#<qualified name>`, never the declaring file, so a file
+  move is not reported as a removal and an addition. When several libraries export one declaration,
+  the id uses:
+  1. `package:<name>/<name>.dart`, if it exports the declaration;
+  2. otherwise the exporting library with the fewest path segments, ties broken alphabetically.
+- Every exporting library is recorded in `libraries`, so a consumer can match on any of them. Two
+  versions hold the same declaration when kind and qualified name match and their `libraries` sets
+  intersect; adding a declaration to the main library changes its id, which is then not a removal.
+- `declaredIn` (file path) is recorded as information only, for consumers that key by file.
+- Parts belong to their parent library. Conditional imports and exports are read for the default and
+  `dart.library.io` branches (unverified that this is enough; the prototype notes any it meets).
 - Result is immutable per `package@version`; cache it by version and tool version.
 - Unresolved parsing may be enough for declarations. The prototype settles this (inferred types and
   re-exports from other packages are the risk).
@@ -64,6 +74,27 @@ marked `breaking: true`. Renames are reported as removed plus added unless a dep
 the replacement.
 
 Limit: changes inside method bodies are invisible to this comparison.
+
+#### First version of an API (`since`)
+
+Comparing two versions that are not adjacent cannot say which release added an API. So the diff
+extracts every published stable release from `from` to `to` (each cached per version) and records the
+first release of the API's current continuous presence.
+
+```json
+"since": { "version": "1.12.0", "after": "1.11.1", "exact": true }
+```
+
+- `exact: true`: `after` is the release immediately before `version`, and the API is absent from it.
+- `exact: false`: a release in between could not be obtained, or walking was switched off
+  (`--no-walk`). The API appeared after `after` and no later than `version`.
+- An API already present in `from` has no `since`; run the diff from an older version to get it.
+- Only published releases count. Unreleased commits and git tags are not read.
+- `deprecatedSince` has the same shape. `deprecation.message` is the annotation text verbatim, or
+  null for a bare `@deprecated`. A replacement named inside it is not parsed into a field.
+
+Whether an API exists in the installed version does not need `since`: look the id up in that
+version's surface file (section 4.3).
 
 ### 3.3 Changelog as explanation
 
@@ -154,10 +185,20 @@ CLI (`dart run saropa_lints package-api <command>`):
 | Command | Does |
 |---|---|
 | `usage` | Writes `usage.json` |
-| `diff <package> [--from V] [--to V]` | Writes one diff file |
+| `surface <package> [--version V]` | Writes one surface file |
+| `diff <package> [--from V] [--to V] [--no-walk]` | Writes one diff file |
+| `status` | Says which files are missing or stale, why, and which command fixes it |
 | `whats-new` | Prints the tiered list; `--json` for machines |
 | `review <package>` | Marks the installed version reviewed |
 | `dismiss <item-id>`, `done <item-id>` | Item state |
+
+Every command takes `--format json` and `--progress jsonl` (JSON lines on stderr). Exit codes: 0 done,
+2 error, 75 another `package-api` run holds the lock; 1 is reserved and unused, because these
+commands report facts, not findings.
+
+The producer runs on the user's Dart through the project's `saropa_lints` dependency, so it needs
+Dart `>=3.11.0` (`pubspec.yaml`, `environment.sdk`). Consumers only read files and are not bound by
+that.
 
 The extension runs the CLI and renders its files. It does not compute results itself.
 
@@ -179,22 +220,44 @@ If a Dart consumer later needs types, add a model-only package with no analyzer 
 
 ### 4.2 What `saropa_dart_utils` has and needs
 
-Its scanner (`tool/suggest_saropa_utils.dart`, logic in `tool/suggest_saropa_utils_lib.dart`) reads
-files as text, matches regular expressions, and prints `{path, line, snippet, message}`. It is run
-from that repository, not published as an executable. No written plan for further scanning work was
-found there; the needs below are derived from the existing scanner and are unconfirmed.
+It has a scanner package, `tool/scanner` (`saropa_scan` 0.1.0, not published), and a VS Code
+extension, on branch `claude/dart-utils-code-scanner-xlqe4r`, not on main. It finds hand-written
+code that a `saropa_dart_utils` call replaces, and repeated code. It writes its own output
+(`.saropa_scan/last_run.json`; `scan --format json|sarif|md|html`) and confirms receiver types with
+its own analyzer layer (`scan --resolve`).
+
+It pins `analyzer ^7.0.0` and `_fe_analyzer_shared 85.0.0` (`tool/scanner/pubspec.yaml`). This
+repository requires `analyzer >=13 <15`, so the two cannot share a Dart dependency graph: a Dart
+library API would not work for this consumer.
+
+Our files are an **optional input**. The scanner must work without them.
 
 | Need | Supplied by |
 |---|---|
-| Does this project depend on `saropa_dart_utils`, and which version | `usage.json` package entry |
-| Which of its utilities are already used, how often and where | `usage.json` `apis[]` |
-| Utilities new since the reviewed version | its diff file |
-| Not suggesting what is deprecated or absent in the installed version | diff and installed version |
-| One output shape the extension can show beside other findings | open decision 5 |
+| Which of its utilities the project uses: count, named arguments, file, line, column, app or test | `usage.json` `apis[]` |
+| Whether a utility exists in the installed version | surface file for the installed version |
+| First version and deprecation of a utility | diff file `since`, `deprecatedSince`, `deprecation.message` |
+| Installed version of `saropa_dart_utils` | its own `pubspec.lock` read; also in `usage.json` |
 
-Not supplied: the static types of arbitrary expressions in the user's code, which type-aware pattern
-detection needs. That is the lint rule pack route its integration guide calls R5
-(`plans/guides/SAROPA_SUITE_INTEGRATION.md` there), not this contract.
+Not needed from this contract: `dart:` usage (it detects those idioms itself), static types of user
+expressions, and the table of which utility replaces which pattern, which it owns.
+
+Facts about its public libraries, checked on its main branch:
+
+- `lib/saropa_dart_utils.dart` does **not** export every public declaration. It hides `median`
+  (`stats/robust_stats_utils.dart`), `percentile` (`stats/percentile_rank_utils.dart`),
+  `extractFirstCodeBlock` (`string/markdown_snippet_utils.dart`), `termFrequencies`
+  (`string/keyphrase_utils.dart`) and `VoidCallback` (`async/throttle_utils.dart`). A different
+  declaration with each of those names is exported from another file.
+- Some files outside `lib/src/` are only imported, never exported: `html/html_entity_data.dart` and
+  the `base64/gzip_codec_*` files. They are public libraries by path.
+- Under the id rule in 3.1, the hidden declarations get their own file library, for example
+  `package:saropa_dart_utils/stats/robust_stats_utils.dart#median`.
+
+Showing its findings inside the Saropa Lints extension is later work, outside this plan. The
+extension currently reads only `advisor.json` and `log-capture.json`
+(`extension/src/suite/siblingEnvelopes.ts:28-33`) and types its own envelope source as `'lints'`
+(`extension/src/suite/envelope.ts:69`), so a new source needs a change here.
 
 ### 4.3 Files
 
@@ -202,6 +265,8 @@ Under the project's `.saropa/package_api/`:
 
 - `index.json`: lists the other files.
 - `usage.json`: usage counts.
+- `surface/<package>@<version>.json`: every public declaration of one version, with `id`,
+  `libraries`, `declaredIn` and `deprecation`. Written for installed versions of direct dependencies.
 - `diff/<package>@<from>..<to>.json`: one per version pair.
 - `review.json`: reviewed versions and item state. Written only through the CLI.
 
@@ -235,8 +300,8 @@ Under the project's `.saropa/package_api/`:
           "references": { "app": 2, "test": 0 },
           "namedArguments": { "message": 2 },
           "locations": [
-            { "path": "lib/a.dart", "line": 12, "column": 5 },
-            { "path": "lib/b.dart", "line": 40, "column": 9 }
+            { "path": "lib/a.dart", "line": 12, "column": 5, "scope": "app", "namedArguments": ["message"] },
+            { "path": "lib/b.dart", "line": 40, "column": 9, "scope": "app", "namedArguments": ["message"] }
           ]
         }
       ]
@@ -259,7 +324,9 @@ Diff file (illustrative):
     {
       "id": "package:material_ui/material_ui.dart#Tooltip(showOnFocus:)",
       "kind": "parameterAdded",
+      "libraries": ["package:material_ui/material_ui.dart"],
       "breaking": false,
+      "since": { "version": "1.12.0", "after": "1.11.1", "exact": true },
       "changelog": ["Adds Tooltip.showOnFocus and TooltipThemeData.showOnFocus …"]
     }
   ],
@@ -283,11 +350,12 @@ Diff file (illustrative):
 ### 4.5 Staleness rules
 
 - `usage.json` is stale when the `pubspec.lock` hash or the source digest differs.
-- A diff file is stale only when the generator's schema or extraction version changes; published
-  versions do not change.
+- Surface and diff files are stale only when the generator's schema or extraction version changes;
+  published versions do not change. A diff with `exact: false` entries may be regenerated.
 - `whats-new --json` reports `stale: true` rather than silently returning old results.
 - A consumer that finds a missing or stale file names the command to run. It does not start the
   analysis itself.
+- Every file is optional to a consumer: absence reduces what it can say, never whether it runs.
 
 ## 5. Work items
 
@@ -301,6 +369,7 @@ Ask before the run if it takes more than a few minutes, and check free memory fi
 - [ ] Attach the 1.11.1 and 1.12.0 changelog bullets.
 - [ ] Count `material_ui` usage in contacts.
 - [ ] Record time, peak memory and unresolved file count.
+- [ ] Record the download size and time of walking the intermediate releases.
 
 Pass criteria, all required:
 
@@ -308,6 +377,7 @@ Pass criteria, all required:
 - [ ] Every item in the diff is confirmed as a real change by reading both sources; zero false items.
 - [ ] The scrim default change appears, from the diff or from the changelog as `behavior`.
 - [ ] The documentation-move bullet produces no API item.
+- [ ] `showOnFocus` and `hoverDuration` report `since` 1.12.0 with `exact: true`, after walking 1.11.1.
 - [ ] Resolved counts for `Tooltip`, `TooltipThemeData` and `DataTable` match a hand check, with every difference explained.
 - [ ] Time and memory are recorded and accepted by the maintainer.
 
@@ -315,6 +385,8 @@ Pass criteria, all required:
 
 - [ ] Surface model and extractor, with fixture packages as tests.
 - [ ] Differ, one test per change kind, plus a file-move case that reports nothing.
+- [ ] API id rule: tests for multiple exporting libraries, `hide`, and a declaration later added to the main library.
+- [ ] `since` walk: exact, bounded, and removed-then-re-added cases.
 - [ ] Changelog parser fixes (section 3.3), one test each.
 - [ ] Resolved usage counter with the counting rules.
 - [ ] JSON contract, sample files, schema document, contract test.
@@ -323,7 +395,7 @@ Pass criteria, all required:
 - [ ] Tiering and caps.
 - [ ] What's New view, notification, localization keys.
 - [ ] Retire the full-history opportunity cards and the score they feed.
-- [ ] Confirm the contract with `saropa_dart_utils` (file the request in its `bugs/`).
+- [ ] Send `saropa_dart_utils` the reply in the handover and fold in its answers to R1-R3.
 - [ ] CHANGELOG, README and CODEBASE_INDEX entries.
 
 ## 6. Verification
@@ -331,6 +403,7 @@ Pass criteria, all required:
 - Scoped `dart test` for extractor, differ, counter, contract and CLI.
 - Scoped mocha and both TypeScript typechecks for the extension.
 - A real run on contacts and on `saropa_dart_utils`, with memory recorded.
+- A surface of `saropa_dart_utils` checked against its hidden declarations (section 4.2).
 - The extension view is unverified until `npm run compile`, an Extension Development Host reload, and
   a screenshot in `bugs/`, in light and dark themes and at about 380px width.
 
@@ -342,8 +415,9 @@ Pass criteria, all required:
 | 2 | Is `review.json` committed or per machine? | Per machine by default; document how to commit it |
 | 3 | Cap per package for tiers 2 and 3 | 5 |
 | 4 | Build the extractor, or depend on `dart_apitool` (not evaluated)? | Build; revisit if the prototype shows the extractor is the hard part. A dependency needs approval |
-| 5 | Should suggestion output share the Saropa Diagnostic Envelope? | Not for usage and diff data, which are not diagnostics. Revisit for suggestions |
+| 5 | Should suggestion output share the Saropa Diagnostic Envelope? | Not for usage and diff data, which are not diagnostics. Yes for `saropa_dart_utils` findings (it proposes this too), as later work outside this plan |
 | 6 | Count transitive dependencies? | No in the first version |
 | 7 | Count `dart:` and Flutter SDK libraries? | Flutter yes (it ships breaking changes); `dart:` later |
 | 8 | Record every usage location, or cap? | Every location; file size is measured in the prototype |
 | 9 | Run usage analysis automatically? | After a lockfile change only for changed packages; full recount on request |
+| 10 | Walk intermediate releases for exact `since` (downloads each one)? | Yes by default, cached; `--no-walk` gives a bounded range. Confirm after the prototype measures it |

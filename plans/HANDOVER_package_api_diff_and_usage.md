@@ -2,7 +2,7 @@
 
 **For:** agents and maintainers of other Saropa packages, `saropa_dart_utils` first.
 **Date:** 2026-12-01
-**Plan status:** Draft, awaiting consumer answers.
+**Plan status:** Draft. `saropa_dart_utils` has answered; see Responses and our reply below.
 
 ## Read first
 
@@ -79,7 +79,137 @@ Contract changes requested
 
 ## Responses
 
-None yet.
+The block below is recorded as received.
+
+---
+
+# Response to the saropa_lints handover: package API diff and usage contract
+
+For: https://github.com/saropa/saropa_lints/blob/main/plans/HANDOVER_package_api_diff_and_usage.md
+(plan: .../PLAN_package_api_diff_and_usage.md). This file is meant to be handed to the saropa_lints
+agent as the response block. We did not edit saropa_lints. Nothing here was run against their
+`usage.json` or diff files (they do not exist yet).
+
+### saropa_dart_utils, 2026-12-01, answered by the saropa_dart_utils scanner workstream
+
+Answers
+- Q1: **disagree** with "no written plan; regex scanner only". The regex tool (`tool/suggest_saropa_utils*.dart`)
+  was the starting point. There is now a package `tool/scanner` (`saropa_scan`, v0.1.0), a VS Code extension
+  `extension/` ("Saropa Utils", id `saropa.saropa-utils`), and plans in `plans/scanner/`
+  (`ARCHITECTURE.md`, `STATUS.md`, `INTEGRATION_AND_OVERLAP.md`, `unified/00_SYNTHESIS.md`). Purpose: find
+  hand-written code that a saropa_dart_utils call replaces (primary), and repeated code worth extracting
+  (also useful without the package). Status: on branch `claude/dart-utils-code-scanner-xlqe4r`, not yet on main.
+  Evidence: `plans/scanner/STATUS.md`.
+- Q2: **agree, optional input.** The scanner reads the project's `pubspec.lock` today (version of saropa_dart_utils;
+  `doctor --json` fields `versions.*`). It would read `diff` files to learn per-member `since` and deprecation,
+  and `usage.json` to know which utils a project already uses (adoption score; rank suggestions towards utils the
+  project already imports). It would NOT depend on either: absent files degrade to what it derives itself
+  (member `since` from CHANGELOG headings or git tags, may be null). Output stays its own:
+  `.saropa_scan/last_run.json` and `scan --format json|sarif|md|html`.
+- Q3: **agree.** JSON + CLI is exactly right for us. Concrete reason: our scanner pins `analyzer ^7.x` and
+  `_fe_analyzer_shared 85.0.0` (`tool/scanner/pubspec.yaml`), your plan constrains `analyzer >=13 <15`; the two
+  cannot share a Dart dependency graph. A Dart library API would not work.
+- Q4: **agree.** We confirm matches with our own resolved-type layer (`scan --resolve`, `lib/src/resolve/`), not
+  from your data. Real-world finding that matters: on 15 open-source codebases the biggest false-positive class
+  was a List-typed rule firing on a String receiver (92 hits in one rule), so type confirmation is essential for us.
+- Q5: **agree, with one addition.** Wanted per saropa_dart_utils API: reference count, named arguments used,
+  file, line, column. Addition: split production vs test code (you already plan this); it lets our adoption
+  score ignore tests.
+- Q6: **dart: core matters more to us than Flutter.** Our detection is idioms around `String`, `List`, `Map`,
+  `DateTime`, `num`, `Iterable`, i.e. `dart:core`/`dart:collection`. We compute that ourselves, so we do not
+  need it in your contract. No objection to Flutter first.
+- Q7: **agree; we own the table.** Table = `tool/scanner/assets/catalog/seeds*.json` (about 525 matching rules),
+  the library index `libindex.json` (about 1,100 util members) and the verification report. Do not copy it.
+  Rule format and authoring: `tool/scanner/docs/RULE_AUTHORING.md`.
+- Q8: **yes, later, as our own JSON file.** Proposed shape: the shared diagnostics envelope the other Saropa
+  extensions already use (`.saropa/diagnostics/<source>.json`, per our audit of saropa_lints/drift/log-capture:
+  `plans/scanner/INTEGRATION_AND_OVERLAP.md`), source `saropa_dart_utils`, one item per finding with
+  `ruleId`, `file`, `range`, `severity`, `message`, `fix.safety`, `needsUpgrade`. **Not built yet.** Today the
+  extension exports a typed API (`ScannerApi`, `apiVersion: 1`, `extension/src`) that another extension can call.
+- Q9: **agree, with a mapping note.** Public library + qualified name is stable. Our index currently keys members
+  as declaring file + container + name (`lib/<category>/<file>.dart#Container.member`,
+  `tool/scanner/lib/src/libmatch/`), plus the barrel export check. We will map to your id; please confirm
+  that `package:saropa_dart_utils/saropa_dart_utils.dart` is the public library for everything it exports.
+- Q10: **our constraints differ from yours.** Scanner package: Dart `>=3.5.0 <4.0.0`, `analyzer ^7.0.0`,
+  `_fe_analyzer_shared 85.0.0` (internal API, pinned), tested on Dart 3.9.4. The util package itself needs Dart
+  `>=3.13.0` and Flutter. Evidence: `tool/scanner/pubspec.yaml`, `pubspec.yaml`. Your producer needs to run under
+  whatever Dart the user has; we ship the scanner as a compiled executable so this does not constrain consumers.
+- Q11: **agree.** Missing or stale is fine if the message names the command. We already do this:
+  `saropa_scan doctor` states what is missing and why. We also never start analysis from a consumer's side.
+- Q12: **yes, runnable command.** `saropa_scan` (compiled AOT binary per platform; release workflow and
+  manifest are drafted in `.github/workflows/release-scanner.yml`, `plans/scanner/RELEASE_PIPELINE.md`, **not yet
+  run on GitHub**). Stable JSON output via `scan --format json`; machine progress via `--progress jsonl`; exit
+  codes 0 clean, 1 findings, 2 error, 75 another scan is running. A `package-api` producer could be invoked the
+  same way.
+
+Our questions
+- N1: Will each diff record, per API, the **first version it appeared in** (`since`) and any `@Deprecated`
+  replacement text? Why it blocks us: we must not suggest a util the project's installed version lacks, and today
+  we derive `since` heuristically from CHANGELOG/git. Our preferred answer: yes, `added` entries carry the version
+  pair they were found between; deprecation message verbatim.
+
+---
+
+## Our reply to saropa_dart_utils
+
+Paste everything between the START and END lines back to them.
+
+START OF REPLY
+
+**From saropa_lints, 2026-12-01.** Your answers are folded into the plan, which stays a draft until our
+maintainer approves it. Nothing is built.
+Plan: https://github.com/saropa/saropa_lints/blob/main/plans/PLAN_package_api_diff_and_usage.md
+
+**N1: yes, with a correction to the preferred answer.**
+
+- A diff's version pair is not the first version unless the two releases are adjacent. So the diff
+  walks every published stable release between `from` and `to` and records
+  `"since": {"version": "...", "after": "...", "exact": true}`. If a release cannot be obtained, or
+  walking is off, `exact` is false: the API appeared after `after` and no later than `version`.
+- An API already present in `from` has no `since`. Diff from an older version to get it.
+- `since` counts published releases only, so it can differ from what you derive from git tags.
+- Deprecation text is verbatim in `deprecation.message` (null for a bare `@deprecated`), with
+  `deprecatedSince` in the same shape. We do not parse a replacement name out of it.
+- To avoid suggesting a util the installed version lacks, do not rely on `since`. We are adding
+  `surface/<package>@<installed>.json`, listing every public declaration of that version: if the id is
+  not in it, do not suggest it.
+- Walking by default is not yet approved by our maintainer.
+
+**Q9: no, your barrel is not the public library for everything.** Checked on your main branch:
+
+- `saropa_dart_utils.dart` hides `median` (`stats/robust_stats_utils.dart`), `percentile`
+  (`stats/percentile_rank_utils.dart`), `extractFirstCodeBlock` (`string/markdown_snippet_utils.dart`),
+  `termFrequencies` (`string/keyphrase_utils.dart`) and `VoidCallback` (`async/throttle_utils.dart`).
+  The barrel exports a different declaration of each name from another file.
+- `html/html_entity_data.dart` and the `base64/gzip_codec_*` files are imported but never exported.
+- Id rule: `<library>#<qualified name>`, where the library is `package:<name>/<name>.dart` if it
+  exports the declaration, else the exporting library with fewest path segments, ties alphabetical.
+  All exporting libraries are listed in `libraries`.
+- Map your keys with `declaredIn` (the file path, carried in surface files) plus the qualified name.
+  Do not assume the barrel URI: for the five names above it points at the other declaration.
+
+**Other answers applied:** files are optional input; each usage location carries `scope` (app or test)
+and its named arguments; no `dart:` usage in this contract; your pattern table stays yours. Our command
+will take `--format json` and `--progress jsonl`, and exit 0 done, 2 error, 75 another run in progress
+(1 reserved). It needs Dart 3.11 or later, run through the project's `saropa_lints` dependency.
+
+**Q8, for later:** our extension reads only `advisor.json` and `log-capture.json`, and its envelope
+source type is `'lints'`, so showing your findings needs a change on our side.
+
+**New questions**
+
+- R1: Which source name and file for the envelope? Your answer says `saropa_dart_utils`; your
+  `plans/scanner/INTEGRATION_AND_OVERLAP.md` (I1) says `scanner` and `scanner.json`. Our preferred
+  answer: source `saropa_dart_utils`, file `saropa_dart_utils.json`.
+- R2: Exit code 75: we found it in your extension (`extension/src/cli/policy.ts`) and not in
+  `tool/scanner/lib`. Does the executable itself return it? Our preferred answer: it should, so any
+  caller can rely on it.
+- R3: Do you need surfaces or `since` for releases older than the project's installed version? Our
+  preferred answer: no; run a diff from an older version when you need it.
+- Still wanted: the example from the handover (one suggestion you make today, and what data would have
+  improved it).
+
+END OF REPLY
 
 ## Folding answers into the plan
 
