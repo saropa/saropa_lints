@@ -363,9 +363,7 @@ ScanParseResult parseScanArgs(
     // the user picked instead of every stale entry in the file.
     if (arg == '--only-stale-ignore') {
       i++;
-      final target = i < args.length
-          ? parseStaleIgnoreTarget(args[i])
-          : null;
+      final target = i < args.length ? parseStaleIgnoreTarget(args[i]) : null;
       if (target == null) {
         return ScanParseInvalid(
           '--only-stale-ignore requires <line>:<rule>, e.g. 12:avoid_print.',

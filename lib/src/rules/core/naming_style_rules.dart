@@ -1397,9 +1397,7 @@ class PreferCorrectCallbackFieldNameRule extends SaropaLintRule {
   /// `compute()` and returns a result; an `on` prefix would misdescribe it.
   /// Word boundaries keep user typedefs such as `OnComputeCallback` or
   /// `ComputeCallbackListener` subject to the rule.
-  static final RegExp _nonEventCallbackTypedef = RegExp(
-    r'\bComputeCallback\b',
-  );
+  static final RegExp _nonEventCallbackTypedef = RegExp(r'\bComputeCallback\b');
 
   /// True when [name]'s role is a non-event one ([_nonCallbackNameRoles]), so the
   /// `on` prefix must not be required even for a callback-shaped type.

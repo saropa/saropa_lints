@@ -3,7 +3,7 @@
 /// Package API version 1.0.0 command-line entry point.
 ///
 /// Usage:
-///   dart run saropa_lints:package_api <command> [options]
+///   dart run saropa_lints:package_api `<command>` [options]
 ///   dart run saropa_lints:package_api --help
 ///
 /// This is the same dispatcher as `dart run saropa_lints package-api`. It is

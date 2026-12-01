@@ -1974,9 +1974,7 @@ class AvoidPublicLateFinalWithoutInitializerRule extends SaropaLintRule {
   /// they do not guarantee the field is set.
   bool _constructorAssigns(ConstructorDeclaration ctor, String name) {
     final NodeList<FormalParameter> params = ctor.parameters.parameters;
-    if (params.any(
-      (p) => p is FieldFormalParameter && p.name.lexeme == name,
-    )) {
+    if (params.any((p) => p is FieldFormalParameter && p.name.lexeme == name)) {
       return true;
     }
     if (ctor.initializers.any(

@@ -3224,7 +3224,7 @@
         "description": "Bug rule default target: zero false positives."
       },
       "correction": "Use DateTime.tryParse() (returns null on invalid input) or DateTime.parse() (throws FormatException). For component-based construction, validate ranges before calling the constructor.",
-      "problemMessage": "[avoid_datetime_constructor] The DateTime constructor silently rolls over out-of-range values — DateTime(2026, 13, 1) quietly produces 2027-01-01 with no error, warning, or exception. Code that builds dates from variables (user input, API responses, computed fields) has no way to detect invalid components after construction. All-literal calls with in-range values are allowed. Use DateTime.tryParse() or DateTime.parse() for validated date creation. {v2}",
+      "problemMessage": "[avoid_datetime_constructor] The DateTime constructor silently rolls over out-of-range values — DateTime(2026, 13, 1) quietly produces 2027-01-01 with no error, warning, or exception. Code that builds dates from variables (user input, API responses, computed fields) has no way to detect invalid components after construction. Calls whose components cannot roll over (in-range constants, fields of a valid DateTime, range-checked values) are allowed. Use DateTime.tryParse() or DateTime.parse() for validated date creation. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -3247,7 +3247,7 @@
         "description": "Bug rule default target: zero false positives."
       },
       "correction": "Assign the DateTime to a local variable, then verify date.month == month && date.day == day before using it. Or use DateTime.tryParse() which returns null on invalid input.",
-      "problemMessage": "[avoid_datetime_constructor_unvalidated] This DateTime constructor result is consumed directly without being assigned to a local variable where its components (month, day, hour) could be validated against the input values. The constructor silently rolls over out-of-range values, so without a post-construction check the caller has no way to detect invalid input. Assign the result to a local variable and verify the components match the input before using it. {v2}",
+      "problemMessage": "[avoid_datetime_constructor_unvalidated] This DateTime constructor result is consumed directly without being assigned to a local variable where its components (month, day, hour) could be validated against the input values. The constructor silently rolls over out-of-range values, so without a post-construction check the caller has no way to detect invalid input. Assign the result to a local variable and verify the components match the input before using it. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -6455,7 +6455,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use await to handle the Future, unawaited() if you intentionally ignore it, or add .catchError() to log or handle errors. Never ignore errors in production code.",
-      "problemMessage": "[avoid_future_ignore] Calling Future.ignore() discards all errors and exceptions from the Future, causing failures to go unnoticed. This can result in silent bugs, missed exceptions, and unreliable app behavior, especially in production where error reporting is critical. {v6}",
+      "problemMessage": "[avoid_future_ignore] Calling Future.ignore() discards all errors and exceptions from the Future, causing failures to go unnoticed. This can result in silent bugs, missed exceptions, and unreliable app behavior, especially in production where error reporting is critical. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -8103,7 +8103,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Assign the return value to a variable, or use it in an expression.",
-      "problemMessage": "[avoid_ignoring_return_values] Return value of this invocation is ignored. Discarding return values can hide bugs where an important result (a Future, a boolean success flag, or a parsed value) is silently lost. Assign the result to a variable or remove the call if it is truly unnecessary. {v2}",
+      "problemMessage": "[avoid_ignoring_return_values] Return value of this invocation is ignored. Discarding return values can hide bugs where an important result (a Future, a boolean success flag, or a parsed value) is silently lost. Assign the result to a variable or remove the call if it is truly unnecessary. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -10630,7 +10630,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use int for cents, Decimal package, or money package for financial calculations.",
-      "problemMessage": "[avoid_money_arithmetic_on_double] Floating point arithmetic on double values introduces rounding errors in financial calculations. For example, 0.1 + 0.2 yields 0.30000000000000004 instead of 0.3. This causes users to see incorrect totals, be charged wrong amounts, and produces accounting discrepancies that compound over multiple transactions and are difficult to trace. {v3}",
+      "problemMessage": "[avoid_money_arithmetic_on_double] Floating point arithmetic on double values introduces rounding errors in financial calculations. For example, 0.1 + 0.2 yields 0.30000000000000004 instead of 0.3. This causes users to see incorrect totals, be charged wrong amounts, and produces accounting discrepancies that compound over multiple transactions and are difficult to trace. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -12269,7 +12269,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Extract the shared logic into a separate method, pass a different object, or restructure the call to eliminate the self-reference.",
-      "problemMessage": "[avoid_passing_self_as_argument] Object passed as an argument to its own method, creating a self-referential call. This pattern often indicates a logic error and can lead to infinite recursion, stack overflow, or unexpected mutation of the object state during method execution. {v4}",
+      "problemMessage": "[avoid_passing_self_as_argument] Object passed as an argument to its own method, creating a self-referential call. This pattern often indicates a logic error and can lead to infinite recursion, stack overflow, or unexpected mutation of the object state during method execution. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -12856,7 +12856,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Make the field private (prefix with _) so the class controls when it is assigned, or add an inline initializer if the value can be computed eagerly or lazily at declaration time.",
-      "problemMessage": "[avoid_public_late_final_without_initializer] Public late final field has no inline initializer. This is an implicit contract that something outside the class must assign the field exactly once before its first read, but nothing in the public API communicates when that assignment must happen. Reading the field before it is assigned throws a LateInitializationError at runtime, a failure the compiler cannot catch statically because the assignment is deferred to code outside this declaration. {v1}",
+      "problemMessage": "[avoid_public_late_final_without_initializer] Public late final field has no inline initializer. This is an implicit contract that something outside the class must assign the field exactly once before its first read, but nothing in the public API communicates when that assignment must happen. Reading the field before it is assigned throws a LateInitializationError at runtime, a failure the compiler cannot catch statically because the assignment is deferred to code outside this declaration. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -15443,7 +15443,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap child in Positioned to explicitly control its position. Test on multiple screen sizes to verify the layout adapts correctly.",
-      "problemMessage": "[avoid_stack_without_positioned] Stack child without Positioned. Layout may be unexpected. Non-first Stack children without explicit positioning use the Stack's default alignment, which may produce unexpected overlap. The first child is skipped because it typically defines the Stack's base size. {v2}",
+      "problemMessage": "[avoid_stack_without_positioned] Stack child without Positioned. Layout may be unexpected. Non-first Stack children without explicit positioning use the Stack's default alignment, which may produce unexpected overlap. The first child is skipped because it typically defines the Stack's base size, and a Stack whose other children are all positioned is not reported. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -17570,7 +17570,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Change the field type to non-nullable and remove the ? suffix. Add null checks only if a future code path genuinely needs to store null.",
-      "problemMessage": "[avoid_unnecessary_nullable_fields] Nullable field is always assigned a non-null value across all constructors and assignment sites. The unnecessary nullable type forces every read site to handle null even though it can never occur, adding redundant null checks and obscuring the actual data flow. {v4}",
+      "problemMessage": "[avoid_unnecessary_nullable_fields] Nullable field is always assigned a non-null value across all constructors and assignment sites. The unnecessary nullable type forces every read site to handle null even though it can never occur, adding redundant null checks and obscuring the actual data flow. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -21602,7 +21602,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Type the value as FutureOr<T> instead of dynamic/Object, then use \"await value\" directly — awaiting a non-Future value simply returns it, making the runtime check unnecessary. If the enclosing function cannot be async, keep FutureOr<T> and narrow with \"is Future<T>\", which this rule allows. If the source type is genuinely outside your control, wrap it with \"await Future.value(x)\" instead of branching.",
-      "problemMessage": "[is_future] Runtime \"is Future\" type check used to branch on whether an untyped value is asynchronous. This is fragile: the tested value has no static type saying it may be async (typically dynamic or Object), Future<T> generic erasure makes the check unreliable across generic boundaries, and the two branches usually duplicate logic that a single await would unify. Narrowing a value already typed FutureOr<T> with \"is Future<T>\" is the correct idiom and is NOT reported. {v2}",
+      "problemMessage": "[is_future] Runtime \"is Future\" type check used to branch on whether an untyped value is asynchronous. This is fragile: the tested value has no static type saying it may be async (typically dynamic or Object), Future<T> generic erasure makes the check unreliable across generic boundaries, and the two branches usually duplicate logic that a single await would unify. Narrowing a value already typed FutureOr<T> with \"is Future<T>\" is the correct idiom and is NOT reported, and neither is downcasting a value already typed Future. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -22397,7 +22397,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Verify whether duplicate arguments are intentional, and replace with the intended distinct values.",
-      "problemMessage": "[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v4}",
+      "problemMessage": "[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -23447,8 +23447,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Consider using list.asMap().entries to iterate with index and value.",
-      "problemMessage": "[prefer_asmap_over_indexed_iteration] Prefer asMap().entries for indexed iteration over manual index variable.",
+      "correction": "Consider using list.asMap().entries or list.indexed to iterate with index and value.",
+      "problemMessage": "[prefer_asmap_over_indexed_iteration] Prefer asMap().entries for indexed iteration over manual index variable. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -23715,7 +23715,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace .then() with await to enable sequential reading, try/catch error handling, and easier debugging of async code.",
-      "problemMessage": "[prefer_await_over_then] The .then() chain obscures sequential async logic and complicates error handling. Rewrite with await for clearer control flow. {v3}",
+      "problemMessage": "[prefer_await_over_then] The .then() chain obscures sequential async logic and complicates error handling. Rewrite with await for clearer control flow. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -26037,7 +26037,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Rename callback fields to use the 'on' prefix following Flutter convention. For example, callback becomes onCallback and tapHandler becomes onTap.",
-      "problemMessage": "[prefer_correct_callback_field_name] Using onXxx naming for callback fields is a Dart API convention. Callback naming does not affect code behavior or performance. Enable via the stylistic tier. {v6}",
+      "problemMessage": "[prefer_correct_callback_field_name] Using onXxx naming for callback fields is a Dart API convention. Callback naming does not affect code behavior or performance. Enable via the stylistic tier. {v7}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -36525,8 +36525,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Replace addAll() with the spread operator [...list1, ...list2] for a declarative, expression-level merge.",
-      "problemMessage": "[prefer_spread_over_addall] Collection uses addAll() instead of the spread operator. The spread syntax [...list1, ...list2] is a declarative, expression-level merge that avoids mutation. {v3}",
+      "correction": "Replace addAll() with the spread operator [...list1, ...list2], or a collection-for [for (final x in xs) ...x] when accumulating in a loop.",
+      "problemMessage": "[prefer_spread_over_addall] Collection uses addAll() instead of the spread operator. The spread syntax [...list1, ...list2] is a declarative, expression-level merge that avoids mutation. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -38791,7 +38791,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace the parameter with _ to make the function signature self-documenting and signal that the value is intentionally unused.",
-      "problemMessage": "[prefer_wildcard_for_unused_param] Unused positional parameter obscures intent and signals incomplete API design. Replacing it with a _ wildcard (Dart 3.7+) makes the function signature self-documenting, communicating that the parameter exists for interface conformance but is intentionally ignored in this implementation. Named parameters are excluded because Dart forbids _-prefixed named params. {v5}",
+      "problemMessage": "[prefer_wildcard_for_unused_param] Unused positional parameter obscures intent and signals incomplete API design. Replacing it with a _ wildcard (Dart 3.7+) makes the function signature self-documenting, communicating that the parameter exists for interface conformance but is intentionally ignored in this implementation. Named parameters are excluded because Dart forbids _-prefixed named params. {v6}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -40848,7 +40848,7 @@
         "description": "Security hotspot default target: >= 80% resolved after review."
       },
       "correction": "Log the exception with a structured logger (e.g., logger.error(message, error, stackTrace)) or rethrow to ensure errors are visible for debugging and monitoring.",
-      "problemMessage": "[require_catch_logging] Catch block swallows the exception without logging or rethrowing. Security-relevant errors such as authentication failures, permission violations, and data corruption go completely undetected. This prevents incident response, makes debugging production issues impossible, and hides potential attack activity. {v2}",
+      "problemMessage": "[require_catch_logging] Catch block swallows the exception without logging or rethrowing. Security-relevant errors such as authentication failures, permission violations, and data corruption go completely undetected. This prevents incident response, makes debugging production issues impossible, and hides potential attack activity. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [

@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.14.0] — Unreleased
+## [17.14.0]
 
 Package API 1.0.0 reads each dependency's real public API, compares versions, counts what your project uses and lists only the changes that touch your code, both from the command line and in a new What's New in Packages view. The package changelog reader in the VS Code extension now keeps wrapped bullets and tells breaking, behavior and documentation-only changes apart. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-0)
 

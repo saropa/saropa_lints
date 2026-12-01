@@ -177,14 +177,40 @@ extension SafeExtensionTypeDeclMembers on ExtensionTypeDeclaration {
   ///
   /// Uses dynamic access because [ExtensionTypeDeclaration] may not expose
   /// `.namePart` at compile time in all analyzer versions.
+  ///
+  /// Resolution order, newest shape first:
+  /// 1. `.namePart.typeName` (analyzer 14+).
+  /// 2. `.primaryConstructor.typeName` (analyzer 13.0.x, which has no
+  ///    `namePart` on extension types; `PrimaryConstructorDeclaration`
+  ///    implements `ClassNamePart`, so it carries `typeName`).
+  /// 3. `.name` (analyzer 9 legacy shape).
+  ///
+  /// Bug fixed: the old version went straight from a missing `namePart` to
+  /// `.name`, which analyzer 13.0.0 also lacks, so it threw
+  /// NoSuchMethodError for every extension type on that analyzer.
   Token get nameToken {
     final self = this as dynamic;
     try {
       final part = self.namePart;
       return part.typeName as Token;
     } on UnsupportedError {
+      // analyzer 9 with declaring-constructors AST disabled: legacy `.name`.
       return self.name as Token;
     } on NoSuchMethodError {
+      // No `namePart` getter (analyzer 13.0.x): the name lives on the
+      // primary constructor node instead.
+      return _primaryConstructorOrLegacyName(self);
+    }
+  }
+
+  /// Reads the name from `.primaryConstructor.typeName`, falling back to the
+  /// legacy `.name` when that accessor is also absent.
+  static Token _primaryConstructorOrLegacyName(dynamic self) {
+    try {
+      final ctor = self.primaryConstructor;
+      return ctor.typeName as Token;
+    } on NoSuchMethodError {
+      // Neither modern accessor exists: only the legacy shape remains.
       return self.name as Token;
     }
   }

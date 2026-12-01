@@ -17,7 +17,11 @@ const String _rule = 'no_equal_arguments';
 
 /// Number of diagnostics for a single call to a function declared with
 /// [params], passing [args] from a scope that declares [locals].
-Future<int> _count(String params, String args, {String locals = 'int i'}) async {
+Future<int> _count(
+  String params,
+  String args, {
+  String locals = 'int i',
+}) async {
   final diags = await runRuleResolved(NoEqualArgumentsRule(), '''
 void target($params) {}
 void caller($locals) {
@@ -52,7 +56,11 @@ void main() {
 
     test('DateTime range', () async {
       expect(
-        await _count('DateTime from, DateTime to', 'd, d', locals: 'DateTime d'),
+        await _count(
+          'DateTime from, DateTime to',
+          'd, d',
+          locals: 'DateTime d',
+        ),
         0,
       );
     });

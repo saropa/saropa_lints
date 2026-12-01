@@ -132,7 +132,10 @@ void f(List<String> items) {
     final String source = File(
       'example/lib/security/require_catch_logging_fixture.dart',
     ).readAsStringSync();
-    final diagnostics = await runRuleResolved(RequireCatchLoggingRule(), source);
+    final diagnostics = await runRuleResolved(
+      RequireCatchLoggingRule(),
+      source,
+    );
     final List<String> lines = source.split('\n');
     // A top-level function header: unindented, with a name before `(`.
     final RegExp header = RegExp(r'^[^\s/].*?\b(_\w+)\(');
