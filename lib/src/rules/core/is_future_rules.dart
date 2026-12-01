@@ -9,7 +9,7 @@ import '../../saropa_lint_rule.dart';
 /// branch behavior on a value that carries NO static evidence of being
 /// asynchronous — typically a `dynamic` or `Object` value.
 ///
-/// Since: v14.3.3 | Updated: v14.3.4 | Rule version: v2
+/// Since: v14.3.3 | Updated: v17.14.0 | Rule version: v3
 ///
 /// A runtime `is Future` check on an untyped value is fragile: `Future<T>`
 /// generic erasure makes the test unreliable across generic boundaries, and
@@ -28,6 +28,13 @@ import '../../saropa_lint_rule.dart';
 /// positive: the rule's own correction ("type the parameter as `FutureOr<T>`")
 /// was already satisfied, so the diagnostic was unactionable. v2 therefore
 /// consults `node.expression.staticType` and stays silent on that idiom.
+///
+/// **Statically-Future values are exempt (v3).** When the tested expression is
+/// already typed `Future<X>` or `Future<X>?`, whether it is asynchronous is
+/// not in question: the check is a null test and/or a downcast of the type
+/// argument (for example, reading a `Map<Object, Future<Object?>>` cache back
+/// as `Future<T>`). Neither `FutureOr` nor `await` replaces that when the
+/// future itself has to be returned, so it is not reported.
 ///
 /// Fires on both `x is Future` and the negated `x is! Future` — the negation
 /// does not change the underlying fragility, only which branch runs first.
@@ -114,7 +121,8 @@ class IsFutureRule extends SaropaLintRule {
         'boundaries, and the two branches usually duplicate logic that a '
         'single await would unify. Narrowing a value already typed '
         'FutureOr<T> with "is Future<T>" is the correct idiom and is NOT '
-        'reported. {v2}',
+        'reported, and neither is downcasting a value already typed Future. '
+        '{v3}',
     correctionMessage:
         'Type the value as FutureOr<T> instead of dynamic/Object, then use '
         '"await value" directly — awaiting a non-Future value simply returns '
@@ -148,13 +156,21 @@ class IsFutureRule extends SaropaLintRule {
       // in the class DartDoc above).
       if (!testedType.isDartAsyncFuture) return;
 
+      final DartType? valueType = node.expression.staticType;
+
+      // v3 false-positive guard: a value already typed Future (isDartAsyncFuture
+      // also covers `Future<X>?`) is known to be asynchronous, so the check only
+      // tests for null or downcasts the type argument. The rule targets values
+      // with no such static evidence; dynamic, Object, and Object? still report.
+      if (valueType != null && valueType.isDartAsyncFuture) return;
+
       // v2 false-positive guard: consult the type of the VALUE being tested,
       // not just the type written in the `is` clause. `FutureOr<T>` values
       // legitimately need `is Future<T>` to narrow, and in a synchronous
       // context (an overridden sync interface method, a getter) that is the
       // only available mechanism because `await` would force the function to
       // become async. Reporting there produced an unactionable diagnostic.
-      if (_isFutureOrNarrowing(node.expression.staticType, testedType)) return;
+      if (_isFutureOrNarrowing(valueType, testedType)) return;
 
       reporter.atNode(node);
     });

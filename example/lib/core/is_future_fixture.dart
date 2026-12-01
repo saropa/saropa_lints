@@ -117,6 +117,30 @@ void handleMismatchedFutureOrArgument(FutureOr<int> value) {
   }
 }
 
+class Dedupe {
+  final Map<Object, Future<Object?>> _inFlight = <Object, Future<Object?>>{};
+
+  Future<T> run<T>(Object key, Future<T> Function() fn) {
+    // GOOD (v3 exemption): the lookup is statically Future<Object?>?, so this
+    // is a null test plus a type-argument downcast, not a probe of whether an
+    // untyped value is asynchronous - no expect_lint marker.
+    final Future<Object?>? pending = _inFlight[key];
+    if (pending is Future<T>) return pending;
+    final Future<T> created = fn();
+    _inFlight[key] = created;
+    return created;
+  }
+}
+
+void handleObjectValueCheck(Object? result) {
+  // BAD: Object? carries no static evidence of being asynchronous, so the v3
+  // exemption for Future-typed values must not reach it.
+  // expect_lint: is_future
+  if (result is Future<int>) {
+    print(result);
+  }
+}
+
 void handleUnrelatedTypeCheck(dynamic result) {
   // Near-miss: type-checking against an unrelated type is not what this
   // rule targets.

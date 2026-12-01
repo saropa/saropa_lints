@@ -180,6 +180,55 @@ void handle(FutureOr<int> value) {
       },
     );
 
+    test(
+      'does NOT fire on a generic downcast of a Future<Object?>? value',
+      () async {
+        // v3 regression: the reported reproducer. The map lookup is statically
+        // Future<Object?>?, so the check is a null test plus a type-argument
+        // downcast, not a sync-versus-async probe. The function returns the
+        // future itself, so the FutureOr + await correction cannot apply.
+        final codes = await reportedRuleCodes(IsFutureRule(), '''
+class Dedupe {
+  final Map<Object, Future<Object?>> _inFlight = <Object, Future<Object?>>{};
+
+  Future<T> run<T>(Object key, Future<T> Function() fn) {
+    final v = _inFlight[key];
+    if (v is Future<T>) return v;
+    final Future<T> f = fn();
+    _inFlight[key] = f;
+    return f;
+  }
+}
+''');
+        expect(codes, isEmpty);
+      },
+    );
+
+    test('does NOT fire on negated check of a non-null Future', () async {
+      // The exemption covers `is!` and the non-nullable value type as well.
+      final codes = await reportedRuleCodes(IsFutureRule(), '''
+void handle(Future<Object?> value) {
+  if (value is! Future<int>) {
+    print(value);
+  }
+}
+''');
+      expect(codes, isEmpty);
+    });
+
+    test('still fires on an Object? value', () async {
+      // True positive that must survive the v3 exemption: Object? carries no
+      // static evidence that the value is asynchronous.
+      final codes = await reportedRuleCodes(IsFutureRule(), '''
+void handle(Object? value) {
+  if (value is Future<int>) {
+    print(value);
+  }
+}
+''');
+      expect(codes, contains('is_future'));
+    });
+
     test('does NOT fire on an unrelated "is" check', () async {
       final codes = await reportedRuleCodes(IsFutureRule(), '''
 void handle(dynamic result) {

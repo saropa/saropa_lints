@@ -1,6 +1,6 @@
 # BUG: `is_future` — false positive on a generic downcast of a value already statically typed `Future`
 
-**Status: Open**
+**Status: Fixed (v3, 17.14.0)**
 
 Created: 2026-12-01
 Rule: `is_future`
@@ -83,3 +83,14 @@ Add expect-NO-lint: `Future<Object?>? v; if (v is Future<int>) ...`. Keep expect
 - saropa_lints version: constraint `^17.10.0` in the triggering project
 - Dart SDK version: 3.14.0
 - Triggering project: saropa_dart_utils
+
+---
+
+## Resolution
+
+Confirmed and fixed (rule v3). The report was accurate: `_isFutureOrNarrowing` only exempted `FutureOr` values, so a `Future<X>` / `Future<X>?` value fell through to the report.
+
+- `IsFutureRule` now returns early when the tested expression's static type satisfies `isDartAsyncFuture` (covers the nullable form). `dynamic`, `Object` and `Object?` still report.
+- Regression tests: `test/rules/core/is_future_test.dart` (Future<Object?>? downcast, negated non-null Future, Object? still fires).
+- Fixture: `example/lib/core/is_future_fixture.dart` (`Dedupe.run` expect-no-lint, `handleObjectValueCheck` expect-lint).
+- Not changed: `FutureOr<Object?>` tested against `Future<T>` (argument mismatch) still reports; outside this report's scope.
