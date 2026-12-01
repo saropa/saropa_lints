@@ -3,6 +3,8 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+// FormalParameterElement: resolved parameter of an argument (bound-pair check).
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 import '../../saropa_lint_rule.dart';
@@ -391,7 +393,15 @@ class AvoidUnnecessaryCompareToRule extends SaropaLintRule {
 
 /// Warns when the same argument value is passed multiple times.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v4
+/// Since: v0.1.4 | Updated: v17.14.0 | Rule version: v5
+///
+/// Two equal arguments that bind to the lower and upper bound of an ordered
+/// range (`start`/`end`, `low`/`high`, `lo`/`hi`, `from`/`to`, `min`/`max`,
+/// `begin`/`end`, `first`/`last`, optionally sharing other name words such as
+/// `startIndex`/`endIndex`) express the degenerate range `[x, x]` and are not
+/// reported. The bound parameters must be ordered non-String values (numbers,
+/// `DateTime`, `Duration`, ...): `rename(String from, String to)` and
+/// `move(Object from, Object to)` are source/destination pairs and still lint.
 ///
 /// ### Example
 ///
@@ -427,7 +437,7 @@ class NoEqualArgumentsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'no_equal_arguments',
-    '[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v4}',
+    '[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v5}',
     correctionMessage:
         'Verify whether duplicate arguments are intentional, and replace with the intended distinct values.',
     severity: DiagnosticSeverity.WARNING,
@@ -453,6 +463,10 @@ class NoEqualArgumentsRule extends SaropaLintRule {
 
       // Check positional arguments for duplicates
       final Set<String> seen = <String>{};
+      // Earlier arguments per repeated value, so a repeat can be matched to
+      // the parameter each earlier occurrence bound to.
+      final Map<String, List<Argument>> previousByValue =
+          <String, List<Argument>>{};
       for (final Argument arg in args) {
         // Skip named arguments for this check
         if (arg is NamedArgument) continue;
@@ -470,13 +484,103 @@ class NoEqualArgumentsRule extends SaropaLintRule {
         }
 
         if (argSource != null && argSource.isNotEmpty) {
-          if (seen.contains(argSource)) {
+          // A repeat is only a smell when it does not fill a lower/upper bound
+          // pair. Without this, `rangeSum(i, i)` / `queryRange(p, p)` (a
+          // single-element or point query) forced an ignore at every call
+          // site. The check pairs the repeat with EVERY earlier argument that
+          // carried the same value, so a third use (`f(x, x, x)` over
+          // start/end/step) is still reported.
+          if (seen.contains(argSource) &&
+              !_fillsBoundPair(arg, previousByValue[argSource]!)) {
             reporter.atNode(arg);
           }
           seen.add(argSource);
+          (previousByValue[argSource] ??= <Argument>[]).add(arg);
         }
       }
     });
+  }
+
+  /// Name words that denote the lower end of a range, mapped to the word that
+  /// denotes the matching upper end. Whole words only (see [_nameWords]) so
+  /// `fromage`/`tomato` never match.
+  static const Map<String, String> _lowerToUpperWord = <String, String>{
+    'start': 'end',
+    'begin': 'end',
+    'low': 'high',
+    'lo': 'hi',
+    'from': 'to',
+    'min': 'max',
+    'first': 'last',
+  };
+
+  /// Splits a parameter name into lower-cased words on camelCase, digit and
+  /// underscore boundaries: `startIndex` -> [start, index].
+  static List<String> _nameWords(String name) => RegExp(
+    r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+',
+  ).allMatches(name).map((Match m) => m.group(0)!.toLowerCase()).toList();
+
+  /// True when [a] and [b] are the two ends of one bound pair: the names have
+  /// the same number of words, all words but one are identical, and the
+  /// differing word is a lower/upper pair in either order.
+  static bool _isBoundPairName(String a, String b) {
+    final List<String> wa = _nameWords(a);
+    final List<String> wb = _nameWords(b);
+    if (wa.length != wb.length) return false;
+
+    int differing = -1;
+    for (int i = 0; i < wa.length; i++) {
+      if (wa[i] == wb[i]) continue;
+      // More than one differing word (`minX`/`maxY`) is two unrelated
+      // parameters, not a bound pair.
+      if (differing != -1) return false;
+      differing = i;
+    }
+    if (differing == -1) return false;
+
+    final String x = wa[differing];
+    final String y = wb[differing];
+    // Either order: `(start, end)` and `(end, start)` are the same range.
+    return _lowerToUpperWord[x] == y || _lowerToUpperWord[y] == x;
+  }
+
+  /// True for types whose values are ordered and so can form a range:
+  /// anything implementing dart:core `Comparable` (num, DateTime, Duration,
+  /// BigInt, ...) or a type parameter bounded by one. `String` is excluded:
+  /// `rename(String from, String to)` is a source/destination pair, and
+  /// `setName(String first, String last)` is given/family name, so equal
+  /// arguments there remain a real copy-paste smell.
+  static bool _isOrderedNonString(DartType? type) {
+    if (type == null) return false;
+    // A type parameter is judged by its bound (`T extends Comparable<T>`).
+    final DartType resolved = type is TypeParameterType ? type.bound : type;
+    if (resolved is! InterfaceType) return false;
+    if (resolved.isDartCoreString) return false;
+    return <InterfaceType>[resolved, ...resolved.allSupertypes].any(
+      (InterfaceType t) =>
+          t.element.name == 'Comparable' && t.element.library.isDartCore,
+    );
+  }
+
+  /// True when [arg] and some earlier argument in [previous] bind to the two
+  /// ends of a bound pair of ordered parameters. Needs a resolved parameter
+  /// for both; an unresolved call stays reportable.
+  static bool _fillsBoundPair(Argument arg, List<Argument> previous) {
+    final FormalParameterElement? current = arg.correspondingParameter;
+    final String? currentName = current?.name;
+    if (current == null ||
+        currentName == null ||
+        !_isOrderedNonString(current.type)) {
+      return false;
+    }
+    for (final Argument earlier in previous) {
+      final FormalParameterElement? other = earlier.correspondingParameter;
+      final String? otherName = other?.name;
+      if (other == null || otherName == null) continue;
+      if (!_isOrderedNonString(other.type)) continue;
+      if (_isBoundPairName(currentName, otherName)) return true;
+    }
+    return false;
   }
 
   /// Names unique enough that matching the callee alone is safe.

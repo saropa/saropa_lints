@@ -1,6 +1,6 @@
 # BUG: `no_equal_arguments` — False positive on degenerate ranges passed to a low/high bound pair
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -113,23 +113,18 @@ Before reporting a duplicate, resolve the two arguments' `correspondingParameter
 
 ---
 
-## Changes Made
+## Resolution
 
-_Not yet. Open report._
+Confirmed and fixed (rule v4 -> v5). The report's name-only suggestion was narrowed: matching bound-pair names alone would also silence `rename(String from, String to)` called with one value (a source/destination no-op, a true positive). The exemption therefore also requires both parameters to be ordered, non-String types.
 
----
+- `lib/src/rules/data/equality_rules.dart`: a repeated argument is skipped when its `correspondingParameter` and an earlier equal argument's parameter form a bound pair. Names are split into camelCase words; all words but one must match and the differing word must be a pair (`start`/`begin`->`end`, `low`/`high`, `lo`/`hi`, `from`/`to`, `min`/`max`, `first`/`last`), in either order, so `startIndex`/`endIndex` pairs but `minX`/`maxY` and `fromage`/`tomato` do not. Both parameter types must implement `Comparable` (or be a type parameter bounded by one) and not be `String`. A third use (`f(x, x, x)` over start/end/step) and unresolved callees still report.
+- Not added: `lower`/`upper` (not in the report's list).
+- No quick fix exists for this rule.
 
 ## Tests Added
 
-_Not yet. Open report._
-
----
-
-## Commits
-
-_Not yet. Open report._
-
----
+- `test/rules/data/no_equal_arguments_resolved_test.dart` (resolved harness): 12 bound-pair name shapes, DateTime, `Comparable`-bounded type parameter, method and constructor callees (silent); non-pair names, differing remainder, two lower bounds, substring-only match, String from/to, Object from/to, bool, third use, unresolved callee (reported); fixture line check.
+- `example/lib/equality/no_equal_arguments_range_bounds_fixture.dart`.
 
 ## Related
 
