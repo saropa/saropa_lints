@@ -8,6 +8,7 @@ import {
     GuardDecision, recordGuardOutcome, getSkips, clearSkips, onGuardOutcome,
     formatDecision, buildExplainModel, buildFolderPickItems, ruleName,
 } from '../../../vibrancy/services/pub-guard-record';
+import { l10n } from '../../../i18n/runtime';
 import { guardPubCommand, GuardIo } from '../../../vibrancy/services/sdk-toolchain';
 
 const decision = (over: Partial<GuardDecision> = {}): GuardDecision => ({
@@ -94,6 +95,20 @@ describe('pub-guard-record', () => {
     it('builds the skip model with title, detail and action label', () => {
         const m = buildExplainModel(decision(), () => 'T');
         assert.ok(m.kind === 'skip' && m.title && m.detail.includes('3.14.0') && m.actionLabel);
+    });
+
+    it('mismatch action is the SDK settings button, never run pub get', () => {
+        const m = buildExplainModel(decision(), () => 'T', 'openSdkSettings');
+        assert.ok(m.kind === 'skip' && m.action === 'openSdkSettings');
+        assert.ok(m.kind === 'skip' && m.actionLabel === l10n('pubGuard.explain.openSettings'));
+        assert.ok(m.kind === 'skip' && m.actionLabel !== l10n('pubGuard.explain.runPubGet'));
+        assert.ok(m.kind === 'skip' && m.detail.includes(l10n('pubGuard.explain.noMatchingSdk')));
+    });
+
+    it('defaults to the run pub get action', () => {
+        const m = buildExplainModel(decision(), () => 'T');
+        assert.ok(m.kind === 'skip' && m.action === 'runPubGet');
+        assert.ok(m.kind === 'skip' && m.actionLabel === l10n('pubGuard.explain.runPubGet'));
     });
 
     describe('guardPubCommand records its outcome', () => {

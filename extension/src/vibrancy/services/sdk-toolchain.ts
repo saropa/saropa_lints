@@ -11,6 +11,7 @@
  */
 
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import * as semver from 'semver';
@@ -193,6 +194,11 @@ export interface SdkGuardResult {
     /** l10n key of the skip reason; set only when `safe` is false. */
     readonly reasonKey?: string;
     readonly reasonParams?: Record<string, string>;
+    /**
+     * Set when the selected SDK did not fit the project but a matching installed
+     * SDK was found: callers must run with THIS SDK instead of the selected one.
+     */
+    readonly sdk?: MatchedSdk;
 }
 
 /**
@@ -513,6 +519,11 @@ export interface GuardOptions {
      * skips must not overwrite the Vibrancy skip shown in the status bar.
      */
     readonly record?: boolean;
+    /**
+     * Searches installed SDKs for one matching the project. Opt-in (not
+     * defaulted) so unit tests never scan the developer's real disk.
+     */
+    readonly findSdk?: SdkFinder;
 }
 
 /**
@@ -534,6 +545,8 @@ export async function guardPubCommand(
     const projectVersion = readProjectSdkVersion(lockRoot, io.readFile);
     const lockConstraint = readLockDartConstraint(lockRoot, io.readFile);
     let toolVersion: string | undefined;
+    // The SDK the outcome is recorded against: the matched one when the search succeeds.
+    let effective = dart;
     let result = checkFreshness(cwd, io, lockRoot);
     // Skip the (possibly spawning) SDK probe when freshness already refused.
     if (result.safe) {
@@ -541,10 +554,21 @@ export async function guardPubCommand(
         toolVersion = readSdkVersionFromExecutable(dart.command, io.readFile)
             ?? await io.probe(dart.command, dart.useShell);
         result = checkSdkCompatibility(projectVersion, lockConstraint, toolVersion, dart.source);
+        // The selected SDK does not fit: look for an installed one that does (flutter
+        // on PATH, FVM cache) instead of just refusing. Only SDK-version refusals
+        // qualify; a stale lock is not fixed by a different SDK.
+        if (!result.safe && isSdkReason(result.reasonKey) && options.findSdk) {
+            const matched = options.findSdk(projectVersion, lockConstraint);
+            if (matched) {
+                effective = matched.dart;
+                toolVersion = matched.version;
+                result = { safe: true, sdk: matched };
+            }
+        }
     }
     // Only Vibrancy's own runs feed "Explain Last Vibrancy Skip".
     if (options.record !== false) recordGuardOutcome(result.safe, {
-        at: now(), cwd, sdkCommand: dart.command, sdkSource: dart.source,
+        at: now(), cwd, sdkCommand: effective.command, sdkSource: effective.source,
         projectVersion,
         projectVersionSource: projectVersion ? 'dartToolVersion' : lockConstraint ? 'lockConstraint' : 'none',
         lockConstraint, toolVersion,
@@ -569,3 +593,158 @@ export function resolveFlutterForProject(cwd: string): ResolvedDart {
     const base = findSdkBase(cwd, workspaceFolderOf(cwd));
     return resolveFlutterExecutable(base, readDartSdkSettings(cwd));
 }
+
+/** Reason keys that mean "the selected SDK is the wrong one" (as opposed to a stale lock). */
+function isSdkReason(key: string | undefined): boolean {
+    return key === 'pubGuard.sdkMismatch' || key === 'pubGuard.lockSdkConstraint'
+        || key === 'pubGuard.unknownPathSdk';
+}
+
+/** An installed Flutter SDK whose bundled Dart matches the project. */
+export interface MatchedSdk {
+    readonly flutterRoot: string;
+    readonly dart: ResolvedDart;
+    readonly flutter: ResolvedDart;
+    /** The bundled Dart SDK's version. */
+    readonly version: string;
+}
+
+/** Filesystem/environment access for the SDK search; injectable so it is unit-testable. */
+export interface SdkSearchEnv {
+    readonly home: string | undefined;
+    readonly pathEnv: string | undefined;
+    readonly platform: NodeJS.Platform;
+    readonly readFile: ReadFile;
+    readonly exists: (p: string) => boolean;
+    /** Full paths of the sub-directories of [dir]; empty when it does not exist. */
+    readonly listDirs: (dir: string) => string[];
+}
+
+/** Finds an SDK matching the project evidence, or undefined. */
+export type SdkFinder = (projectVersion: string | undefined, lockConstraint: string | undefined) => MatchedSdk | undefined;
+
+/**
+ * Searches installed Flutter SDKs for one whose bundled Dart matches the
+ * project (equal to `.dart_tool/version`, else satisfying the lock constraint).
+ * Candidates: the `flutter` found on PATH, then every FVM cache entry. Versions
+ * come from the SDK's `version` file; no process is ever spawned, so the search
+ * is cheap and side-effect free. Nothing is persisted or configured: the caller
+ * uses the match for this run only.
+ */
+export function findMatchingSdk(
+    projectVersion: string | undefined,
+    lockConstraint: string | undefined,
+    env: SdkSearchEnv,
+): MatchedSdk | undefined {
+    // No evidence about the project's SDK means nothing can be called a match.
+    if (!projectVersion && !lockConstraint) { return undefined; }
+    const win = env.platform === 'win32';
+    const flutterName = win ? 'flutter.bat' : 'flutter';
+    const roots: string[] = [];
+    // A flutter on PATH lives at <root>/bin/flutter.
+    for (const dir of (env.pathEnv ?? '').split(win ? ';' : ':').filter(Boolean)) {
+        if (env.exists(path.join(dir, flutterName))) { roots.push(path.dirname(dir)); }
+    }
+    // FVM keeps each installed version in its own directory under these caches.
+    if (env.home) {
+        for (const cache of [path.join(env.home, 'fvm', 'versions'), path.join(env.home, '.fvm', 'versions')]) {
+            roots.push(...env.listDirs(cache));
+        }
+    }
+    for (const root of new Set(roots)) {
+        const dartSdk = path.join(root, 'bin', 'cache', 'dart-sdk');
+        let version: string;
+        try {
+            version = env.readFile(path.join(dartSdk, 'version')).trim();
+        } catch {
+            // Not a Flutter SDK root (or Dart not yet downloaded): not a candidate.
+            continue;
+        }
+        if (!version) { continue; }
+        const ok = projectVersion ? version === projectVersion
+            : satisfiesDartConstraint(version, lockConstraint ?? '') === true;
+        if (!ok) { continue; }
+        return {
+            flutterRoot: root, version,
+            dart: { command: path.join(dartSdk, 'bin', win ? 'dart.exe' : 'dart'), useShell: false, source: 'fvm' },
+            // flutter.bat needs a shell on Windows even by absolute path.
+            flutter: { command: path.join(root, 'bin', flutterName), useShell: win, source: 'fvm' },
+        };
+    }
+    return undefined;
+}
+
+/** [findMatchingSdk] against the real disk and environment. */
+export const findMatchingSdkReal: SdkFinder = (projectVersion, lockConstraint) => findMatchingSdk(
+    projectVersion, lockConstraint, {
+        home: os.homedir(), pathEnv: process.env.PATH, platform: process.platform,
+        readFile: realRead, exists: fs.existsSync,
+        listDirs: (dir) => {
+            try {
+                return fs.readdirSync(dir, { withFileTypes: true })
+                    .filter((e) => e.isDirectory() || e.isSymbolicLink())
+                    .map((e) => path.join(dir, e.name));
+            } catch {
+                // Cache dir absent/unreadable: simply no candidates from it.
+                return [];
+            }
+        },
+    });
+
+/** What the Explain dialog may offer for `pub get`. */
+export type PubGetChoice =
+    | { readonly kind: 'run'; readonly exe: ResolvedDart }
+    | { readonly kind: 'settings'; readonly settingKey: string };
+
+/**
+ * Decides whether `pub get` may run with [exe] for [tool]. Running is offered
+ * only with an SDK compatible with the project (the selected one, else a
+ * matched installed one); an incompatible SDK with no match yields the settings
+ * action so the dialog never offers to rewrite the lock with the wrong SDK.
+ * With no project evidence a mismatch cannot be proven (fresh project), so the
+ * selected SDK runs as before.
+ */
+export async function choosePubGetSdk(
+    tool: 'dart' | 'flutter',
+    exe: ResolvedDart,
+    evidence: { projectVersion?: string; lockConstraint?: string },
+    io: Pick<GuardIo, 'readFile' | 'probe'>,
+    findSdk: SdkFinder,
+): Promise<PubGetChoice> {
+    const { projectVersion, lockConstraint } = evidence;
+    if (!projectVersion && !lockConstraint) { return { kind: 'run', exe }; }
+    let toolVersion: string | undefined;
+    if (tool === 'dart') {
+        toolVersion = readSdkVersionFromExecutable(exe.command, io.readFile) ?? await io.probe(exe.command, exe.useShell);
+    } else if (path.isAbsolute(exe.command)) {
+        // <root>/bin/flutter -> the bundled Dart's version file.
+        const root = path.dirname(path.dirname(exe.command));
+        try {
+            toolVersion = io.readFile(path.join(root, 'bin', 'cache', 'dart-sdk', 'version')).trim() || undefined;
+        } catch {
+            // Version unreadable: treated as unknown by the compatibility check.
+        }
+    }
+    if (checkSdkCompatibility(projectVersion, lockConstraint, toolVersion, exe.source).safe) {
+        return { kind: 'run', exe };
+    }
+    const matched = findSdk(projectVersion, lockConstraint);
+    if (matched) { return { kind: 'run', exe: tool === 'dart' ? matched.dart : matched.flutter }; }
+    return { kind: 'settings', settingKey: tool === 'dart' ? 'dart.sdkPath' : 'dart.flutterSdkPath' };
+}
+
+/** Project SDK evidence (`.dart_tool/version`, lock constraint) for [cwd]'s lock root. */
+export function readSdkEvidence(
+    cwd: string,
+    stopAt: string | undefined,
+    io: Pick<GuardIo, 'readFile' | 'mtimeMs'> = realIo,
+): { projectVersion?: string; lockConstraint?: string } {
+    const lockRoot = findLockRoot(cwd, stopAt, io.mtimeMs);
+    return {
+        projectVersion: readProjectSdkVersion(lockRoot, io.readFile),
+        lockConstraint: readLockDartConstraint(lockRoot, io.readFile),
+    };
+}
+
+/** Real-disk, probe-backed IO for [choosePubGetSdk]. */
+export const realPubGetIo: Pick<GuardIo, 'readFile' | 'probe'> = { readFile: realRead, probe: realIo.probe };

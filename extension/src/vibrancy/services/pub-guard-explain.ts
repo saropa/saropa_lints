@@ -8,7 +8,7 @@
 
 import * as vscode from 'vscode';
 import { l10n } from '../../i18n/runtime';
-import { planPubGet, runPubGetWithProjectSdk } from './flutter-cli';
+import { choosePubGetAction, runPubGetWithProjectSdk } from './flutter-cli';
 import {
     buildExplainModel, buildFolderPickItems, getSkips, GuardDecision,
 } from './pub-guard-record';
@@ -54,14 +54,22 @@ export async function explainLastSkip(): Promise<void> {
     }
     const skip = await chooseSkip(all);
     if (!skip) { return; }
-    const model = buildExplainModel(skip);
+    // Decide the action first: only a compatible SDK may be offered for pub get.
+    const planned = await choosePubGetAction(skip.cwd);
+    const model = buildExplainModel(skip, undefined, planned.kind === 'run' ? 'runPubGet' : 'openSdkSettings');
     if (model.kind !== 'skip') { return; }
     const choice = await vscode.window.showInformationMessage(
         model.title, { modal: true, detail: model.detail }, model.actionLabel);
     if (choice !== model.actionLabel) { return; }
-    // A PATH-resolved SDK needs a second, explicit confirmation.
-    if (planPubGet(skip.cwd).exe.source === 'path' && !(await confirmPathPubGet())) { return; }
-    const result = await runPubGetWithProjectSdk(skip.cwd);
+    if (planned.kind === 'settings') {
+        // No compatible SDK installed: send the user to the setting that selects one.
+        await vscode.commands.executeCommand('workbench.action.openSettings', planned.settingKey);
+        return;
+    }
+    // A PATH-resolved SDK (only reachable with no project SDK evidence) needs a
+    // second, explicit confirmation.
+    if (planned.exe.source === 'path' && !(await confirmPathPubGet())) { return; }
+    const result = await runPubGetWithProjectSdk(skip.cwd, planned.exe);
     if (result.success) {
         void vscode.window.showInformationMessage(l10n('pubGuard.explain.pubGetDone'));
     } else {

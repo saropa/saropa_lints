@@ -29,6 +29,8 @@
       "folder": "Project folder: {cwd}",
       "time": "Skipped at: {time}",
       "runPubGet": "Run pub get with project SDK",
+      "openSettings": "Open SDK settings",
+      "noMatchingSdk": "No installed SDK matching the project was found. Set dart.flutterSdkPath or dart.sdkPath to one that does.",
       "pubGetDone": "pub get finished with the project SDK.",
       "pubGetFailed": "pub get failed: {error}",
       "pickFolder": "Choose a project folder to explain",

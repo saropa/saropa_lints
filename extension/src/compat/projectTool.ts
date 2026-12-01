@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import type { ResolvedDart } from '../debug/lspResolution';
 import { l10n } from '../i18n/runtime';
 import {
-  describeGuard, guardPubCommand, resolveDartForProject, resolveFlutterForProject, shellSafeCommand,
+  describeGuard, findMatchingSdkReal, guardPubCommand, resolveDartForProject, resolveFlutterForProject, shellSafeCommand,
   workspaceFolderOf, type SdkGuardResult,
 } from '../vibrancy/services/sdk-toolchain';
 import { findFvmPin, type FvmPin } from './fvmPin';
@@ -111,7 +111,7 @@ export interface AutoRunDeps extends ProjectToolDeps {
 const realAutoDeps: AutoRunDeps = {
   ...realDeps,
   // Not recorded: these skips must not replace Vibrancy's "last skip" record.
-  guard: (root, exe) => guardPubCommand(root, exe, { stopAt: workspaceFolderOf(root), record: false }),
+  guard: (root, exe) => guardPubCommand(root, exe, { stopAt: workspaceFolderOf(root), record: false, findSdk: findMatchingSdkReal }),
 };
 
 /**
@@ -143,6 +143,10 @@ export async function autoProjectToolSpawn(
     }
     if (!guard.safe) {
       return { ok: false, reason: l10n('compat.sdk.autoRunSkipped', { reason: describeGuard(guard) }) };
+    }
+    // The guard found an installed SDK matching the project: run with that one.
+    if (guard.sdk) {
+      return { ok: true, spawn: toSpawn(tool === 'dart' ? guard.sdk.dart : guard.sdk.flutter, tool, pathShell) };
     }
   }
   return { ok: true, spawn: toSpawn(sdk.exe, tool, pathShell) };

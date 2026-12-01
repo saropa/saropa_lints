@@ -12,7 +12,7 @@ import { parseDepSpecs, usesFlutterSdk } from './pub-dep-specs';
 import type { ResolvedDart } from '../../debug/lspResolution';
 import {
     describeGuard, guardPubCommand, resolveDartForProject, workspaceFolderOf, resolveFlutterForProject,
-    shellSafeCommand,
+    shellSafeCommand, findMatchingSdkReal, choosePubGetSdk, readSdkEvidence, realPubGetIo, type PubGetChoice,
 } from './sdk-toolchain';
 import { resolveProjectTool } from '../../compat/projectTool';
 
@@ -99,14 +99,15 @@ async function runDartCommand(
     const sdk = resolveProjectTool(cwd, 'dart');
     if (!sdk.ok) return { success: false, output: '', errorMessage: sdk.reason };
     const dart = sdk.exe;
-    const guard = await guardPubCommand(cwd, dart, { stopAt: workspaceFolderOf(cwd) });
+    const guard = await guardPubCommand(cwd, dart, { stopAt: workspaceFolderOf(cwd), findSdk: findMatchingSdkReal });
     if (!guard.safe) {
         // The guard already recorded this skip (status-bar item + "Explain Last
         // Vibrancy Skip"); the same localized text is the failure reason.
         const reason = describeGuard(guard);
         return { success: false, output: '', errorMessage: reason };
     }
-    return spawnCommand(dart, args, cwd, timeout);
+    // A matched installed SDK replaces the selected one that did not fit.
+    return spawnCommand(guard.sdk?.dart ?? dart, args, cwd, timeout);
 }
 
 /**
@@ -173,8 +174,26 @@ export function planPubGet(cwd: string): PubGetPlan {
  * user-initiated remedy for a guard skip, so it is deliberately NOT guarded:
  * rewriting the lock is its job.
  */
-export function runPubGetWithProjectSdk(cwd: string): Promise<CommandResult> {
+export function runPubGetWithProjectSdk(cwd: string, exe?: ResolvedDart): Promise<CommandResult> {
+    // An SDK already vetted by [choosePubGetAction] (possibly a matched one) runs as is.
+    if (exe) { return spawnCommand(exe, ['pub', 'get'], cwd, 120_000); }
     // Same tool choice as planPubGet, resolved with the FVM-cache step so an
     // unlinked pin still runs its own SDK (or refuses when not installed).
     return spawnProjectTool(planPubGet(cwd).tool, ['pub', 'get'], cwd, 120_000);
+}
+
+/**
+ * What the Explain dialog may offer for [cwd]: run `pub get` with a compatible
+ * SDK (selected or matched), or open the SDK settings when the selected SDK does
+ * not fit the project and no installed SDK does. Why: offering to run with a
+ * mismatched SDK is exactly what rewrote pubspec.lock with the wrong SDK.
+ */
+export async function choosePubGetAction(cwd: string): Promise<PubGetChoice> {
+    const plan = planPubGet(cwd);
+    // Same resolution (incl. the FVM cache step) the run itself uses.
+    const sdk = resolveProjectTool(cwd, plan.tool);
+    // A pin that is not installed: let the run report its own localized refusal.
+    if (!sdk.ok) { return { kind: 'run', exe: plan.exe }; }
+    return choosePubGetSdk(
+        plan.tool, sdk.exe, readSdkEvidence(cwd, workspaceFolderOf(cwd)), realPubGetIo, findMatchingSdkReal);
 }

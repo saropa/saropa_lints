@@ -94,6 +94,8 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 
 ### Fixed (Extension)
 
+- **Package Vibrancy**: a pub query skipped because the selected SDK differs from the project's SDK now looks for an installed matching SDK (the Flutter on PATH or the FVM cache) and uses it for that run. When none exists, "Explain Last Vibrancy Skip" offers "Open SDK settings" instead of running pub get with the mismatched SDK.
+
 - A skipped Package Vibrancy pub query no longer adds a second item to the footer; it shows as a problem row in the Saropa status bar item, with an Explain link that opens the same details and Run pub get with project SDK action.
 
 ### Fixed

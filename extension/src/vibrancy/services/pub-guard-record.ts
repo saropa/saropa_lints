@@ -123,7 +123,12 @@ export type ExplainModel =
         readonly title: string;
         readonly detail: string;
         readonly actionLabel: string;
+        /** Which action the button performs. */
+        readonly action: ExplainActionKind;
     };
+
+/** `runPubGet`: run pub get with a compatible SDK. `openSdkSettings`: no compatible SDK; point at the settings. */
+export type ExplainActionKind = 'runPubGet' | 'openSdkSettings';
 
 /**
  * Pure builder for the command's content: a "nothing recorded" message when no
@@ -133,13 +138,18 @@ export type ExplainModel =
 export function buildExplainModel(
     d: GuardDecision | undefined,
     formatTime?: (ms: number) => string,
+    action: ExplainActionKind = 'runPubGet',
 ): ExplainModel {
     if (!d) { return { kind: 'none', message: l10n('pubGuard.explain.none') }; }
+    const settings = action === 'openSdkSettings';
     return {
         kind: 'skip',
         title: l10n('pubGuard.explain.title'),
-        detail: formatDecision(d, formatTime),
-        actionLabel: l10n('pubGuard.explain.runPubGet'),
+        // Without a compatible SDK the dialog says so, so the settings button is not a mystery.
+        detail: formatDecision(d, formatTime) + (settings ? `\n${l10n('pubGuard.explain.noMatchingSdk')}` : ''),
+        // A mismatched SDK must never be offered for pub get (it rewrites the lock).
+        actionLabel: l10n(settings ? 'pubGuard.explain.openSettings' : 'pubGuard.explain.runPubGet'),
+        action,
     };
 }
 
