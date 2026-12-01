@@ -618,18 +618,49 @@ export interface SdkSearchEnv {
     readonly exists: (p: string) => boolean;
     /** Full paths of the sub-directories of [dir]; empty when it does not exist. */
     readonly listDirs: (dir: string) => string[];
+    /**
+     * Environment variables that relocate or default the FVM cache. Optional so
+     * callers that predate them keep compiling; absent means "not set".
+     * `fvmCachePath` = FVM_CACHE_PATH, `fvmHome` = FVM_HOME, `localAppData` =
+     * LOCALAPPDATA (Windows' default FVM location).
+     */
+    readonly fvmCachePath?: string;
+    readonly fvmHome?: string;
+    readonly localAppData?: string;
 }
 
 /** Finds an SDK matching the project evidence, or undefined. */
 export type SdkFinder = (projectVersion: string | undefined, lockConstraint: string | undefined) => MatchedSdk | undefined;
 
 /**
+ * Whether an installed SDK's Dart [version] counts as the project's version.
+ *
+ * Deliberately an EXACT string comparison against `.dart_tool/version`, with
+ * prereleases NOT loosened (3.9.0-dev is not treated as 3.9.0). pub compares
+ * that file against the running SDK's version verbatim; if this search accepted
+ * 3.9.0 for a project resolved with 3.9.0-dev, pub would still see a different
+ * SDK and re-resolve, rewriting pubspec.lock, which is the exact outcome the
+ * guard exists to prevent. SemVer `+build` metadata is likewise left alone: it
+ * is part of the string pub compares, and no trivially safe equivalence exists.
+ * With only a lock constraint the semver range check applies (pub's own rule).
+ */
+function sdkVersionMatches(
+    version: string,
+    projectVersion: string | undefined,
+    lockConstraint: string | undefined,
+): boolean {
+    if (projectVersion) { return version === projectVersion; }
+    return satisfiesDartConstraint(version, lockConstraint ?? '') === true;
+}
+
+/**
  * Searches installed Flutter SDKs for one whose bundled Dart matches the
- * project (equal to `.dart_tool/version`, else satisfying the lock constraint).
- * Candidates: the `flutter` found on PATH, then every FVM cache entry. Versions
- * come from the SDK's `version` file; no process is ever spawned, so the search
- * is cheap and side-effect free. Nothing is persisted or configured: the caller
- * uses the match for this run only.
+ * project (see [sdkVersionMatches]). Candidates, in order: the `flutter` found
+ * on PATH (labeled `flutterPath`), then every FVM cache entry (labeled `fvm`)
+ * under FVM_CACHE_PATH, FVM_HOME, the Windows default %LOCALAPPDATA%/fvm and
+ * the home-directory defaults. Versions come from the SDK's `version` file; no
+ * process is ever spawned, so the search is cheap and side-effect free. Nothing
+ * is persisted or configured: the caller uses the match for this run only.
  */
 export function findMatchingSdk(
     projectVersion: string | undefined,
@@ -639,38 +670,51 @@ export function findMatchingSdk(
     // No evidence about the project's SDK means nothing can be called a match.
     if (!projectVersion && !lockConstraint) { return undefined; }
     const win = env.platform === 'win32';
+    // Join with the TARGET platform's rules so a Windows-style layout is built
+    // correctly (and testable) whatever OS the extension host runs on.
+    const p = win ? path.win32 : path;
     const flutterName = win ? 'flutter.bat' : 'flutter';
-    const roots: string[] = [];
+    // root -> how it was found; first discovery wins so a PATH hit keeps its own label.
+    const roots = new Map<string, 'flutterPath' | 'fvm'>();
     // A flutter on PATH lives at <root>/bin/flutter.
     for (const dir of (env.pathEnv ?? '').split(win ? ';' : ':').filter(Boolean)) {
-        if (env.exists(path.join(dir, flutterName))) { roots.push(path.dirname(dir)); }
-    }
-    // FVM keeps each installed version in its own directory under these caches.
-    if (env.home) {
-        for (const cache of [path.join(env.home, 'fvm', 'versions'), path.join(env.home, '.fvm', 'versions')]) {
-            roots.push(...env.listDirs(cache));
+        if (env.exists(p.join(dir, flutterName)) && !roots.has(p.dirname(dir))) {
+            roots.set(p.dirname(dir), 'flutterPath');
         }
     }
-    for (const root of new Set(roots)) {
-        const dartSdk = path.join(root, 'bin', 'cache', 'dart-sdk');
+    // FVM keeps each installed version in its own directory under a `versions` dir.
+    // Env overrides first: they are the user's explicit statement of where FVM lives.
+    const caches: string[] = [];
+    if (env.fvmCachePath) { caches.push(p.join(env.fvmCachePath, 'versions')); }
+    if (env.fvmHome) { caches.push(p.join(env.fvmHome, 'versions')); }
+    // FVM's default on Windows is under %LOCALAPPDATA%, not the profile folder.
+    if (env.localAppData) { caches.push(p.join(env.localAppData, 'fvm', 'versions')); }
+    if (env.home) {
+        caches.push(p.join(env.home, 'fvm', 'versions'), p.join(env.home, '.fvm', 'versions'));
+    }
+    for (const cache of caches) {
+        for (const dir of env.listDirs(cache)) {
+            if (!roots.has(dir)) { roots.set(dir, 'fvm'); }
+        }
+    }
+    for (const [root, source] of roots) {
+        const dartSdk = p.join(root, 'bin', 'cache', 'dart-sdk');
         let version: string;
         try {
-            version = env.readFile(path.join(dartSdk, 'version')).trim();
+            version = env.readFile(p.join(dartSdk, 'version')).trim();
         } catch {
             // Not a Flutter SDK root (or Dart not yet downloaded): not a candidate.
             continue;
         }
-        if (!version) { continue; }
-        const ok = projectVersion ? version === projectVersion
-            : satisfiesDartConstraint(version, lockConstraint ?? '') === true;
-        if (!ok) { continue; }
+        if (!version || !sdkVersionMatches(version, projectVersion, lockConstraint)) { continue; }
         return {
             flutterRoot: root, version,
-            // 'fvm' marks an SDK chosen by this search (also used for a PATH hit): it is not
-            // a user setting, and the source label is only shown in the recorded outcome.
-            dart: { command: path.join(dartSdk, 'bin', win ? 'dart.exe' : 'dart'), useShell: false, source: 'fvm' },
+            // The source records how the SDK was FOUND, not a user setting: a PATH hit is
+            // 'flutterPath' (never mislabeled as an FVM pin). The label is only shown in
+            // the recorded outcome.
+            dart: { command: p.join(dartSdk, 'bin', win ? 'dart.exe' : 'dart'), useShell: false, source },
             // flutter.bat needs a shell on Windows even by absolute path.
-            flutter: { command: path.join(root, 'bin', flutterName), useShell: win, source: 'fvm' },
+            flutter: { command: p.join(root, 'bin', flutterName), useShell: win, source },
         };
     }
     return undefined;
@@ -680,6 +724,8 @@ export function findMatchingSdk(
 export const findMatchingSdkReal: SdkFinder = (projectVersion, lockConstraint) => findMatchingSdk(
     projectVersion, lockConstraint, {
         home: os.homedir(), pathEnv: process.env.PATH, platform: process.platform,
+        fvmCachePath: process.env.FVM_CACHE_PATH, fvmHome: process.env.FVM_HOME,
+        localAppData: process.env.LOCALAPPDATA,
         readFile: realRead, exists: fs.existsSync,
         listDirs: (dir) => {
             try {
@@ -695,7 +741,14 @@ export const findMatchingSdkReal: SdkFinder = (projectVersion, lockConstraint) =
 
 /** What the Explain dialog may offer for `pub get`. */
 export type PubGetChoice =
-    | { readonly kind: 'run'; readonly exe: ResolvedDart }
+    | {
+        readonly kind: 'run'; readonly exe: ResolvedDart;
+        /**
+         * Set only when [exe] came from the installed-SDK search because the selected
+         * SDK did not fit: the dialog may then offer to persist that SDK.
+         */
+        readonly matched?: MatchedSdk;
+    }
     | { readonly kind: 'settings'; readonly settingKey: string };
 
 /**
@@ -731,7 +784,7 @@ export async function choosePubGetSdk(
         return { kind: 'run', exe };
     }
     const matched = findSdk(projectVersion, lockConstraint);
-    if (matched) { return { kind: 'run', exe: tool === 'dart' ? matched.dart : matched.flutter }; }
+    if (matched) { return { kind: 'run', exe: tool === 'dart' ? matched.dart : matched.flutter, matched }; }
     return { kind: 'settings', settingKey: tool === 'dart' ? 'dart.sdkPath' : 'dart.flutterSdkPath' };
 }
 
@@ -750,3 +803,82 @@ export function readSdkEvidence(
 
 /** Real-disk, probe-backed IO for [choosePubGetSdk]. */
 export const realPubGetIo: Pick<GuardIo, 'readFile' | 'probe'> = { readFile: realRead, probe: realIo.probe };
+
+/** A workspace-folder setting to write: Dart-Code key (under `dart.`) and the SDK root value. */
+export interface SdkSettingWrite {
+    /** Full setting id, e.g. `dart.flutterSdkPath` (shown in the confirmation). */
+    readonly settingId: string;
+    /** Key inside the `dart` configuration section. */
+    readonly key: 'sdkPath' | 'flutterSdkPath';
+    readonly value: string;
+}
+
+/**
+ * Which setting and value pin [matched] for a [tool] project. Why two shapes:
+ * Dart-Code expects `dart.flutterSdkPath` to be the Flutter SDK ROOT and
+ * `dart.sdkPath` the Dart SDK root (the `dart-sdk` folder bundled in Flutter),
+ * so a Flutter project gets the former and a pure-Dart project the latter.
+ */
+export function sdkSettingFor(tool: 'dart' | 'flutter', matched: MatchedSdk): SdkSettingWrite {
+    return tool === 'flutter'
+        ? { settingId: 'dart.flutterSdkPath', key: 'flutterSdkPath', value: matched.flutterRoot }
+        : {
+            settingId: 'dart.sdkPath', key: 'sdkPath',
+            value: path.join(matched.flutterRoot, 'bin', 'cache', 'dart-sdk'),
+        };
+}
+
+/** Collaborators for [useMatchedSdk]; every side effect is injected so the flow is unit-testable. */
+export interface UseSdkDeps {
+    /** One modal confirmation naming the path and the setting; true = proceed. */
+    readonly confirm: (setting: string, sdkPath: string) => Promise<boolean>;
+    /** Writes the workspace-FOLDER-scoped setting; rejects on failure. */
+    readonly writeSetting: (key: SdkSettingWrite['key'], value: string) => Promise<void>;
+    readonly resetCache: () => void;
+    /** Triggers the Vibrancy rescan so the skip is re-evaluated with the new SDK. */
+    readonly rescan: () => PromiseLike<unknown> | void;
+    /** Visible outcome (no silent async). */
+    readonly notify: (level: 'info' | 'warning', message: string) => void;
+}
+
+/**
+ * "Use this SDK for the workspace". Nothing is written unless [UseSdkDeps.confirm]
+ * resolves true; cancel is a clean no-op. After a successful write the probe
+ * cache is dropped (a cached `dart --version` for the old SDK must not validate
+ * the new one) and a rescan is triggered; every non-cancel outcome is announced.
+ */
+export async function useMatchedSdk(
+    tool: 'dart' | 'flutter',
+    matched: MatchedSdk,
+    deps: UseSdkDeps,
+): Promise<'applied' | 'cancelled' | 'failed'> {
+    const write = sdkSettingFor(tool, matched);
+    if (!(await deps.confirm(write.settingId, write.value))) { return 'cancelled'; }
+    try {
+        await deps.writeSetting(write.key, write.value);
+    } catch (e) {
+        // A rejected write (read-only settings file, no folder) must be visible, not swallowed.
+        deps.notify('warning', l10n('pubGuard.useSdk.failed', {
+            setting: write.settingId, error: e instanceof Error ? e.message : String(e),
+        }));
+        return 'failed';
+    }
+    deps.resetCache();
+    deps.notify('info', l10n('pubGuard.useSdk.done', { setting: write.settingId, path: write.value }));
+    await deps.rescan();
+    return 'applied';
+}
+
+/**
+ * Real settings writer: updates `dart.<key>` at WORKSPACE-FOLDER scope for the
+ * folder containing [cwd]. Folder scope (not user/workspace) so one project's
+ * pinned SDK never leaks into another folder of a multi-root workspace.
+ */
+export async function writeFolderSdkSetting(cwd: string, key: SdkSettingWrite['key'], value: string): Promise<void> {
+    const vscode = tryVscode();
+    const folder = workspaceFolderOf(cwd);
+    // Folder-scoped writes need an open folder to attach to; refuse rather than guess a scope.
+    if (!vscode || !folder) { throw new Error(l10n('pubGuard.useSdk.noFolder')); }
+    await vscode.workspace.getConfiguration('dart', vscode.Uri.file(folder))
+        .update(key, value, vscode.ConfigurationTarget.WorkspaceFolder);
+}

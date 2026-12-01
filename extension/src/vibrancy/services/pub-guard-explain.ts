@@ -8,7 +8,10 @@
 
 import * as vscode from 'vscode';
 import { l10n } from '../../i18n/runtime';
-import { choosePubGetAction, runPubGetWithProjectSdk } from './flutter-cli';
+import { choosePubGetAction, planPubGet, runPubGetWithProjectSdk } from './flutter-cli';
+import {
+    MatchedSdk, resetProbeCache, useMatchedSdk, writeFolderSdkSetting,
+} from './sdk-toolchain';
 import {
     buildExplainModel, buildFolderPickItems, getSkips, GuardDecision,
 } from './pub-guard-record';
@@ -40,6 +43,34 @@ async function confirmPathPubGet(): Promise<boolean> {
     return choice === run;
 }
 
+/** Command that starts a Package Vibrancy scan (registered by the Vibrancy activation). */
+const RESCAN_COMMAND = 'saropaLints.packageVibrancy.scan';
+
+/**
+ * "Use this SDK for the workspace": one modal confirmation naming the SDK path
+ * and the setting, then the folder-scoped write, probe-cache reset, rescan and a
+ * visible outcome message. All sequencing lives in [useMatchedSdk] (unit-tested);
+ * this only binds it to VS Code UI and settings.
+ */
+async function applyMatchedSdk(cwd: string, matched: MatchedSdk): Promise<void> {
+    await useMatchedSdk(planPubGet(cwd).tool, matched, {
+        confirm: async (setting, sdkPath) => {
+            const use = l10n('pubGuard.useSdk.confirmButton');
+            const choice = await vscode.window.showWarningMessage(
+                l10n('pubGuard.useSdk.confirm', { setting, path: sdkPath }), { modal: true }, use);
+            return choice === use;
+        },
+        writeSetting: (key, value) => writeFolderSdkSetting(cwd, key, value),
+        resetCache: resetProbeCache,
+        rescan: () => vscode.commands.executeCommand(RESCAN_COMMAND),
+        notify: (level, message) => {
+            void (level === 'info'
+                ? vscode.window.showInformationMessage(message)
+                : vscode.window.showWarningMessage(message));
+        },
+    });
+}
+
 /**
  * Runs the command: show the recorded decision in a modal, and on request run
  * `pub get` with the project's own SDK (dart or flutter by project type). That
@@ -56,10 +87,19 @@ export async function explainLastSkip(): Promise<void> {
     if (!skip) { return; }
     // Decide the action first: only a compatible SDK may be offered for pub get.
     const planned = await choosePubGetAction(skip.cwd);
-    const model = buildExplainModel(skip, undefined, planned.kind === 'run' ? 'runPubGet' : 'openSdkSettings');
+    // A match found by the SDK search (selected SDK did not fit) also gets the
+    // "use this SDK for the workspace" button; without a match only the settings button exists.
+    const matched = planned.kind === 'run' ? planned.matched : undefined;
+    const model = buildExplainModel(
+        skip, undefined, planned.kind === 'run' ? 'runPubGet' : 'openSdkSettings', matched?.flutterRoot);
     if (model.kind !== 'skip') { return; }
+    const buttons = model.secondary ? [model.actionLabel, model.secondary.label] : [model.actionLabel];
     const choice = await vscode.window.showInformationMessage(
-        model.title, { modal: true, detail: model.detail }, model.actionLabel);
+        model.title, { modal: true, detail: model.detail }, ...buttons);
+    if (matched && model.secondary && choice === model.secondary.label) {
+        await applyMatchedSdk(skip.cwd, matched);
+        return;
+    }
     if (choice !== model.actionLabel) { return; }
     if (planned.kind === 'settings') {
         // No compatible SDK installed: send the user to the setting that selects one.

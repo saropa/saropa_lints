@@ -79,6 +79,7 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 
 ### Added (Extension)
 
+- **Package Vibrancy**: when a pub query is skipped and an installed SDK matching the project exists, "Explain Last Vibrancy Skip" offers "Use this SDK for the workspace". After one confirmation it saves that SDK to the project folder's Dart settings and rescans.
 - A What's New in Packages row in the Editor dashboards sidebar opens a list of package changes that touch your code, with Mark reviewed, Done, Dismiss, Show where I use this and Write report actions; turn it off with `saropaLints.packageApi.enabled`.
 - After `pubspec.lock` changes, a notice offers to open What's New and refreshes only the changed packages in the background; turn that refresh off with `saropaLints.packageApi.refreshAfterLockChange`.
 - Other extensions can read package API status, usage, surfaces and diffs through `SaropaLintsApi.packages`, and Saropa Utils findings, when that extension is installed, appear beside the list; no action required.
@@ -94,6 +95,7 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 
 ### Fixed (Extension)
 
+- **Package Vibrancy**: the installed-SDK search now also checks the `FVM_CACHE_PATH` and `FVM_HOME` locations and the Windows default FVM folder, and an SDK found through the Flutter on PATH is labeled "flutter on PATH" instead of "FVM pin". Prerelease Dart versions still match only an identical prerelease.
 - **Package Vibrancy**: a pub query skipped because the selected SDK differs from the project's SDK now looks for an installed matching SDK (the Flutter on PATH or the FVM cache) and uses it for that run. When none exists, "Explain Last Vibrancy Skip" offers "Open SDK settings" instead of running pub get with the mismatched SDK.
 - A skipped Package Vibrancy pub query no longer adds a second item to the footer; it shows as a problem row in the Saropa status bar item, with an Explain link that opens Explain Last Vibrancy Skip.
 

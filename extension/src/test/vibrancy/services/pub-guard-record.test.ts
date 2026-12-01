@@ -6,7 +6,7 @@
 import * as assert from 'assert';
 import {
     GuardDecision, recordGuardOutcome, getSkips, clearSkips, onGuardOutcome,
-    formatDecision, buildExplainModel, buildFolderPickItems, ruleName,
+    formatDecision, buildExplainModel, buildFolderPickItems, ruleName, sourceLabel,
 } from '../../../vibrancy/services/pub-guard-record';
 import { l10n } from '../../../i18n/runtime';
 import { guardPubCommand, GuardIo } from '../../../vibrancy/services/sdk-toolchain';
@@ -103,6 +103,28 @@ describe('pub-guard-record', () => {
         assert.ok(m.kind === 'skip' && m.actionLabel === l10n('pubGuard.explain.openSettings'));
         assert.ok(m.kind === 'skip' && m.actionLabel !== l10n('pubGuard.explain.runPubGet'));
         assert.ok(m.kind === 'skip' && m.detail.includes(l10n('pubGuard.explain.noMatchingSdk')));
+    });
+
+    it('flutterPath source has its own label, distinct from the FVM one', () => {
+        assert.strictEqual(sourceLabel('flutterPath'), l10n('pubGuard.source.flutterPath'));
+        assert.notStrictEqual(sourceLabel('flutterPath'), sourceLabel('fvm'));
+        assert.ok(formatDecision(decision({ sdkSource: 'flutterPath' }), () => 'T').includes(sourceLabel('flutterPath')));
+    });
+
+    it('offers the use-this-SDK action alongside run pub get when a matching SDK exists', () => {
+        const m = buildExplainModel(decision(), () => 'T', 'runPubGet', '/fvm/versions/3.8.1');
+        assert.ok(m.kind === 'skip');
+        assert.strictEqual(m.action, 'runPubGet');
+        assert.strictEqual(m.secondary?.action, 'useMatchedSdk');
+        assert.strictEqual(m.secondary?.label, l10n('pubGuard.explain.useSdk'));
+        assert.ok(m.detail.includes('/fvm/versions/3.8.1'));
+    });
+
+    it('offers no use-this-SDK action without a match, or alongside the settings action', () => {
+        const none = buildExplainModel(decision(), () => 'T');
+        assert.ok(none.kind === 'skip' && none.secondary === undefined);
+        const settings = buildExplainModel(decision(), () => 'T', 'openSdkSettings');
+        assert.ok(settings.kind === 'skip' && settings.secondary === undefined);
     });
 
     it('defaults to the run pub get action', () => {

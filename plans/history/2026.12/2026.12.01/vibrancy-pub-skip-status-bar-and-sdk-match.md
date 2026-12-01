@@ -26,3 +26,27 @@ From `extension/`: `npx tsc --noEmit -p .` clean; `npx tsc -p tsconfig.test.json
 - Visual verification in the Extension Development Host (F5) has NOT happened: the Problems row, Explain link and "Open SDK settings" dialog have not been seen in light or dark themes, with or without a matching installed SDK.
 - Locale catalogs were not regenerated; `extension/scripts/generate_translations.py` is a publish-time step. New keys `pubGuard.explain.openSettings`, `pubGuard.explain.noMatchingSdk`, `problem.pubSkipped` and `problem.explainPubSkip` are English-only in translated locales until then.
 - The SDK search was exercised only against an injected fake filesystem, not a real Windows FVM install.
+
+## Finish Report (2026-12-01)
+
+Addendum covering the SDK search hardening and the "Use this SDK for the workspace" action.
+
+### Changes
+
+- SDK search: candidates now include `FVM_CACHE_PATH/versions`, `FVM_HOME/versions` and the Windows default `%LOCALAPPDATA%vmersions`, in addition to the home-directory defaults. Environment values are injected through `SdkSearchEnv`; joins use the target platform's path rules so Windows layouts are tested on any host.
+- Relabel: an SDK found through the `flutter` on PATH now carries source `flutterPath` (new `pubGuard.source.flutterPath` key, "flutter on PATH") instead of `fvm`. The union was widened in `ResolvedDart`, `GuardSdkSource` and `sourceLabel`; all consumers compile, and none treat `flutterPath` as a bare PATH tool.
+- Prerelease matching deliberately NOT loosened. pub compares `.dart_tool/version` verbatim, so treating `3.9.0-dev` as `3.9.0` would let pub re-resolve and rewrite `pubspec.lock`, defeating the guard. SemVer `+build` metadata is also left exact, because no trivially safe equivalence exists. The decision is documented at `sdkVersionMatches` and covered by a test.
+- New action: when the SDK search finds a match for a skipped folder, the Explain dialog shows a second button, "Use this SDK for the workspace". One modal confirmation names the setting and path; confirming writes `dart.flutterSdkPath` (Flutter SDK root, Flutter projects) or `dart.sdkPath` (bundled `dart-sdk` root, Dart projects) at workspace-folder scope, resets the probe cache, shows an outcome message and runs `saropaLints.packageVibrancy.scan`. Cancel does nothing; a failed write is reported as a warning. Without a match the existing "Open SDK settings" action is unchanged.
+- The sequencing is `useMatchedSdk` with injected collaborators; `buildExplainModel` carries the optional `secondary` action of kind `useMatchedSdk`.
+
+### Verification
+
+- `npx tsc --noEmit -p .` and `npx tsc -p tsconfig.test.json` clean.
+- Scoped mocha (sdk-toolchain, pub-guard-record, statusBarTooltip, sidebarToggleLabel): 134 passing.
+
+### Not verified
+
+- Visual verification in the Extension Development Host (F5) has NOT happened: the second dialog button, the confirmation modal and the outcome message have not been seen in light or dark themes.
+- The real folder-scoped settings write (`writeFolderSdkSetting`) and the command-bound UI wiring in `pub-guard-explain.ts` are not covered by unit tests; only the injected flow is.
+- Locale catalogs were not regenerated; the new keys (`pubGuard.source.flutterPath`, `pubGuard.explain.useSdk`, `pubGuard.explain.matchingSdk`, `pubGuard.useSdk.*`) are English-only in translated locales until the publish-time regeneration.
+- The new search locations were exercised only against an injected fake filesystem, not a real Windows FVM install.

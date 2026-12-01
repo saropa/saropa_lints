@@ -12,7 +12,7 @@
 import { l10n } from '../../i18n/runtime';
 
 /** Where the selected SDK was resolved from (mirrors ResolvedDart['source']). */
-export type GuardSdkSource = 'dart.sdkPath' | 'dart.flutterSdkPath' | 'fvm' | 'path';
+export type GuardSdkSource = 'dart.sdkPath' | 'dart.flutterSdkPath' | 'fvm' | 'path' | 'flutterPath';
 
 /** Where the project's own SDK version evidence came from. */
 export type ProjectVersionSource = 'dartToolVersion' | 'lockConstraint' | 'none';
@@ -85,7 +85,11 @@ export function ruleName(reasonKey: string): string {
     return l10n(reasonKey.replace(/^pubGuard\./, 'pubGuard.rule.'));
 }
 
-/** Localized label for where the SDK was resolved from. */
+/**
+ * Localized label for where the SDK was resolved from. `fvm`, `path` and
+ * `flutterPath` map straight onto their `pubGuard.source.*` keys; only the two
+ * dotted setting names need a camelCase key.
+ */
 export function sourceLabel(source: GuardSdkSource): string {
     return l10n(`pubGuard.source.${source === 'dart.sdkPath' ? 'dartSdkPath'
         : source === 'dart.flutterSdkPath' ? 'flutterSdkPath' : source}`);
@@ -125,10 +129,19 @@ export type ExplainModel =
         readonly actionLabel: string;
         /** Which action the button performs. */
         readonly action: ExplainActionKind;
+        /**
+         * Optional second button, present only when an installed SDK matching the
+         * project was found: persist it as the workspace folder's SDK.
+         */
+        readonly secondary?: { readonly action: 'useMatchedSdk'; readonly label: string };
     };
 
-/** `runPubGet`: run pub get with a compatible SDK. `openSdkSettings`: no compatible SDK; point at the settings. */
-export type ExplainActionKind = 'runPubGet' | 'openSdkSettings';
+/**
+ * `runPubGet`: run pub get with a compatible SDK. `openSdkSettings`: no compatible
+ * SDK; point at the settings. `useMatchedSdk`: write the matched SDK to the
+ * workspace folder's settings (always behind a confirmation).
+ */
+export type ExplainActionKind = 'runPubGet' | 'openSdkSettings' | 'useMatchedSdk';
 
 /**
  * Pure builder for the command's content: a "nothing recorded" message when no
@@ -139,17 +152,27 @@ export function buildExplainModel(
     d: GuardDecision | undefined,
     formatTime?: (ms: number) => string,
     action: ExplainActionKind = 'runPubGet',
+    matchedSdkRoot?: string,
 ): ExplainModel {
     if (!d) { return { kind: 'none', message: l10n('pubGuard.explain.none') }; }
     const settings = action === 'openSdkSettings';
+    // The extra action is only meaningful when the search found an SDK: without a
+    // path there is nothing to write, so no button is offered (the settings button
+    // remains the way out).
+    const useSdk = matchedSdkRoot !== undefined && !settings;
+    let detail = formatDecision(d, formatTime);
+    // Without a compatible SDK the dialog says so, so the settings button is not a mystery.
+    if (settings) { detail += `\n${l10n('pubGuard.explain.noMatchingSdk')}`; }
+    // Name the SDK the extra button would write, so the choice is informed before the confirm dialog.
+    if (useSdk) { detail += `\n${l10n('pubGuard.explain.matchingSdk', { path: matchedSdkRoot })}`; }
     return {
         kind: 'skip',
         title: l10n('pubGuard.explain.title'),
-        // Without a compatible SDK the dialog says so, so the settings button is not a mystery.
-        detail: formatDecision(d, formatTime) + (settings ? `\n${l10n('pubGuard.explain.noMatchingSdk')}` : ''),
+        detail,
         // A mismatched SDK must never be offered for pub get (it rewrites the lock).
         actionLabel: l10n(settings ? 'pubGuard.explain.openSettings' : 'pubGuard.explain.runPubGet'),
         action,
+        ...(useSdk ? { secondary: { action: 'useMatchedSdk' as const, label: l10n('pubGuard.explain.useSdk') } } : {}),
     };
 }
 

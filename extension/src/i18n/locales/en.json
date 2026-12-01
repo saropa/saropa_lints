@@ -10,7 +10,8 @@
       "dartSdkPath": "setting dart.sdkPath",
       "flutterSdkPath": "setting dart.flutterSdkPath",
       "fvm": "FVM pin (.fvm/flutter_sdk)",
-      "path": "PATH"
+      "path": "PATH",
+      "flutterPath": "flutter on PATH"
     },
     "projectSource": {
       "dartToolVersion": ".dart_tool/version",
@@ -31,11 +32,20 @@
       "runPubGet": "Run pub get with project SDK",
       "openSettings": "Open SDK settings",
       "noMatchingSdk": "No installed SDK matching the project was found. Set dart.flutterSdkPath or dart.sdkPath to one that does.",
+      "matchingSdk": "Installed SDK matching the project: {path}",
+      "useSdk": "Use this SDK for the workspace",
       "pubGetDone": "pub get finished with the project SDK.",
       "pubGetFailed": "pub get failed: {error}",
       "pickFolder": "Choose a project folder to explain",
       "pathConfirm": "The selected SDK comes from PATH, which is the setup that rewrote pubspec.lock with the wrong SDK. Run pub get anyway?",
       "pathConfirmRun": "Run pub get anyway"
+    },
+    "useSdk": {
+      "confirm": "Set {setting} to {path} for this workspace folder? This writes the folder's VS Code settings and rescans Package Vibrancy.",
+      "confirmButton": "Use this SDK",
+      "done": "{setting} set to {path}. Rescanning Package Vibrancy.",
+      "failed": "Could not set {setting}: {error}",
+      "noFolder": "The project is not inside an open workspace folder."
     },
     "constraintNotSatisfied": "{name} is locked at {version}, which does not satisfy the constraint {constraint} in pubspec.yaml, so pub would re-resolve dependencies.",
     "constraintUnverifiable": "A dependency in pubspec.yaml could not be checked against pubspec.lock (git, custom or unparseable constraint), so pub may re-resolve dependencies.",

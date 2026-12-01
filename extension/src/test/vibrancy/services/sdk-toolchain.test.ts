@@ -14,6 +14,7 @@ import {
     checkSdkCompatibility, checkFreshness, findSdkBase, findLockRoot, guardPubCommand,
     probeDartVersion, resetProbeCache, GuardIo, affectsSdkSelection,
     registerSdkCacheInvalidation, findMatchingSdk, choosePubGetSdk, SdkSearchEnv,
+    sdkSettingFor, useMatchedSdk, UseSdkDeps, MatchedSdk,
 } from '../../../vibrancy/services/sdk-toolchain';
 import { runDartPubOutdated } from '../../../vibrancy/services/flutter-cli';
 import { resolveDartExecutable, resolveFlutterExecutable } from '../../../debug/lspResolution';
@@ -572,6 +573,142 @@ describe('sdk-toolchain', () => {
         it('runs as before when the project has no SDK evidence (fresh project)', async () => {
             const c = await choosePubGetSdk('dart', pathDart, {}, io, () => undefined);
             assert.strictEqual(c.kind, 'run');
+        });
+
+        it('carries the matched SDK on the run choice, but not when the selected SDK fits', async () => {
+            const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
+            const env = envWith({ [dartVersionFile(rootDir)]: '3.44.9' });
+            const switched = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.44.9' }, io,
+                (pv, lc) => findMatchingSdk(pv, lc, env));
+            assert.strictEqual(switched.kind === 'run' && switched.matched?.flutterRoot, rootDir);
+            const own = await choosePubGetSdk('dart', pathDart, { projectVersion: '3.14.0' }, io, () => undefined);
+            assert.strictEqual(own.kind === 'run' && own.matched, undefined);
+        });
+
+        it('labels an SDK found via flutter on PATH as flutterPath, never fvm', () => {
+            const rootDir = path.join(path.sep, 'opt', 'flutter');
+            const env = envWith({
+                [path.join(rootDir, 'bin', 'flutter')]: '', [dartVersionFile(rootDir)]: '3.44.9',
+            }, path.join(rootDir, 'bin'));
+            const m = findMatchingSdk('3.44.9', undefined, env);
+            assert.strictEqual(m?.dart.source, 'flutterPath');
+            assert.strictEqual(m?.flutter.source, 'flutterPath');
+        });
+
+        it('still labels an FVM cache hit as fvm', () => {
+            const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
+            const m = findMatchingSdk('3.44.9', undefined, envWith({ [dartVersionFile(rootDir)]: '3.44.9' }));
+            assert.strictEqual(m?.dart.source, 'fvm');
+        });
+
+        it('a root reachable by PATH and FVM keeps the PATH label (first discovery wins)', () => {
+            const rootDir = path.join(home, 'fvm', 'versions', '3.44.9');
+            const env = envWith({
+                [path.join(rootDir, 'bin', 'flutter')]: '', [dartVersionFile(rootDir)]: '3.44.9',
+            }, path.join(rootDir, 'bin'));
+            assert.strictEqual(findMatchingSdk('3.44.9', undefined, env)?.dart.source, 'flutterPath');
+        });
+
+        it('searches FVM_CACHE_PATH/versions', () => {
+            const cache = path.join(path.sep, 'custom', 'cache');
+            const wanted = path.join(cache, 'versions', '3.44.9');
+            const m = findMatchingSdk('3.44.9', undefined, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmCachePath: cache });
+            assert.strictEqual(m?.flutterRoot, wanted);
+            assert.strictEqual(m?.dart.source, 'fvm');
+        });
+
+        it('searches FVM_HOME/versions', () => {
+            const fvmHome = path.join(path.sep, 'opt', 'fvmhome');
+            const wanted = path.join(fvmHome, 'versions', '3.44.9');
+            const m = findMatchingSdk('3.44.9', undefined, { ...envWith({ [dartVersionFile(wanted)]: '3.44.9' }), fvmHome });
+            assert.strictEqual(m?.flutterRoot, wanted);
+        });
+
+        it('ignores the env locations when they are empty strings', () => {
+            assert.strictEqual(findMatchingSdk('3.44.9', undefined, { ...envWith({}), fvmCachePath: '', fvmHome: '' }), undefined);
+        });
+
+        it('finds the Windows default LOCALAPPDATA fvm versions dir with Windows path rules', () => {
+            const w = path.win32;
+            const local = 'C:\\Users\\u\\AppData\\Local';
+            const wanted = w.join(local, 'fvm', 'versions', '3.44.9');
+            const versionFile = w.join(wanted, 'bin', 'cache', 'dart-sdk', 'version');
+            const m = findMatchingSdk('3.44.9', undefined, {
+                home: 'C:\\Users\\u', pathEnv: undefined, platform: 'win32', localAppData: local,
+                readFile: (f) => { if (f === versionFile) { return '3.44.9'; } throw new Error('ENOENT'); },
+                exists: () => false,
+                listDirs: (d) => (d === w.join(local, 'fvm', 'versions') ? [wanted] : []),
+            });
+            assert.strictEqual(m?.flutterRoot, wanted);
+            assert.strictEqual(m?.dart.command, w.join(wanted, 'bin', 'cache', 'dart-sdk', 'bin', 'dart.exe'));
+            assert.strictEqual(m?.flutter.command, w.join(wanted, 'bin', 'flutter.bat'));
+            assert.strictEqual(m?.flutter.useShell, true);
+        });
+
+        it('does NOT treat a prerelease SDK as the release (pub compares the version exactly)', () => {
+            const rootDir = path.join(home, 'fvm', 'versions', 'dev');
+            const env = envWith({ [dartVersionFile(rootDir)]: '3.9.0-dev' });
+            assert.strictEqual(findMatchingSdk('3.9.0', undefined, env), undefined);
+            assert.strictEqual(findMatchingSdk('3.9.0-dev', undefined, env)?.version, '3.9.0-dev');
+        });
+    });
+
+    describe('use matched SDK for the workspace', () => {
+        const matched = (flutterRoot: string): MatchedSdk => ({
+            flutterRoot, version: '3.44.9',
+            dart: { command: 'd', useShell: false, source: 'fvm' }, flutter: { command: 'f', useShell: false, source: 'fvm' },
+        });
+        const fvmRoot = path.join(path.sep, 'fvm', 'versions', '3.44.9');
+        /** Recording deps; every call is logged in order so ordering is asserted too. */
+        const makeDeps = (over: Partial<UseSdkDeps> = {}) => {
+            const log: string[] = [];
+            const writes: Array<[string, string]> = [];
+            const notes: Array<[string, string]> = [];
+            const deps: UseSdkDeps = {
+                confirm: async (s, p) => { log.push(`confirm:${s}:${p}`); return true; },
+                writeSetting: async (k, v) => { log.push('write'); writes.push([k, v]); },
+                resetCache: () => { log.push('reset'); },
+                rescan: () => { log.push('rescan'); },
+                notify: (l, m) => { log.push('notify'); notes.push([l, m]); },
+                ...over,
+            };
+            return { deps, log, writes, notes };
+        };
+
+        it('a Flutter project gets dart.flutterSdkPath = the Flutter SDK root', () => {
+            const w = sdkSettingFor('flutter', matched(fvmRoot));
+            assert.deepStrictEqual(w, { settingId: 'dart.flutterSdkPath', key: 'flutterSdkPath', value: fvmRoot });
+        });
+
+        it('a Dart project gets dart.sdkPath = the bundled dart-sdk root', () => {
+            const w = sdkSettingFor('dart', matched(fvmRoot));
+            assert.strictEqual(w.settingId, 'dart.sdkPath');
+            assert.strictEqual(w.key, 'sdkPath');
+            assert.strictEqual(w.value, path.join(fvmRoot, 'bin', 'cache', 'dart-sdk'));
+        });
+
+        it('confirm, write, reset, notify, rescan in order, with a visible info outcome', async () => {
+            const { deps, log, writes, notes } = makeDeps();
+            const r = await useMatchedSdk('flutter', matched(fvmRoot), deps);
+            assert.strictEqual(r, 'applied');
+            assert.deepStrictEqual(log, [`confirm:dart.flutterSdkPath:${fvmRoot}`, 'write', 'reset', 'notify', 'rescan']);
+            assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot]]);
+            assert.strictEqual(notes[0][0], 'info');
+            assert.ok(notes[0][1].includes(fvmRoot) && notes[0][1].includes('dart.flutterSdkPath'));
+        });
+
+        it('cancel writes nothing, resets nothing, rescans nothing', async () => {
+            const { deps, log } = makeDeps({ confirm: async () => false });
+            assert.strictEqual(await useMatchedSdk('dart', matched(fvmRoot), deps), 'cancelled');
+            assert.deepStrictEqual(log, []);
+        });
+
+        it('a rejected write is reported as a warning and does not rescan or reset', async () => {
+            const { deps, log, notes } = makeDeps({ writeSetting: async () => { throw new Error('read-only'); } });
+            assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+            assert.deepStrictEqual(log.filter((l) => l !== 'notify' && !l.startsWith('confirm')), []);
+            assert.strictEqual(notes[0][0], 'warning');
+            assert.ok(notes[0][1].includes('read-only'));
         });
     });
 });
