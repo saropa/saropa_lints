@@ -457,13 +457,15 @@ Their third response (2026-12-01):
 
 - They would move to this directory and `SAROPA_SLOTS_DIR`, keep the lease format and stale rules, and
   take `slot-0` for a whole scan, **only if decision 11 is approved**. They will not build before that.
-- Heartbeat bug (writer does not check the token): they confirm it and report it fixed, with a
-  regression test. Our writer must also stop once the lock file's token differs; do not copy `71e0801`
-  as it stands.
-- Wait message: they report it now names the holder's pid, command and start time. Ours does the same.
+- Heartbeat bug (writer does not check the token): fixed. Verified at `b317d62`: both writers call
+  `_lockTokenMatches` (`tool/scanner/lib/src/governor/lease.dart`), and
+  `tool/scanner/test/governor/heartbeat_token_test.dart` exists. Our writer must do the same.
+- Wait message: verified at `b317d62` to name the holder's pid, command and start time
+  (`governor_core.dart`). Ours does the same.
+- The lease JSON fields are the same at `71e0801` and `b317d62`.
 - Their analyzer detector treats `package-api` as a busy analyzer on purpose. With the slot approved
   they would exclude it, so one run is not counted twice. Not changed.
-- Neither reported fix is on their pushed branch as of `f0261f5`, so both are unverified.
+- Test results are reported by them; none were run here.
 
 ### 4.7 Interoperability (requirement)
 
@@ -516,10 +518,11 @@ interface PackageDataChange {
 
 #### Consumed: their `ScannerApi`
 
-Read at commit `9eab7ff` on their branch, `extension/src/api/api-types.ts`: `apiVersion: 1`,
-`getVersion`, `getFindings(filter?)`, `getSummary`, `runScan(options?)`, `getUtilsVersionInfo`,
-`onDidChange`. `ScannerFinding` carries `id`, `kind`, `ruleId`, workspace-relative `file`, 1-based
-range, `severity`, `message`, `confidence`, `fixable`, `fixSafety`, `clusterId`.
+Read at commit `9eab7ff` on their branch, optional fields re-read at `b317d62`,
+`extension/src/api/api-types.ts`: `apiVersion: 1`, `getVersion`, `getFindings(filter?)`, `getSummary`,
+`runScan(options?)`, `getUtilsVersionInfo`, `onDidChange`. `ScannerFinding` carries `id`, `kind`,
+`ruleId`, workspace-relative `file`, 1-based range, `severity`, `message`, `confidence`, `fixable`,
+`fixSafety`, `clusterId`, optional `needsUpgrade`, optional `root`.
 
 - Found with `vscode.extensions.getExtension('saropa.saropa-utils')`; activated only when our package
   view needs it. No `extensionDependencies`; the types are copied structurally.
@@ -528,18 +531,18 @@ range, `severity`, `message`, `confidence`, `fixable`, `fixSafety`, `clusterId`.
   only from an explicit user action. We refresh on `onDidChange`.
 
 Agreed in their third response (2026-12-01): they consume `exports.packages` only if present, with no
-hard dependency, and call `refresh` only from a user action. As reported by them, and not found on
-their pushed branch (`f0261f5`):
+hard dependency, and call `refresh` only from a user action. Verified at `b317d62`:
 
-- `ScannerFinding` gains optional `needsUpgrade?: { minVersion: string }`; `apiVersion` stays 1. CLI
-  findings carry the same shape plus `fix.requiresUpgrade: true`. The pushed CLI code
-  (`tool/scanner/lib/src/pipeline.dart:182-202`) carries `needsUpgrade` as a `>=x` string, so read
-  either form as unknown until the new shape is seen.
-- Every API finding gains an optional absolute `root`. Their extension scans only the first workspace
-  folder; with no `root`, `file` is relative to that folder.
+- `ScannerFinding` has optional `needsUpgrade?: { minVersion: string }`; `apiVersion` stays 1
+  (`extension/src/api/api-types.ts`, `scanner-api.ts`).
+- CLI findings carry `needsUpgrade: {minVersion}` plus `fix.requiresUpgrade: true`
+  (`tool/scanner/lib/src/pipeline.dart:206-212`), and the summary carries a `needsUpgrade` count
+  (`report/report.dart`).
+- Findings carry an optional absolute `root`. With no `root`, `file` is relative to the first workspace
+  folder (their statement).
 - `getUtilsVersionInfo()` stays an optional addition.
 
-Their CLI document carries `version: 1` (`tool/scanner/lib/src/report/report.dart:87`) with additive
+Their CLI document carries `version: 1` (`tool/scanner/lib/src/report/report.dart:88`) with additive
 changes only. They plan to add `schemaVersion: 1` beside it (not done): accept either key. That
 `.saropa_scan/last_run.json` is the same document as `scan --format json` is unverified, so the reader
 checks the version key and ignores a file without it.
@@ -638,6 +641,7 @@ Pass criteria, all required:
 
 1. The maintainer rules on the decisions in section 7. Decision 11 comes first: `saropa_dart_utils`
    is waiting on it. Decision 10 may be confirmed after the prototype measures it.
-2. Nothing further is needed from `saropa_dart_utils`.
+2. Nothing further is needed from `saropa_dart_utils`. They have no questions; they are owed the
+   outcome of decision 11.
 
 Next work item: the `material_ui` prototype (section 5). It gates all build work.

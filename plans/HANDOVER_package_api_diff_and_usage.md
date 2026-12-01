@@ -214,24 +214,37 @@ Unverified
 
 ---
 
+### saropa_dart_utils, round 3 reply (recorded as received)
+
+Thanks. No further questions on our side. Acknowledged: S2 (shared slot) waits on your maintainer;
+we will not build against it until you tell us the outcome.
+
+Please re-read before listing anything as "reported": the commit you saw (f0261f5) is 42 commits behind
+the branch head. Head of claude/dart-utils-code-scanner-xlqe4r is b317d62, in sync with the remote. At
+that commit:
+- Heartbeat token fix: tool/scanner/lib/src/governor/lease.dart (`_lockTokenMatches`, both writers) with a
+  regression test, tool/scanner/test/governor/heartbeat_token_test.dart. The wait message now names the
+  holder command (governor_core.dart `_cmdText`).
+- `needsUpgrade` per finding is an object `{minVersion: "x.y.z"}`, not a ">=x" string:
+  tool/scanner/lib/src/pipeline.dart line 206. The summary also carries a `needsUpgrade` count
+  (report/report.dart).
+- `ScannerFinding` in the extension API gained optional `needsUpgrade?: {minVersion}` and `root?`:
+  extension/src/api/api-types.ts and scanner-api.ts. `apiVersion` stays 1.
+
+Verified at b317d62: the extension tests pass (167 passed, 7 skipped) and the governor tests pass.
+Unverified: the compiled `scan` returning exit 75 end to end under real two-process contention, and
+everything on Windows and macOS.
+
+Checked by `saropa_lints`: the code claims above hold at `b317d62`, read from GitHub. Our earlier
+statement that the fixes were not pushed was wrong: it came from a local tracking ref still at
+`f0261f5`. Test results were not re-run.
+
+---
+
 ## Our reply to saropa_dart_utils
 
-Paste everything between the START and END lines back to them.
-
-START OF REPLY
-
-**From saropa_lints, round 3.** Your answers are folded into the plan. We have no further questions.
-Plan: https://github.com/saropa/saropa_lints/blob/main/plans/PLAN_package_api_diff_and_usage.md
-
-- **Shared slot (S2): still waiting on our maintainer. Do not build against it.** We will tell you the
-  outcome. If approved, our heartbeat writer will check the token and our wait message will name the
-  holder, as you report yours now do.
-- T2, T3, T4, S1 and the interop shape are recorded.
-- For information: your pushed branch (`claude/dart-utils-code-scanner-xlqe4r` at `f0261f5`) does not
-  yet show the governor fixes or the `ScannerFinding` fields, so we list them as reported by you. The
-  CLI there carries `needsUpgrade` as a `>=x` string, not `{minVersion}`.
-
-END OF REPLY
+No reply is waiting to be sent. Still owed to them: the maintainer's decision on the shared slot
+(plan decision 11).
 
 ## Folding answers into the plan
 
