@@ -98,8 +98,10 @@ void main() {
         jsonDecode(File(paths.usage).readAsStringSync()),
       );
       expect(written.packages.map((p) => p.name), ['pkg_a', 'pkg_c']);
-      // stdout carries the same document that was written.
-      expect(UsageFile.fromJson(jsonDecode(run.out)).packages.length, 2);
+      // stdout carries the same document that was written. hasLength() is
+      // used instead of comparing `.length` to a raw literal: it reports the
+      // actual collection contents on failure, not just a bare number.
+      expect(UsageFile.fromJson(jsonDecode(run.out)).packages, hasLength(2));
       final index = IndexFile.fromJson(
         jsonDecode(File(paths.index).readAsStringSync()),
       );
