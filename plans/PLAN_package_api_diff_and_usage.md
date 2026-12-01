@@ -1,7 +1,8 @@
 # Plan: package API diff, usage counts, and a public contract
 
-**Status:** Open. Nothing built.
+**Status:** Draft, awaiting consumer answers. Nothing built.
 **Created:** 2026-12-01
+**Consumer handover:** [HANDOVER_package_api_diff_and_usage.md](HANDOVER_package_api_diff_and_usage.md)
 
 ## 1. Goal
 
