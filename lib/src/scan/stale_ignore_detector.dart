@@ -18,6 +18,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:saropa_lints/src/ignore_alias_registry.dart';
 import 'package:saropa_lints/src/rule_name_utils.dart' show allSaropaRuleNames;
 
 import 'ignore_directive_parser.dart';
@@ -111,8 +112,15 @@ List<String> _extractRuleNames(String ruleList) {
         if (dashIdx >= 0) return s.substring(0, dashIdx).trim();
         return s;
       })
-      // Remove plugin prefix so we match against bare rule names.
-      .map((s) => s.startsWith('saropa_lints/') ? s.substring(13) : s)
+      // Remove plugin prefix so we match against bare rule names, and resolve
+      // a `saropa_lints/<alias>` to its current rule: the reporter honors that
+      // exact form (never an unprefixed alias), so this filtering must too or
+      // the two disagree about which findings a comment hides.
+      .map((s) {
+        if (!s.startsWith(saropaIgnorePrefix)) return s;
+        final bare = s.substring(saropaIgnorePrefix.length);
+        return IgnoreAliasRegistry.ruleForAlias(bare) ?? bare;
+      })
       .where((s) => s.isNotEmpty)
       .toList();
 }
@@ -312,11 +320,19 @@ class _FileJudge {
 /// only with the `saropa_lints/` prefix: the reporter honors `avoid-x` for
 /// rule `avoid_x`, but DCM's ids are hyphenated too, so a bare `avoid-x` may
 /// be another plugin's live suppression and deleting it would expose its
-/// findings. An alias is never judged: comments do not honor aliases.
+/// findings. An alias is never judged, even though `saropa_lints/<alias>` is
+/// honored: the audit reports it for updating, and it is not a current id.
 bool _isJudgedId(String id) {
   final rule = canonicalIgnoreId(id);
   if (!allSaropaRuleNames.contains(rule)) return false;
   return !bareIgnoreId(id).contains('-') || id.startsWith(saropaIgnorePrefix);
+}
+
+/// The current rule an exact `saropa_lints/<alias>` [id] suppresses, or null
+/// (not prefixed, not an alias, or a spelling the reporter does not match).
+String? _honoredAliasRule(String id) {
+  if (!id.startsWith(saropaIgnorePrefix)) return null;
+  return IgnoreAliasRegistry.ruleForAlias(bareIgnoreId(id));
 }
 
 /// For each saropa rule, every line a `// ignore:` naming it (in ANY
@@ -328,7 +344,11 @@ Map<String, Set<int>> _lineTargetsByRule(List<IgnoreDirective> directives) {
   for (final d in directives) {
     if (d.scope != IgnoreScope.line) continue;
     for (final id in d.ids) {
-      final rule = canonicalIgnoreId(id);
+      // A `saropa_lints/<alias>` hides findings of its current rule, so its
+      // line counts as a place a hidden finding is accounted for. Without this
+      // the coverage gate would see an unexplained hidden finding and refuse
+      // to judge that rule's other comments.
+      final rule = _honoredAliasRule(id) ?? canonicalIgnoreId(id);
       if (!allSaropaRuleNames.contains(rule)) continue;
       targets.putIfAbsent(rule, () => <int>{}).add(d.targetLine);
     }

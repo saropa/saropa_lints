@@ -68,11 +68,12 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.14.1] — Unreleased
 
-The stale-ignore scan now covers file-wide ignores and unknown ids; test-suite cleanup.
+The stale-ignore scan now covers file-wide ignores and unknown ids; test-suite cleanup. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-1)
 
 ### Changed
 
 - Stale ignores: `--find-stale-ignores` and `--fix-stale-ignores` now judge `// ignore_for_file:` entries, list ignore ids that name no current rule (config aliases, unknown `saropa_lints/` ids) as a separate never-removed category, and keep the ` -- reason` when pruning a list (this also fixes CRLF line endings being dropped). The new `--only-stale-ignore <line>:<rule>` flag removes a single entry, and the extension uses it for a per-id "Remove stale ignore" quick fix.
+- Ignore comments: `// ignore: saropa_lints/<old_name>` and `// ignore_for_file: saropa_lints/<old_name>` now keep suppressing a renamed rule through its `configAliases`, in the analyzer and in the scan CLI. Only the exact `saropa_lints/` prefixed form is honored (an unprefixed alias can be a Dart SDK lint id), a current rule name beats an alias, and an alias claimed by two rules is ignored. The unknown-id report now lists such a comment as an alias that still works and should be updated (`honored` key added to the JSON; format version unchanged).
 
 ### Internal
 

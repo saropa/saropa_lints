@@ -4,6 +4,9 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/source/line_info.dart';
 
+import 'ignore_alias_registry.dart';
+import 'scan/ignore_directive_parser.dart' show saropaIgnorePrefix;
+
 /// Utilities for handling ignore comments with hyphen/underscore flexibility.
 ///
 /// Dart lint rules conventionally use underscores (e.g., `avoid_print`),
@@ -94,12 +97,33 @@ class IgnoreUtils {
     // Match the rule name inside an ignore_for_file comment.
     // Uses \b word boundaries to avoid matching substrings
     // (e.g., `avoid_print` must not match `avoid_print_in_production`).
+    // The alternation also carries the rule's `saropa_lints/<alias>` forms so
+    // a renamed rule stays suppressed by its old, prefixed id.
     final pattern = RegExp(
       r'//\s*ignore_for_file\s*:[^\n]*\b(?:'
-      '${RegExp.escape(ruleName)}|${RegExp.escape(hyphenatedName)}'
+      '${_nameAlternation(ruleName, hyphenatedName)}'
       r')\b',
     );
     return pattern.hasMatch(fileContent);
+  }
+
+  /// Regex alternation (no group) of every spelling of [ruleName] an ignore
+  /// comment may use: the name, its hyphenated form, and `saropa_lints/<alias>`
+  /// for each alias the rule honors (see [IgnoreAliasRegistry]).
+  ///
+  /// Aliases are emitted ONLY with the plugin prefix. An unprefixed alias can
+  /// be a Dart SDK or other-plugin lint id, so honoring it would let a comment
+  /// aimed at another tool silence this rule. The registry already excludes
+  /// aliases that equal a current rule name or are claimed by two rules, so a
+  /// current name always wins over an alias.
+  static String _nameAlternation(String ruleName, String hyphenatedName) {
+    final parts = <String>[
+      RegExp.escape(ruleName),
+      RegExp.escape(hyphenatedName),
+      for (final alias in IgnoreAliasRegistry.aliasesOf(ruleName))
+        '${RegExp.escape(saropaIgnorePrefix)}${RegExp.escape(alias)}',
+    ];
+    return parts.join('|');
   }
 
   /// Whether an ignore-comment's [text] names [ruleName] (or its hyphenated
@@ -117,7 +141,7 @@ class IgnoreUtils {
   ) {
     final RegExp pattern = RegExp(
       r'\b(?:'
-      '${RegExp.escape(ruleName)}|${RegExp.escape(hyphenatedName)}'
+      '${_nameAlternation(ruleName, hyphenatedName)}'
       r')\b',
     );
     return pattern.hasMatch(text);

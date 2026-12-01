@@ -1,11 +1,13 @@
 /// Reports ignore-comment ids that look like saropa_lints ids but name no
 /// current rule, as a category separate from "stale".
 ///
-/// Such an id suppresses nothing: the reporter matches comments against the
-/// rule's registered name only, never its config aliases. It is reported,
-/// never deleted, because an unprefixed name may belong to the Dart SDK or
-/// another plugin (several aliases are also real SDK lint names, e.g.
-/// `prefer_foreach`). Only the `saropa_lints/` prefix proves ownership.
+/// The reporter honors a config alias ONLY as `saropa_lints/<alias>` (see
+/// `IgnoreAliasRegistry`): such a comment still works and is reported as an
+/// alias to update. An unprefixed alias suppresses nothing, and neither does
+/// an unknown name. Every entry is reported, never deleted, because an
+/// unprefixed name may belong to the Dart SDK or another plugin (several
+/// aliases are also real SDK lint names, e.g. `prefer_foreach`). Only the
+/// `saropa_lints/` prefix proves ownership.
 library;
 
 import 'dart:io';
@@ -37,6 +39,7 @@ class UnknownIgnoreId {
     required this.prefixed,
     this.replacement,
     this.suggestion,
+    this.honored = false,
   });
 
   final String filePath;
@@ -62,6 +65,13 @@ class UnknownIgnoreId {
   /// Closest current rule name by edit distance, for an [UnknownIgnoreKind.
   /// unknown] id. A hint only: never applied automatically.
   final String? suggestion;
+
+  /// True for an [UnknownIgnoreKind.alias] written exactly as
+  /// `saropa_lints/<alias>`: the reporter still honors it, so the comment
+  /// works today and only needs updating to [replacement]. False for an
+  /// unprefixed alias (not honored: it may be another tool's id) and for a
+  /// prefixed spelling the reporter does not match (hyphenated alias).
+  final bool honored;
 }
 
 /// Alias -> current rule id, from every rule's `configAliases`.
@@ -69,18 +79,30 @@ class UnknownIgnoreId {
 /// A current rule name never maps (the current rule wins over an alias with
 /// the same spelling), and an alias claimed by two rules is dropped because
 /// it has no exact replacement.
-Map<String, String> buildIgnoreAliasMap(Iterable<SaropaLintRule> rules) {
+Map<String, String> buildIgnoreAliasMap(Iterable<SaropaLintRule> rules) =>
+    buildIgnoreAliasMapFrom({
+      for (final rule in rules) rule.code.lowerCaseName: rule.configAliases,
+    });
+
+/// Same as [buildIgnoreAliasMap] from a prebuilt `rule name -> configAliases`
+/// map. Exists so the rule registry build, which already instantiates each
+/// rule once and must not keep the instances alive, can harvest just the
+/// aliases and still go through this ONE implementation of the alias rules
+/// (single source of truth for what the reporter honors and what the audit
+/// reports).
+Map<String, String> buildIgnoreAliasMapFrom(
+  Map<String, List<String>> aliasesByRule,
+) {
   final map = <String, String>{};
   final ambiguous = <String>{};
-  for (final rule in rules) {
-    final name = rule.code.lowerCaseName;
-    for (final alias in rule.configAliases) {
+  aliasesByRule.forEach((name, aliases) {
+    for (final alias in aliases) {
       if (alias == name || allSaropaRuleNames.contains(alias)) continue;
       final previous = map[alias];
       if (previous != null && previous != name) ambiguous.add(alias);
       map[alias] = name;
     }
-  }
+  });
   return map..removeWhere((alias, _) => ambiguous.contains(alias));
 }
 
@@ -107,6 +129,7 @@ List<UnknownIgnoreId> auditIgnoreIds({
             prefixed: id.startsWith(saropaIgnorePrefix),
             replacement: entry.replacement,
             suggestion: entry.suggestion,
+            honored: _isHonoredAlias(id, entry.kind),
           ),
         );
       }
@@ -114,6 +137,15 @@ List<UnknownIgnoreId> auditIgnoreIds({
   }
   return found;
 }
+
+/// Whether the reporter still suppresses with [id]: an alias in the exact
+/// `saropa_lints/<alias>` spelling. Mirrors `IgnoreUtils` matching, which
+/// emits the prefixed underscore form only, so a hyphenated prefixed alias is
+/// not honored and must keep the "inert" wording.
+bool _isHonoredAlias(String id, UnknownIgnoreKind kind) =>
+    kind == UnknownIgnoreKind.alias &&
+    id.startsWith(saropaIgnorePrefix) &&
+    !bareIgnoreId(id).contains('-');
 
 /// Classifies one id; null when it is a current rule or not ours to judge.
 ({UnknownIgnoreKind kind, String? replacement, String? suggestion})? _classify(
@@ -154,6 +186,9 @@ List<Map<String, Object>> unknownIgnoresToJson(List<UnknownIgnoreId> ids) => [
       'id': u.id,
       'kind': u.kind.name,
       'prefixed': u.prefixed,
+      // Additive key (format version stays 1): true when the comment still
+      // suppresses and only needs updating to `replacement`.
+      'honored': u.honored,
       if (u.replacement != null) 'replacement': u.replacement!,
       if (u.suggestion != null) 'suggestion': u.suggestion!,
     },
@@ -168,13 +203,16 @@ List<String> unknownIgnoresToText(
   if (ids.isEmpty) return const [];
   final lines = <String>[
     '${ids.length} ignore id(s) name no current saropa_lints rule '
-        '(they suppress nothing; reported only, never removed):',
+        '(an alias written saropa_lints/<alias> still suppresses; the rest '
+        'suppress nothing; reported only, never removed):',
   ];
   for (final u in ids) {
     final where = '${relative(u.filePath)}:${u.commentLine}';
     final hint = switch (u.kind) {
       UnknownIgnoreKind.alias =>
-        u.prefixed
+        u.honored
+            ? 'old alias, still works; update to ${u.replacement}'
+            : u.prefixed
             ? 'alias; use ${u.replacement}'
             : 'alias of ${u.replacement} (if meant for saropa_lints)',
       UnknownIgnoreKind.unknown =>

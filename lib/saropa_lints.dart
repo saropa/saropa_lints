@@ -50,10 +50,13 @@ import 'package:saropa_lints/src/baseline/baseline_manager.dart';
 // Two-lane split: light-lane membership is computed during the registry
 // build below (see _buildRuleFactoriesMap).
 import 'package:saropa_lints/src/config/rule_lane.dart';
+import 'package:saropa_lints/src/ignore_alias_registry.dart';
 import 'package:saropa_lints/src/native/plugin_logger.dart';
 import 'package:saropa_lints/src/report/analysis_reporter.dart';
 import 'package:saropa_lints/src/rules/all_rules.dart';
 import 'package:saropa_lints/src/saropa_lint_rule.dart';
+import 'package:saropa_lints/src/scan/ignore_id_audit.dart'
+    show buildIgnoreAliasMapFrom;
 import 'package:saropa_lints/src/string_slice_utils.dart';
 import 'package:saropa_lints/src/tiers.dart';
 
@@ -2990,10 +2993,16 @@ Map<String, SaropaLintRule Function()> _buildRuleFactoriesMap() {
   // membership impossible to drift from the rules that actually ship (no
   // hand-maintained name list). See lib/src/config/rule_lane.dart.
   final lightLane = <String>{};
+  // configAliases of the few renamed rules, harvested from the same temporary
+  // instances (only the lists are kept, never the rules) and published below
+  // so `// ignore: saropa_lints/<old_name>` keeps suppressing a renamed rule.
+  final aliasesByRule = <String, List<String>>{};
   for (final factory in _allRuleFactories) {
     final rule = factory(); // temporary instance to get name + fix info
     final name = rule.code.lowerCaseName;
     map[name] = factory;
+    final aliases = rule.configAliases;
+    if (aliases.isNotEmpty) aliasesByRule[name] = aliases;
     if (rule.fixGenerators.isNotEmpty) {
       fixes.add(name);
     }
@@ -3005,6 +3014,9 @@ Map<String, SaropaLintRule Function()> _buildRuleFactoriesMap() {
 
   _rulesWithFixesSet = fixes;
   setLightLaneRuleNames(lightLane);
+  // Same alias rules as the scan audit (current name beats alias, ambiguous
+  // alias dropped) so live suppression and the audit never disagree.
+  IgnoreAliasRegistry.publish(buildIgnoreAliasMapFrom(aliasesByRule));
 
   // Publish both sets to the reporter so the TOP RULES table and the
   // triage synthesis can classify each rule as saropa-authored /

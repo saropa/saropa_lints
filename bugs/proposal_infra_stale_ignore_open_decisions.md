@@ -10,9 +10,9 @@ Source: `plans/history/2026.12/2026.12.01/proposal_infra_stale_ignore_for_file_a
 
 ## Open decisions
 
-1. **Analyzer diagnostic for stale ignores.** Scan-only today. In the editor, rules can be shed by tier, the runtime tier cap or memory pressure, and the native plugin API has no ordered post-unit hook. A rule judging other rules' output would report live comments as stale whenever a rule is shed. Needs an engine design decision and a tier.
-2. **Aliases in ignore comments.** Choose one: (a) honor `configAliases` in `// ignore:` comments, or (b) auto-rewrite `saropa_lints/<alias>`. Either starts hiding findings that are visible today. Both are only reported now. Blocks `plans/PLAN_rule_id_package_first_rename.md`.
-3. **Retired/renamed id table.** None exists. Every rename must carry a `configAliases` entry (rename plan, Back-compat section).
+1. **Analyzer diagnostic for stale ignores.** DECIDED: stays scan-only. Rules can be shed in the editor (tier, runtime cap, memory) and the plugin API has no ordered post-unit hook, so a judging rule would flag live comments as stale.
+2. **Aliases in ignore comments.** DECIDED and IMPLEMENTED: option (a), restricted. `// ignore:` and `// ignore_for_file:` honor a rule's `configAliases` only in the exact form `saropa_lints/<alias>`. Unprefixed aliases are never honored (they can be Dart SDK lint ids). A current rule name beats an alias; an alias claimed by two rules is ignored. Reporter (`IgnoreUtils`) and scan (`filterIgnoredDiagnostics`, stale coverage) share one alias map (`buildIgnoreAliasMapFrom`, published to `IgnoreAliasRegistry`). The unknown-id audit reports such a comment as an alias that still works and should be updated (`honored` key in JSON). Unblocks `plans/PLAN_rule_id_package_first_rename.md`.
+3. **Retired/renamed id table.** DECIDED: no separate table. `configAliases` is the single source.
 
 ## Open verification
 
