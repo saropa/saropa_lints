@@ -66,6 +66,14 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.14.1] — Unreleased
+
+Test-suite cleanup only; no change to rules, the CLI, or the extension.
+
+### Internal
+
+- Package API usage and SHA-256 tests now use matchers and descriptions that satisfy the project's own test lints, so the repo analyzes clean against its own rules.
+
 ## [17.14.0]
 
 Package API 1.0.0 reads each dependency's real public API, compares versions, counts what your project uses and lists only the changes that touch your code, both from the command line and in a new What's New in Packages view. The package changelog reader in the VS Code extension now keeps wrapped bullets and tells breaking, behavior and documentation-only changes apart. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-0)
@@ -126,6 +134,11 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 - `avoid_datetime_constructor_unvalidated` no longer reports `local = DateTime(...)` or a ternary stored into a local, and shares the primary rule's safe-component check. Fields, properties and `??=` still report.
 - `prefer_spread_over_addall` no longer flags `addAll` into fields, parameters, top-level variables or aliases of existing collections, or into a local work list a loop also drains or reads; fresh-collection and straight-line cases still report.
 - Stale ignores: `--find-stale-ignores` and `--fix-stale-ignores` now judge `// ignore_for_file:` entries, list ignore ids that name no current rule (config aliases, unknown `saropa_lints/` ids) as a separate never-removed category, and keep the ` -- reason` when pruning a list (this also fixes CRLF line endings being dropped). The new `--only-stale-ignore <line>:<rule>` flag removes a single entry, and the extension uses it for a per-id "Remove stale ignore" quick fix.
+
+
+### Internal
+
+- Extension dev tooling: `cross-spawn` 7.0.6 to 7.1.2 in the lockfile (transitive dev dependency of mocha and npm-run-all2; fixes Windows command-injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Not shipped in the VSIX.
 
 ---
 
