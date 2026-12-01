@@ -1138,6 +1138,20 @@ class PreferDefaultEnumCaseRule extends SaropaLintRule {
 /// final result = await processData(data);
 /// await save(result);
 /// ```
+///
+/// #### Allowed: explicitly non-suspending chains
+///
+/// A chain handed to `unawaited(...)` or ended with `.ignore()` is not
+/// reported. The author has declared that the function must not suspend
+/// (cancellation or first-success races against a `Completer`), so replacing
+/// `.then()` with a plain `await` would change behavior.
+///
+/// ```dart
+/// unawaited(task().then(completer.complete));
+/// task().then(log).ignore();
+/// ```
+///
+/// Rule version: v4
 class PreferAwaitOverThenRule extends SaropaLintRule {
   PreferAwaitOverThenRule() : super(code: _code);
 
@@ -1161,7 +1175,7 @@ class PreferAwaitOverThenRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_await_over_then',
-    '[prefer_await_over_then] The .then() chain obscures sequential async logic and complicates error handling. Rewrite with await for clearer control flow. {v3}',
+    '[prefer_await_over_then] The .then() chain obscures sequential async logic and complicates error handling. Rewrite with await for clearer control flow. {v4}',
     correctionMessage:
         'Replace .then() with await to enable sequential reading, try/catch error handling, and easier debugging of async code.',
     severity: DiagnosticSeverity.INFO,
@@ -1173,10 +1187,48 @@ class PreferAwaitOverThenRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     context.addMethodInvocation((node) {
-      if (node.methodName.name == 'then') {
+      // Skip deliberately non-suspending chains: the suggested await would
+      // block the enclosing function and change what the code does.
+      if (node.methodName.name == 'then' && !_isExplicitlyNotAwaited(node)) {
         reporter.atNode(node);
       }
     });
+  }
+
+  /// Whether the call chain containing [node] is explicitly discarded, via
+  /// `unawaited(chain)` or `chain.ignore()`.
+  ///
+  /// Climbs only while the current expression is the receiver of the next
+  /// call (`.then().catchError().whenComplete()`) or is parenthesized. A
+  /// `.then` buried in a closure or in another call's arguments is not the
+  /// discarded future itself, so the climb stops there and it still lints.
+  ///
+  /// Matched by name, not element, so it also works on unresolved ASTs.
+  static bool _isExplicitlyNotAwaited(MethodInvocation node) {
+    Expression chain = node;
+    while (true) {
+      final AstNode? parent = chain.parent;
+      if (parent is MethodInvocation && identical(parent.target, chain)) {
+        // Future.ignore() takes no arguments; it ends the chain on purpose.
+        if (parent.methodName.name == 'ignore' &&
+            parent.argumentList.arguments.isEmpty) {
+          return true;
+        }
+        chain = parent;
+      } else if (parent is ParenthesizedExpression) {
+        // Parentheses do not change which future is being passed on.
+        chain = parent;
+      } else {
+        break;
+      }
+    }
+
+    // The outermost chain expression must itself be the unawaited() argument.
+    final AstNode? arguments = chain.parent;
+    if (arguments is! ArgumentList) return false;
+    final AstNode? call = arguments.parent;
+
+    return call is MethodInvocation && call.methodName.name == 'unawaited';
   }
 }
 

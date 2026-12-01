@@ -1,6 +1,6 @@
 # BUG: `prefer_await_over_then` — False positive on `.then` used inside `unawaited(...)` to race a Completer
 
-**Status: Open**
+**Status: Closed (fixed)**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -146,19 +146,19 @@ Before reporting, walk up from the `.then` node through enclosing `MethodInvocat
 
 ## Changes Made
 
-_Not yet. Open report._
+See Resolution below.
 
 ---
 
 ## Tests Added
 
-_Not yet. Open report._
+See Resolution below.
 
 ---
 
 ## Commits
 
-_Not yet. Open report._
+Not committed at time of writing.
 
 ---
 
@@ -169,3 +169,16 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package (two files, file-level ignores)
 - Found by reading source only; the plugin was not run.
+
+
+---
+
+## Resolution (2026-12-01)
+
+Verdict: confirmed and fixed. Rule logic matched the report (no context check at all).
+
+- `PreferAwaitOverThenRule` (rule version v4) now skips a `.then` chain when the outermost chain expression (climbing through `.catchError`/`.whenComplete`/further `.then` receivers and parentheses) is the argument of `unawaited(...)`, or the chain is ended with `.ignore()`. `unawaited` is matched by name (repo convention; also works on unresolved ASTs).
+- Still reported: awaited, returned, bare-statement chains, a `.then` inside a closure within `unawaited(...)`, and a `.then` passed as an argument to another call inside `unawaited(...)`.
+- No quick fix exists for this rule, so none changed.
+- Fixture: `example/lib/stylistic_control_flow/prefer_await_over_then_fixture.dart` (placeholder replaced, 4 BAD / 3 GOOD).
+- Tests: `test/rules/stylistic/stylistic_control_flow_rules_test.dart`, group "prefer_await_over_then behavior" (7 still-firing, 8 exempt, fixture-line cross-check). Run result: 66 passed.

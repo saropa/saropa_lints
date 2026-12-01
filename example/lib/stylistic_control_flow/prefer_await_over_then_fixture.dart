@@ -103,15 +103,45 @@
 // Test fixture for: prefer_await_over_then
 // Source: lib\src\rules\stylistic_control_flow_rules.dart
 
-import 'package:saropa_lints_example/flutter_mocks.dart';
+import 'dart:async';
 
-// BAD: Should trigger prefer_await_over_then
-// expect_lint: prefer_await_over_then
-void _bad1092() {
-  // TODO: Add method call that triggers prefer_await_over_then
+// BAD: awaited chain, await is already available here.
+Future<void> _badAwaited(Future<int> f) async {
+  // expect_lint: prefer_await_over_then
+  await f.then((int v) => print(v)); // LINT
 }
 
-// GOOD: Should NOT trigger prefer_await_over_then
-void _good1092() {
-  // TODO: Add compliant method call for prefer_await_over_then
+// BAD: returned chain, rewritable as async/await.
+Future<int> _badReturned(Future<int> f) {
+  // expect_lint: prefer_await_over_then
+  return f.then((int v) => v + 1); // LINT
+}
+
+// BAD: bare statement, not explicitly discarded.
+void _badStatement(Future<int> f) {
+  // expect_lint: prefer_await_over_then
+  f.then(print); // LINT
+}
+
+// BAD: .then is inside a closure, not the future passed to unawaited().
+void _badNestedClosure(Future<int> f) {
+  // expect_lint: prefer_await_over_then
+  unawaited(Future<void>(() => f.then(print))); // LINT
+}
+
+// GOOD: race against a Completer, must not suspend.
+Future<int> _goodUnawaited(Future<int> f) {
+  final Completer<int> c = Completer<int>();
+  unawaited(f.then(c.complete));
+  return c.future;
+}
+
+// GOOD: the whole chain is passed to unawaited().
+void _goodUnawaitedChain(Future<int> f) {
+  unawaited(f.then(print).catchError((Object _) {}));
+}
+
+// GOOD: chain explicitly discarded with .ignore().
+void _goodIgnored(Future<int> f) {
+  f.then(print).ignore();
 }

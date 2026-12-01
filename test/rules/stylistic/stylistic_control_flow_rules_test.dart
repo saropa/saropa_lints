@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'package:saropa_lints/src/rules/stylistic/stylistic_control_flow_rules.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/syntactic_rule_harness.dart';
 
 /// Tests for 14 Stylistic Control Flow lint rules.
 ///
@@ -158,6 +159,67 @@ void main() {
         expect(file.existsSync(), isTrue);
       });
     }
+  });
+
+  // Behavioral coverage: runs the real rule, so the exemption for explicitly
+  // non-suspending chains cannot silently widen into dropping true positives.
+  group('prefer_await_over_then behavior', () {
+    /// 1-based lines the rule reports for [code].
+    List<int> reportedLines(String code) => [
+      for (final d in runRuleSyntactic(PreferAwaitOverThenRule(), code)) d.line,
+    ];
+
+    /// Wraps [statement] so it sits on line 2 of an async function.
+    List<int> lintsIn(String statement) =>
+        reportedLines('Future<void> f(Future<int> x) async {\n$statement\n}');
+
+    // Shapes that keep suspending semantics available: still reported.
+    const stillFiring = <String, String>{
+      'awaited chain': 'await x.then(print);',
+      'returned chain': 'return x.then(print);',
+      'bare statement': 'x.then(print);',
+      'closure inside unawaited': 'unawaited(Future(() => x.then(print)));',
+      'argument of a call inside unawaited': 'unawaited(g(x.then(print)));',
+      'argument of another call': 'g(x.then(print));',
+      'unrelated .ignore() on a wrapper': 'g(x.then(print)).ignore();',
+    };
+    stillFiring.forEach((name, statement) {
+      test('$name SHOULD trigger', () {
+        expect(lintsIn(statement), [2]);
+      });
+    });
+
+    // Explicitly discarded chains: await would change behavior.
+    const exempt = <String, String>{
+      'unawaited(then)': 'unawaited(x.then(print));',
+      'unawaited(then with onError)': 'unawaited(x.then(print, onError: h));',
+      'unawaited(then.catchError)': 'unawaited(x.then(print).catchError(h));',
+      'unawaited(then.then.whenComplete)':
+          'unawaited(x.then(g).then(print).whenComplete(h));',
+      'parenthesized chain': 'unawaited((x.then(print)));',
+      'prefixed unawaited': 'async.unawaited(x.then(print));',
+      'then.ignore()': 'x.then(print).ignore();',
+      'then.catchError.ignore()': 'x.then(print).catchError(h).ignore();',
+    };
+    exempt.forEach((name, statement) {
+      test('$name should NOT trigger', () {
+        expect(lintsIn(statement), isEmpty);
+      });
+    });
+
+    test('fixture lints exactly the lines marked // LINT', () {
+      final code = File(
+        'example/lib/stylistic_control_flow/prefer_await_over_then_fixture.dart',
+      ).readAsStringSync();
+      final lines = code.split('\n');
+      final marked = [
+        for (var i = 0; i < lines.length; i++)
+          if (lines[i].trimRight().endsWith('// LINT')) i + 1,
+      ];
+
+      expect(marked, isNotEmpty);
+      expect(reportedLines(code), marked);
+    });
   });
 
   group('Stylistic Control Flow - Preference Rules', () {
