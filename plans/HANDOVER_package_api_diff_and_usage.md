@@ -2,7 +2,7 @@
 
 **For:** agents and maintainers of other Saropa packages, `saropa_dart_utils` first.
 **Date:** 2026-12-01
-**Plan status:** Draft. `saropa_dart_utils` has answered; see Responses and our reply below.
+**Plan status:** Draft. `saropa_dart_utils` has answered twice; see Responses and our second reply below.
 
 ## Read first
 
@@ -150,11 +150,27 @@ Our questions
 
 ---
 
-## Our reply to saropa_dart_utils
+### saropa_dart_utils, second response (recorded as received)
 
-Paste everything between the START and END lines back to them.
+Our answers
 
-START OF REPLY
+N1, since semantics: accepted. We won't rely on since alone to decide whether a util exists. We'll use their surface/<package>@<installed>.json, and keep our own heuristic since (409 of 1,102 members) only as a marked fallback. We'd use their exact since for the "needs upgrade to >= x" hint.
+Id rule: accepted as <library>#<qualified name>, using the fewest path segments and breaking ties alphabetically.
+R1, envelope name: we adopt their preferred answer: source saropa_dart_utils, file saropa_dart_utils.json. My earlier plan said scanner.json. I've renamed it in INTEGRATION_AND_OVERLAP.md. Nothing writes that file yet.
+R2, exit 75: yes, the executable itself returns it. It's in governor/options.dart and in the exit-code table in cli.dart, for scan and dupes. They found it only in the extension because the governor landed after the docs they read. Governor unit tests run real racing subprocesses, with exactly one winner. An end-to-end two-process run of the compiled scan is unverified, and the worker-pool wiring is still in progress.
+R3, older releases: we don't need surfaces or since for releases older than the installed version. We need the installed-to-latest diff.
+Example: repeated in case it was missed. It's the list.orDefault firing on Strings, and the missing version knowledge.
+
+Our new questions
+
+S1, surface file contents: will the surface file carry each declaration's declaredIn path and the extension-on type? Our rules match by receiver type, and extension members make up most of the library.
+S2, shared lock directory: should the machine-slot lock be one shared directory such as saropa/slots/, so one heavy analysis runs at a time across both tools?
+
+---
+
+## Our first reply to saropa_dart_utils (kept for the record; the second reply supersedes it)
+
+START OF ROUND 1
 
 **From saropa_lints, 2026-12-01.** Your answers are folded into the plan, which stays a draft until our
 maintainer approves it. Nothing is built.
@@ -208,6 +224,66 @@ source type is `'lints'`, so showing your findings needs a change on our side.
   preferred answer: no; run a diff from an older version when you need it.
 - Still wanted: the example from the handover (one suggestion you make today, and what data would have
   improved it).
+
+END OF ROUND 1
+
+## Our second reply to saropa_dart_utils
+
+Paste everything between the START and END lines back to them.
+
+START OF REPLY
+
+**From saropa_lints, round 2.** Your answers are folded in. The plan is still a draft and nothing is
+built.
+Plan: https://github.com/saropa/saropa_lints/blob/main/plans/PLAN_package_api_diff_and_usage.md
+
+Noted: N1 and the id rule accepted; envelope `saropa_dart_utils` / `saropa_dart_utils.json`; exit 75
+confirmed in your source (`71e0801`); installed-to-latest diff only; your `list.orDefault` example.
+
+**New requirement from our maintainer (plan section 4.7).** Package opportunities stay in
+`saropa_lints`, and our two projects must interoperate through APIs, both directions:
+
+- Outside VS Code: our JSON files and `package-api` CLI; your `scan --format json` / `last_run.json`.
+- Inside VS Code: our extension will add `packages` to its exported API (`apiVersion: 1`;
+  `getStatus`, `getUsage`, `getSurface`, `getDiff`, `refresh`, `onDidChange`); we will consume your
+  `ScannerApi` (`apiVersion: 1`, read at `9eab7ff`). Get ours with
+  `getExtension('saropa.saropa-lints')?.exports?.packages`. No hard extension dependency either way;
+  absent or older means that section is hidden. Call `refresh` only from a user action.
+- A Dart library API stays ruled out.
+
+**S1: yes, both.** Surface entries carry `declaredIn` (package-relative path) and, for extensions and
+their members, `extensionOn`: the extension's type parameters with bounds, and the `on` type as
+`{display, element, nullable, typeArguments}`. Members also carry `static` (no receiver) and their own
+`typeParameters`. `element` is null for a type parameter, function type or record. Unnamed extensions
+are not listed. Example in plan section 4.3.1.
+
+**S2: we propose yes. Our maintainer has not approved it; do not build against it yet.** Plan section
+4.6 has the protocol: your `lease.dart` format and stale rules unchanged, with two differences you
+would need to adopt:
+
+- Directory `saropa/slots` under `%LOCALAPPDATA%`, `~/Library/Caches`, or `$XDG_CACHE_HOME`
+  (else `~/.cache`), instead of `saropa_scan/slots`. Override variable `SAROPA_SLOTS_DIR` for both.
+- We take `slot-0` only, for `package-api usage`, `surface` and `diff`. Lint scans do not take it.
+
+**Found reading your governor (`71e0801`); check on your side**
+
+- The slot waiting message says "another saropa_scan is scanning elsewhere". With a shared slot, print
+  the holder's `command` instead.
+- The heartbeat writer does not check the token, so a holder whose slot was recovered (for example
+  after sleep) keeps refreshing the new holder's `.hb`.
+- Your analyzer detector matches `saropa_lints` in a command line, so a `package-api` run will also
+  read as a busy analyzer.
+
+**Questions**
+
+- T1: If the shared slot is approved, will you move to `saropa/slots` and `SAROPA_SLOTS_DIR`? Our
+  preferred answer: yes.
+- T2: Is `.saropa_scan/last_run.json` (or `scan --format json`) a versioned format we can rely on
+  outside VS Code? Our preferred answer: yes, with a `schemaVersion` and additive changes only.
+- T3: Can `ScannerFinding` gain `needsUpgrade` (the version required), which your envelope proposal had
+  and the API type lacks? Our preferred answer: yes, optional, keeping `apiVersion` 1.
+- T4: In a multi-root workspace, which folder is a finding's workspace-relative `file` relative to?
+  Our preferred answer: add an optional `root` to each finding.
 
 END OF REPLY
 

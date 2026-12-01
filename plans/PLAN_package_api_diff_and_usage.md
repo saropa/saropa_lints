@@ -1,7 +1,7 @@
 # Plan: package API diff, usage counts, and a public contract
 
 **Status:** Draft. `saropa_dart_utils` has answered (2026-12-01, folded in); no other consumer has been
-asked. Open decisions (section 7) are not approved. Nothing built.
+asked. Two rounds folded in. Open decisions (section 7) are not approved. Nothing built.
 **Created:** 2026-12-01
 **Consumer handover:** [HANDOVER_package_api_diff_and_usage.md](HANDOVER_package_api_diff_and_usage.md)
 
@@ -14,6 +14,9 @@ Answer three questions per dependency, from facts rather than changelog wording:
 3. Which of those changes matter to this project?
 
 Publish the answers in a form other Saropa packages can read, starting with `saropa_dart_utils`.
+
+Requirement: package opportunities stay in `saropa_lints`, and the two projects interoperate through
+APIs (section 4.7).
 
 This takes up two items deferred in
 [PACKAGE_FEATURE_INVENTORY_REPORT_PLAN.md](history/2026.08/2026.08.07/PACKAGE_FEATURE_INVENTORY_REPORT_PLAN.md)
@@ -59,7 +62,7 @@ Existing Dart pieces to reuse:
 - Every exporting library is recorded in `libraries`, so a consumer can match on any of them. Two
   versions hold the same declaration when kind and qualified name match and their `libraries` sets
   intersect; adding a declaration to the main library changes its id, which is then not a removal.
-- `declaredIn` (file path) is recorded as information only, for consumers that key by file.
+- `declaredIn` (file path) is never part of the id; consumers that key by file read it.
 - Parts belong to their parent library. Conditional imports and exports are read for the default and
   `dart.library.io` branches (unverified that this is enough; the prototype notes any it meets).
 - Result is immutable per `package@version`; cache it by version and tool version.
@@ -232,6 +235,19 @@ library API would not work for this consumer.
 
 Our files are an **optional input**. The scanner must work without them.
 
+Confirmed in their second response (2026-12-01):
+
+- The id rule is accepted.
+- To decide whether a utility exists they read the installed version's surface file. Their own
+  heuristic `since` is only a marked fallback; our exact `since` feeds "needs upgrade to >= x".
+- They need the installed-to-latest diff only: no surfaces or `since` for releases older than the
+  installed one.
+- Their example of what better data fixes: `list.orDefault` firing on `String` receivers, and no
+  knowledge of which version added a utility.
+- Envelope for their findings: source `saropa_dart_utils`, file `saropa_dart_utils.json` (nothing
+  writes it yet).
+- Their scanner returns exit 75 itself (`governor/options.dart`, usage table in `cli.dart`).
+
 | Need | Supplied by |
 |---|---|
 | Which of its utilities the project uses: count, named arguments, file, line, column, app or test | `usage.json` `apis[]` |
@@ -265,8 +281,8 @@ Under the project's `.saropa/package_api/`:
 
 - `index.json`: lists the other files.
 - `usage.json`: usage counts.
-- `surface/<package>@<version>.json`: every public declaration of one version, with `id`,
-  `libraries`, `declaredIn` and `deprecation`. Written for installed versions of direct dependencies.
+- `surface/<package>@<version>.json`: every public declaration of one version (section 4.3.1).
+  Written for installed versions of direct dependencies.
 - `diff/<package>@<from>..<to>.json`: one per version pair.
 - `review.json`: reviewed versions and item state. Written only through the CLI.
 
@@ -336,6 +352,54 @@ Diff file (illustrative):
 }
 ```
 
+#### 4.3.1 Surface file
+
+One entry per public declaration, members included:
+
+| Field | Content |
+|---|---|
+| `id`, `libraries` | Section 3.1 |
+| `kind` | `class`, `mixin`, `enum`, `extension`, `extensionType`, `typedef`, `function`, `getter`, `setter`, `method`, `constructor`, `field`, `variable` |
+| `declaredIn` | Package-relative file path of the declaration |
+| `static` | Members only. A static extension member is called on the extension name and has no receiver |
+| `typeParameters` | `name` and `bound` (null if none), for the declaration itself |
+| `parameters`, `type` | Parameters as in 3.1; return or declared type |
+| `extensionOn` | Extensions and their members only: the extension's type parameters and its `on` type |
+| `deprecation` | `message` verbatim, or the field is null |
+
+A type reference (`extensionOn.type`) carries `display` (source form), `element` (`<library>#<name>`,
+null for a type parameter, function type or record), `nullable` and `typeArguments` (same shape).
+Unnamed extensions are not visible outside their library and are not listed. `element` needs
+resolved types; if unresolved parsing cannot supply it, the extractor resolves.
+
+```json
+{
+  "id": "package:example/example.dart#NumListExtensions.total",
+  "kind": "getter",
+  "libraries": ["package:example/example.dart"],
+  "declaredIn": "lib/list/num_list_extensions.dart",
+  "static": false,
+  "type": "T",
+  "typeParameters": [],
+  "parameters": [],
+  "extensionOn": {
+    "typeParameters": [{ "name": "T", "bound": "num" }],
+    "type": {
+      "display": "List<T>?",
+      "element": "dart:core#List",
+      "nullable": true,
+      "typeArguments": [
+        { "display": "T", "element": null, "nullable": false, "typeArguments": [] }
+      ]
+    }
+  },
+  "deprecation": null
+}
+```
+
+The file has the same `schema` (`saropa.package-api-surface`), `schemaVersion`, `generator`,
+`package` and `version` header as the others.
+
 ### 4.4 Versioning rules
 
 - `schemaVersion` is `major.minor`, independent of the package version.
@@ -356,6 +420,112 @@ Diff file (illustrative):
 - A consumer that finds a missing or stale file names the command to run. It does not start the
   analysis itself.
 - Every file is optional to a consumer: absence reduces what it can say, never whether it runs.
+
+### 4.6 Machine slot shared with `saropa_scan` (proposed, open decision 11)
+
+Purpose: one heavy analysis at a time across both tools. `saropa_lints` has no cross-process scan
+lock today (no file lock found in `bin/`, `lib/` or `extension/src/`); the extension only serializes
+within one window (`extension/src/accepted-findings-commands.ts:44`,
+`extension/src/scanOnSave/scanOnSaveController.ts:755-756`).
+
+The protocol copies theirs (`tool/scanner/lib/src/governor/lease.dart` and `platform.dart`, commit
+`71e0801` on their scanner branch), with a neutral directory they would have to adopt.
+
+| Item | Rule |
+|---|---|
+| Directory | Windows `%LOCALAPPDATA%\saropa\slots`; macOS `~/Library/Caches/saropa/slots`; Linux `$XDG_CACHE_HOME/saropa/slots`, else `~/.cache/saropa/slots`. `SAROPA_SLOTS_DIR` overrides, honored by both |
+| Slot | `slot-0.lock`, created exclusively; `slot-0.lock.hb` heartbeat; `slot-0.lock.guard` while recovering |
+| Lock content | JSON: `pid`, `startedAt` (UTC ISO 8601), `command`, `token`, optional `procStart` (Linux), `fingerprint`, `root` |
+| Heartbeat | Rewrite `.hb` every 3 s, from an isolate so a busy main isolate does not look dead |
+| Stale | pid not running; pid reused (Linux start time); `.hb` modified over 30 s ago; or unreadable lock over 5 s old |
+| Recovery | Create the guard exclusively, re-read, delete only if still stale with the same token, create, delete guard. A guard over 10 s old is abandoned |
+| Release | Delete only if `token` is still ours |
+| Waiting | Poll every 500 ms; default 60 s, then exit 75. `--lock wait` (default), `fail` (75 at once), `off` |
+| Order | Own project lock (`.saropa/package_api/.lock`) first, then the slot; release the project lock if the slot is not obtained |
+
+- Taken by `usage`, `surface` and `diff` only. Lint scans do not take it.
+- `saropa_lints` uses `slot-0` only. Their `--max-concurrent-scans` above 1 adds slots and opts out of
+  one-at-a-time.
+- Known gaps in the copied design: after a machine sleeps, a live holder can look stale for one
+  heartbeat; and a holder whose slot was recovered keeps rewriting `.hb`, because the writer does not
+  check the token. `procStart` guards pid reuse on Linux only.
+- Unverified: behavior on Windows and macOS, and two real processes contending end to end.
+
+### 4.7 Interoperability (requirement)
+
+Package opportunities stay in `saropa_lints`. The two projects interoperate through APIs, both
+directions, by two routes. A Dart library API is ruled out (analyzer version conflict).
+
+| Route | `saropa_lints` to `saropa_dart_utils` | `saropa_dart_utils` to `saropa_lints` |
+|---|---|---|
+| Outside VS Code | JSON files and `package-api` CLI (4.1-4.5) | `saropa_scan scan --format json` and `.saropa_scan/last_run.json` |
+| Inside VS Code | `packages` API on the `saropa.saropa-lints` extension | their `ScannerApi` on `saropa.saropa-utils` |
+
+#### Exposed: `SaropaLintsApi.packages`
+
+`activate()` already returns `SaropaLintsApi` with `apiVersion: 1` (`extension/src/api.ts:62-68`,
+`extension/src/extension.ts:3542`). Add one member; adding a member does not change that number.
+
+```ts
+interface SaropaPackagesApi {
+  readonly apiVersion: 1;
+  getStatus(root?: string): Promise<PackageDataStatus>;
+  getUsage(options?: { root?: string; package?: string }): Promise<PackageUsageFile | undefined>;
+  getSurface(pkg: string, options?: { root?: string; version?: string }): Promise<PackageSurfaceFile | undefined>;
+  getDiff(pkg: string, options?: { root?: string; from?: string; to?: string }): Promise<PackageDiffFile | undefined>;
+  refresh(options?: { root?: string; packages?: string[] }): Promise<boolean>;
+  readonly onDidChange: vscode.Event<PackageDataChange>;
+}
+
+interface PackageDataStatus {
+  state: 'ready' | 'stale' | 'missing' | 'running' | 'unsupported';
+  /** Why, and the command that fixes it, when not ready. */
+  reason?: string;
+  command?: string;
+}
+
+interface PackageDataChange {
+  root: string;
+  kind: 'usage' | 'surface' | 'diff';
+  package?: string;
+}
+```
+
+- The file types are the JSON schemas of 4.3 as plain data, with their `schemaVersion`.
+- `root` is a workspace folder path; omitted means the folder the extension is already using.
+- Defaults: `version` is the installed one; `from` installed, `to` latest.
+- `get*` only reads files and returns `undefined` when there is none. `refresh` runs the CLI; a
+  consumer calls it only from an explicit user action. It resolves false on failure, a held lock or an
+  untrusted workspace.
+- `onDidChange` fires after the files change, whoever ran the command.
+- `unsupported`: the project's `saropa_lints` dependency has no `package-api` command.
+
+#### Consumed: their `ScannerApi`
+
+Read at commit `9eab7ff` on their branch, `extension/src/api/api-types.ts`: `apiVersion: 1`,
+`getVersion`, `getFindings(filter?)`, `getSummary`, `runScan(options?)`, `getUtilsVersionInfo`,
+`onDidChange`. `ScannerFinding` carries `id`, `kind`, `ruleId`, workspace-relative `file`, 1-based
+range, `severity`, `message`, `confidence`, `fixable`, `fixSafety`, `clusterId`.
+
+- Found with `vscode.extensions.getExtension('saropa.saropa-utils')`; activated only when our package
+  view needs it. No `extensionDependencies`; the types are copied structurally.
+- Used for: findings beside `saropa_dart_utils` in the package view, opened through their
+  `saropaUtils.revealFinding` and `saropaUtils.fixFinding` commands with `{ id }`. `runScan` is called
+  only from an explicit user action. We refresh on `onDidChange`.
+
+#### Version negotiation and absence
+
+| Case | Behavior, both sides |
+|---|---|
+| Other extension not installed or disabled | Hide the section; no notification; everything else works |
+| Activation throws, or no exports | Treat as absent; one line in the output channel |
+| Exports without the member (older `saropa_lints` has no `packages`) | Treat as absent |
+| Optional member missing (older `ScannerApi` without `getUtilsVersionInfo`) | Check `typeof` before calling; omit that detail |
+| `apiVersion` higher than known | Do not call; say once that the other extension is newer |
+| Unknown `schemaVersion` major in a payload | Refuse it and say so (4.4) |
+| Installed or enabled later | Re-check on `vscode.extensions.onDidChange` |
+
+Additive changes keep `apiVersion`; removing a member or changing a meaning raises it.
 
 ## 5. Work items
 
@@ -391,11 +561,17 @@ Pass criteria, all required:
 - [ ] Resolved usage counter with the counting rules.
 - [ ] JSON contract, sample files, schema document, contract test.
 - [ ] `package-api` CLI commands.
+- [ ] Surface `extensionOn`, `static` and type parameters, tested with generic, nullable and static extension members.
+- [ ] Machine slot (section 4.6), if decision 11 is approved, with a two-process contention test.
+- [ ] `SaropaLintsApi.packages` with its types, `onDidChange` and extension README entry.
+- [ ] `ScannerApi` consumer: findings in the package view, reveal and fix, refresh on change.
+- [ ] Interop tests for every row of the negotiation table (4.7), with stand-in APIs.
+- [ ] Read their findings outside VS Code (`last_run.json`), once its format is confirmed stable (T2).
 - [ ] Review state and first-run baseline.
 - [ ] Tiering and caps.
 - [ ] What's New view, notification, localization keys.
 - [ ] Retire the full-history opportunity cards and the score they feed.
-- [ ] Send `saropa_dart_utils` the reply in the handover and fold in its answers to R1-R3.
+- [ ] Send `saropa_dart_utils` the second reply in the handover and fold in its answers to T1-T4.
 - [ ] CHANGELOG, README and CODEBASE_INDEX entries.
 
 ## 6. Verification
@@ -421,3 +597,4 @@ Pass criteria, all required:
 | 8 | Record every usage location, or cap? | Every location; file size is measured in the prototype |
 | 9 | Run usage analysis automatically? | After a lockfile change only for changed packages; full recount on request |
 | 10 | Walk intermediate releases for exact `since` (downloads each one)? | Yes by default, cached; `--no-walk` gives a bounded range. Confirm after the prototype measures it |
+| 11 | Share a machine-wide analysis slot with `saropa_scan` (section 4.6)? Shared infrastructure | Yes, for `package-api` only, in a neutral `saropa/slots` directory. Lint scans taking it is a separate later decision |
