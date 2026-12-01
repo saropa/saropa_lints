@@ -1,6 +1,6 @@
 # BUG: `prefer_correct_callback_field_name` — False positive on `ComputeCallback` work-function fields
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -137,3 +137,12 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package
 - Found by reading the rule source only. The plugin was not run against the reproducer.
+
+---
+
+## Resolution (2026-12-01)
+
+Verdict: confirmed, fixed (rule v7). `ComputeCallback` is stripped (word-boundary regex) from the type text before the `Callback`/`ValueChanged`/`ValueSetter` substring test in `_isEventCallbackType`, so prefixed, nullable and `List<...>` spellings are also exempt. The suggested element/allowlist resolution was not adopted: it would stop flagging user-defined callback typedefs and the rule runs on unresolved ASTs. `ErrorCallback`/`ZoneCallback` were not confirmed in this report and were left unchanged.
+
+- Tests: `test/rules/core/naming_style_rules_test.dart` (`prefer_correct_callback_field_name behavior`): ComputeCallback field/param silent; `VoidCallback tap`, `ValueChanged changed`, `OnComputeCallback finished` still flagged.
+- Fixture: `example/lib/naming_style/prefer_correct_callback_field_name_fixture.dart`.

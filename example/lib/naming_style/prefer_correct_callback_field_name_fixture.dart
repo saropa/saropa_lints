@@ -106,6 +106,20 @@
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
 typedef ValueChanged<T> = void Function(T value);
+// Local stand-in for Flutter's foundation typedef (not in flutter_mocks).
+typedef ComputeCallback<M, R> = R Function(M message);
+
+// GOOD: ComputeCallback is the work function for compute(), not an event (v7).
+class _GoodComputeField {
+  final ComputeCallback<int, int> computeFunction;
+  _GoodComputeField(this.computeFunction);
+}
+
+// GOOD: same exemption on a typed (non-`this.`) constructor parameter.
+class _GoodComputeParam {
+  _GoodComputeParam(ComputeCallback<int, int>? work) : _work = work;
+  final ComputeCallback<int, int>? _work;
+}
 
 // BAD: Should trigger prefer_correct_callback_field_name
 // expect_lint: prefer_correct_callback_field_name

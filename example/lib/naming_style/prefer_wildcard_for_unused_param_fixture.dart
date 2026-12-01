@@ -123,6 +123,27 @@ void _topLevel119() {
   list.map((item) => 42); // item not used
 }
 
+// GOOD: body-less declarations have nothing that could use a parameter (v6).
+abstract interface class _GoodCache<K, V> {
+  V? get(K key);
+  void set(K key, V value);
+}
+
+// GOOD: `external` members have no Dart body either.
+class _GoodNative {
+  external int call(int code);
+}
+
+external int _goodExternalTopLevel(int code);
+
+// BAD: a real body that ignores its parameter is still reported.
+class _BadImpl {
+  // expect_lint: prefer_wildcard_for_unused_param
+  void handle(int position) {
+    print('x');
+  }
+}
+
 // GOOD: Should NOT trigger prefer_wildcard_for_unused_param
 void _good499_onClick(BuildContext _, int __) {
   void _topLevel123() {

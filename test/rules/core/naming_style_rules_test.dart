@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:saropa_lints/src/rules/core/naming_style_rules.dart';
 import 'package:test/test.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/syntactic_rule_harness.dart';
 
 /// Tests for 28 Naming Style lint rules.
 ///
@@ -243,9 +244,94 @@ void main() {
         // Verifies false-positive fix from v5.
         final rule = PreferWildcardForUnusedParamRule();
         expect(rule.code.lowerCaseName, 'prefer_wildcard_for_unused_param');
-        expect(rule.code.problemMessage, contains('{v5}'));
+        expect(rule.code.problemMessage, contains('{v6}'));
         expect(rule.code.problemMessage, contains('Named parameters'));
       });
+    });
+  });
+
+  // Both rules are purely syntactic, so the unresolved harness runs the real
+  // detection logic against inline source.
+  group('prefer_correct_callback_field_name behavior', () {
+    List<int> lines(String code) => [
+      for (final d in runRuleSyntactic(
+        PreferCorrectCallbackFieldNameRule(),
+        code,
+      ))
+        d.line,
+    ];
+
+    // FP: ComputeCallback is compute()'s work function, not an event handler.
+    test('does not report ComputeCallback fields or parameters', () {
+      expect(
+        lines('''
+class Worker<I, O> {
+  Worker(ComputeCallback<I, O> work) : computeFunction = work;
+  final ComputeCallback<I, O> computeFunction;
+  final foundation.ComputeCallback<I, O>? fallback = null;
+  final List<ComputeCallback<I, O>> pipeline = [];
+}
+'''),
+        isEmpty,
+      );
+    });
+
+    // True positives must survive the exemption, including a user typedef
+    // that merely contains the exempt name.
+    test('still reports event callbacks without an on prefix', () {
+      expect(
+        lines('''
+class Button {
+  Button(VoidCallback press) : tap = press;
+  final VoidCallback tap;
+  final ValueChanged<String> changed;
+  final OnComputeCallback finished;
+}
+'''),
+        [2, 3, 4, 5],
+      );
+    });
+  });
+
+  group('prefer_wildcard_for_unused_param behavior', () {
+    List<int> lines(String code) => [
+      for (final d in runRuleSyntactic(
+        PreferWildcardForUnusedParamRule(),
+        code,
+      ))
+        d.line,
+    ];
+
+    // FP: no body means no possible usage; the names document the contract.
+    test('does not report abstract, external or native declarations', () {
+      expect(
+        lines('''
+abstract interface class Cache<K, V> {
+  V? get(K key);
+  void set(K key, V value);
+}
+class Native {
+  external int call(int code);
+  int read(int handle) native 'read';
+}
+external int topLevel(int code);
+'''),
+        isEmpty,
+      );
+    });
+
+    test('still reports unused params in block, arrow and lambda bodies', () {
+      expect(
+        lines('''
+class Impl {
+  void handle(int index) { print('x'); }
+  int fixed(int seed) => 1;
+}
+final f = <int>[1].map((int item) => 42);
+void empty(int ignored) {}
+'''),
+        [2, 3, 5, 6],
+      );
     });
   });
 

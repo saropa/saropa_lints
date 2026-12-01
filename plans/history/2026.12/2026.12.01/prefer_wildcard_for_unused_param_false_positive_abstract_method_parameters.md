@@ -1,6 +1,6 @@
 # BUG: `prefer_wildcard_for_unused_param` — False positive on parameters of abstract (body-less) methods
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -149,3 +149,12 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package
 - Found by reading the rule source only. The plugin was not run against the reproducer.
+
+---
+
+## Resolution (2026-12-01)
+
+Verdict: confirmed, fixed (rule v6). `_checkUnusedParams` now returns unless the body is a `BlockFunctionBody` or `ExpressionFunctionBody` (same guard as `avoid_unused_parameters`), which covers abstract, `external` and `native` declarations. Unused params in real bodies and lambdas still fire. The quick fix needed no change.
+
+- Tests: `test/rules/core/naming_style_rules_test.dart` (`prefer_wildcard_for_unused_param behavior`).
+- Fixture: `example/lib/naming_style/prefer_wildcard_for_unused_param_fixture.dart`.

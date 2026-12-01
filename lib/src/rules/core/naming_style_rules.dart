@@ -1343,7 +1343,7 @@ class PreferBooleanPrefixesForParamsRule extends SaropaLintRule {
 
 /// Warns when callback fields don't follow onX naming convention.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v7
 ///
 /// **Stylistic rule (opt-in only).** Naming convention with no performance or correctness impact.
 class PreferCorrectCallbackFieldNameRule extends SaropaLintRule {
@@ -1380,11 +1380,26 @@ class PreferCorrectCallbackFieldNameRule extends SaropaLintRule {
   /// (VoidCallback, GestureTapCallback, AsyncCallback, ...) plus `ValueChanged`
   /// and `ValueSetter`. Bare `Function` / `void Function`, and `ValueGetter`
   /// (a value provider, not an event handler), are intentionally excluded.
+  ///
+  /// v7: [_nonEventCallbackTypedef] is removed from the source text before the
+  /// substring test, because a `Callback` suffix does not always mean "event".
   static bool _isEventCallbackType(String typeStr) {
-    return typeStr.contains('Callback') ||
-        typeStr.contains('ValueChanged') ||
-        typeStr.contains('ValueSetter');
+    // Strip rather than early-return so the exemption also covers prefixed
+    // (`foundation.ComputeCallback`), nullable, and container spellings, while
+    // any other callback type left in the text is still detected.
+    final String eventText = typeStr.replaceAll(_nonEventCallbackTypedef, '');
+    return eventText.contains('Callback') ||
+        eventText.contains('ValueChanged') ||
+        eventText.contains('ValueSetter');
   }
+
+  /// Flutter's `ComputeCallback<M, R>` is the work function handed to
+  /// `compute()` and returns a result; an `on` prefix would misdescribe it.
+  /// Word boundaries keep user typedefs such as `OnComputeCallback` or
+  /// `ComputeCallbackListener` subject to the rule.
+  static final RegExp _nonEventCallbackTypedef = RegExp(
+    r'\bComputeCallback\b',
+  );
 
   /// True when [name]'s role is a non-event one ([_nonCallbackNameRoles]), so the
   /// `on` prefix must not be required even for a callback-shaped type.
@@ -1419,7 +1434,7 @@ class PreferCorrectCallbackFieldNameRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_correct_callback_field_name',
-    '[prefer_correct_callback_field_name] Using onXxx naming for callback fields is a Dart API convention. Callback naming does not affect code behavior or performance. Enable via the stylistic tier. {v6}',
+    '[prefer_correct_callback_field_name] Using onXxx naming for callback fields is a Dart API convention. Callback naming does not affect code behavior or performance. Enable via the stylistic tier. {v7}',
     correctionMessage:
         "Rename callback fields to use the 'on' prefix following Flutter convention. For example, callback becomes onCallback and tapHandler becomes onTap.",
     severity: DiagnosticSeverity.INFO,
@@ -2665,7 +2680,7 @@ class PreferEnhancedEnumsRule extends SaropaLintRule {
 
 /// Warns when a positional parameter is unused and could use wildcard `_`.
 ///
-/// Since: v1.3.0 | Updated: v4.13.0 | Rule version: v5
+/// Since: v1.3.0 | Updated: v4.13.0 | Rule version: v6
 ///
 /// Dart 3.7 introduced true wildcard variables where `_` doesn't bind.
 /// Unused positional parameters should use `_` to signal intent.
@@ -2674,7 +2689,9 @@ class PreferEnhancedEnumsRule extends SaropaLintRule {
 /// parameters (compiler error: "Named parameters can't start with an
 /// underscore"). Override signatures must also match the base class name.
 ///
-/// Skips: `this.` params, `super.` params, named params, existing wildcards.
+/// Skips: `this.` params, `super.` params, named params, existing wildcards,
+/// and every parameter of a declaration with no Dart body (abstract,
+/// `external`, `native`), where the names document the contract.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -2726,7 +2743,7 @@ class PreferWildcardForUnusedParamRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_wildcard_for_unused_param',
-    '[prefer_wildcard_for_unused_param] Unused positional parameter obscures intent and signals incomplete API design. Replacing it with a _ wildcard (Dart 3.7+) makes the function signature self-documenting, communicating that the parameter exists for interface conformance but is intentionally ignored in this implementation. Named parameters are excluded because Dart forbids _-prefixed named params. {v5}',
+    '[prefer_wildcard_for_unused_param] Unused positional parameter obscures intent and signals incomplete API design. Replacing it with a _ wildcard (Dart 3.7+) makes the function signature self-documenting, communicating that the parameter exists for interface conformance but is intentionally ignored in this implementation. Named parameters are excluded because Dart forbids _-prefixed named params. {v6}',
     correctionMessage:
         'Replace the parameter with _ to make the function signature self-documenting and signal that the value is intentionally unused.',
     severity: DiagnosticSeverity.INFO,
@@ -2771,6 +2788,13 @@ class PreferWildcardForUnusedParamRule extends SaropaLintRule {
     FunctionBody body,
     SaropaDiagnosticReporter reporter,
   ) {
+    // Abstract and external declarations have an EmptyFunctionBody and native
+    // ones a NativeFunctionBody: no code exists that could reference a param,
+    // so every param would be reported. Test positively for the two
+    // implementation bodies (same guard as avoid_unused_parameters) so any
+    // other body kind is excluded too.
+    if (body is! BlockFunctionBody && body is! ExpressionFunctionBody) return;
+
     for (final FormalParameter param in params) {
       final Token? nameToken = param.name;
       if (nameToken == null) continue;
