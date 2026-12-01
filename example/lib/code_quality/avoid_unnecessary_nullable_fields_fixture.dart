@@ -129,6 +129,31 @@ class _GoodNullableCoalesce203 {
   final String? value;
 }
 
+// GOOD: untyped `this.x` inherits the nullable type, so callers can pass null.
+class _GoodPositionalFormal203 {
+  const _GoodPositionalFormal203(this.remaining);
+  final String? remaining;
+}
+
+// GOOD: optional named formal defaults to null.
+class _GoodNamedFormal203 {
+  _GoodNamedFormal203({this.label});
+  final String? label;
+}
+
+// GOOD: optional positional formal defaults to null.
+class _GoodOptionalFormal203 {
+  _GoodOptionalFormal203([this.label]);
+  final String? label;
+}
+
+// BAD: the formal is explicitly non-nullable, so null can never arrive.
+class _BadTypedFormal203 {
+  _BadTypedFormal203(String this.name);
+  // expect_lint: avoid_unnecessary_nullable_fields
+  final String? name;
+}
+
 // GOOD: Should NOT trigger avoid_unnecessary_nullable_fields
 class _GoodClass203 {
   String name; // Non-nullable since always assigned a non-null value

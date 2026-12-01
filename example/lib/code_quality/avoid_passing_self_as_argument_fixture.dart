@@ -124,3 +124,26 @@ void _good154() {
   map[key] = value;
   0.isBetween(0, 10); // OK - literals are values, not references
 }
+
+// Named reference-value parameter, the shape from the false-positive report.
+extension _RelativeDate on DateTime {
+  bool isYesterday({required DateTime now}) =>
+      DateTime(now.year, now.month, now.day - 1) == DateTime(year, month, day);
+}
+
+// GOOD: immutable dart:core values cannot mutate or contain themselves.
+void _goodImmutableReceivers(DateTime now, Duration d, String s, int n) {
+  now.isYesterday(now: now);
+  now.isAtSameMomentAs(now);
+  d.compareTo(d);
+  s.compareTo(s);
+  n.compareTo(n);
+}
+
+// BAD: mutable receivers still report.
+void _badMutableReceivers(List<Object> items, StringBuffer buffer) {
+  // expect_lint: avoid_passing_self_as_argument
+  items.add(items);
+  // expect_lint: avoid_passing_self_as_argument
+  buffer.write(buffer);
+}

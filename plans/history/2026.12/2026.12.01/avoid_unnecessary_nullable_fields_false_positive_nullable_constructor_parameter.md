@@ -1,6 +1,6 @@
 # BUG: `avoid_unnecessary_nullable_fields` — False positive when a nullable field is set from a `this.x` constructor parameter
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -153,3 +153,13 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package
 - Found by reading the rule source only. The plugin was not run against the reproducer.
+
+---
+
+## Resolution (2026-12-01) - fixed
+
+Claim confirmed by reading the code and by the new tests. Fix (rule v5): a `this.x` formal whose resolved type is nullable (untyped formals inherit the field's type) now counts as possibly null. Suggested condition 2 (optional without default) is subsumed: an optional formal without a default must already have a nullable type. Explicit `String this.x` still fires; unresolved element is treated as nullable.
+
+Not covered, separate issue: a class with one constructor initializing the field non-null and another constructor not initializing it is still reported although the field is null on the second path.
+
+Tests: `test/rules/code_quality/late_final_and_nullable_field_constructor_fp_test.dart`; fixture `example/lib/code_quality/avoid_unnecessary_nullable_fields_fixture.dart`.

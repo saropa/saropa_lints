@@ -1,6 +1,9 @@
 // ignore_for_file: unused_local_variable, unused_element
 
 /// Fixture for `avoid_ignoring_return_values` lint rule.
+library;
+
+import 'dart:collection';
 
 // BAD: Should trigger avoid_ignoring_return_values
 // expect_lint: avoid_ignoring_return_values
@@ -117,4 +120,18 @@ Future<int?> _goodNeverInAsyncCatch() async {
 void _badIgnoredTimeout(Future<int> pending) {
   // expect_lint: avoid_ignoring_return_values
   pending.timeout(const Duration(seconds: 1));
+}
+
+// GOOD: `removeFirst` drops the head of a queue for its side effect, the
+// counterpart of `removeLast`.
+void _goodQueueDrain(Queue<int> queue, ListQueue<int> listQueue) {
+  queue.removeFirst();
+  listQueue.removeFirst();
+  queue.removeLast();
+}
+
+// BAD: a discarded parse result is still reported.
+void _badDiscardedParse() {
+  // expect_lint: avoid_ignoring_return_values
+  int.parse('1');
 }

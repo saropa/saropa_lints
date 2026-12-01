@@ -1,6 +1,6 @@
 # BUG: `avoid_ignoring_return_values` — False positive on `Queue.removeFirst()` used for its side effect
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -119,13 +119,13 @@ Add `'removeFirst'` to `_safeToIgnore` next to `'removeLast'` (line 4482), with 
 
 ## Changes Made
 
-_Not yet. Open report._
+`code_quality_avoid_rules.dart`: added `'removeFirst'` to `AvoidIgnoringReturnValuesRule._safeToIgnore` beside `removeLast`, with a why-comment. Rule version v3. Bare name kept (not receiver-guarded) for consistency with `removeLast` and to cover `package:collection` priority queues.
 
 ---
 
 ## Tests Added
 
-_Not yet. Open report._
+Same test file as above (Queue, ListQueue, DoubleLinkedQueue exempt; `int.parse` and `Queue.map` discards still lint). Fixture cases added to `example/lib/code_quality/avoid_ignoring_return_values_fixture.dart`.
 
 ---
 
@@ -142,3 +142,10 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package
 - Method: found by reading source only; the plugin was not run.
+
+
+---
+
+## Resolution (2026-12-01)
+
+Confirmed and fixed as suggested.

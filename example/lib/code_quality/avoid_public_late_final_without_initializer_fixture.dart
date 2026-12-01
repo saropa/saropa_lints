@@ -39,6 +39,40 @@ class _BadMultiVariable {
   late final String first, second;
 }
 
+// GOOD: private class assigns the field in its own constructor; the sentinel
+// constructor never carries a value.
+class _GoodNode<T> {
+  _GoodNode(T value) {
+    this.value = value;
+  }
+
+  _GoodNode.head();
+
+  late final T value;
+}
+
+// GOOD: public class whose every generative constructor assigns the field.
+class GoodAlwaysAssignedTask {
+  GoodAlwaysAssignedTask(String id) {
+    uploadId = id;
+  }
+
+  late final String uploadId;
+}
+
+// BAD: public class with a constructor that leaves the field unset, so a caller
+// of that constructor still has to assign it.
+class BadPartlyAssignedTask {
+  BadPartlyAssignedTask(String id) {
+    uploadId = id;
+  }
+
+  BadPartlyAssignedTask.empty();
+
+  // expect_lint: avoid_public_late_final_without_initializer
+  late final String uploadId;
+}
+
 // GOOD: Should NOT trigger — late but not final, out of scope for this rule.
 class _GoodLateNonFinalUploadTask {
   late String uploadId;

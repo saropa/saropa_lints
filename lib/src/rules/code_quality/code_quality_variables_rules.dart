@@ -1838,7 +1838,14 @@ bool _isParentDataTypeName(String? typeName) =>
 /// exempt because the declaring class alone controls every assignment site,
 /// so the "external contract" risk this rule targets does not apply.
 ///
-/// Since: v14.4.0 | Updated: v14.4.0 | Rule version: v1
+/// Instance fields the declaring class assigns during construction are also
+/// exempt: in a library-private class when any generative constructor assigns
+/// the field (sentinel constructors may leave it unset), and in a public class
+/// only when every generative, non-redirecting constructor assigns it. Class
+/// privacy alone is NOT an exemption: a field nothing assigns still throws, and
+/// a private class can leak through a public subclass or return value.
+///
+/// Since: v14.4.0 | Updated: v14.4.0 | Rule version: v2
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -1872,8 +1879,8 @@ class AvoidPublicLateFinalWithoutInitializerRule extends SaropaLintRule {
   @override
   Set<String> get tags => const {'maintainability'};
 
-  // Single-node check on the field declaration's syntax (late/final/name/
-  // initializer presence) with no traversal of constructors or methods.
+  // Syntax-only check on the field declaration; constructors of the enclosing
+  // class are scanned (top-level statements only) just for candidate fields.
   @override
   RuleCost get cost => RuleCost.low;
 
@@ -1886,7 +1893,7 @@ class AvoidPublicLateFinalWithoutInitializerRule extends SaropaLintRule {
         'when that assignment must happen. Reading the field before it is '
         'assigned throws a LateInitializationError at runtime, a failure '
         'the compiler cannot catch statically because the assignment is '
-        'deferred to code outside this declaration. {v1}',
+        'deferred to code outside this declaration. {v2}',
     correctionMessage:
         'Make the field private (prefix with _) so the class controls '
         'when it is assigned, or add an inline initializer if the value '
@@ -1916,9 +1923,93 @@ class AvoidPublicLateFinalWithoutInitializerRule extends SaropaLintRule {
         // assignment site, so there is no "external contract" risk.
         if (variable.name.lexeme.startsWith('_')) continue;
 
+        // Bug fix: only the field's own name was checked, so a field the
+        // class assigns during construction was reported as an external
+        // contract. Static fields are excluded: they outlive any instance,
+        // and a constructor assigning one does not guarantee it is set.
+        if (!node.isStatic &&
+            _isAssignedByOwnConstruction(node, variable.name.lexeme)) {
+          continue;
+        }
+
         reporter.atToken(variable.name);
       }
     });
+  }
+
+  /// Whether the class declaring [field] takes care of assigning [name]
+  /// itself, leaving outside code no assign-before-read obligation.
+  bool _isAssignedByOwnConstruction(FieldDeclaration field, String name) {
+    // Only classes have generative constructors that can assign a late final;
+    // mixins have none, so their fields keep being reported.
+    final ClassDeclaration? owner = field
+        .thisOrAncestorOfType<ClassDeclaration>();
+    if (owner == null) return false;
+
+    // Factories never initialize `this`, and a redirecting constructor
+    // delegates to one that is checked on its own.
+    final List<ConstructorDeclaration> generative = owner.bodyMembers
+        .whereType<ConstructorDeclaration>()
+        .where(
+          (ConstructorDeclaration c) =>
+              c.factoryKeyword == null &&
+              !c.initializers.any((i) => i is RedirectingConstructorInvocation),
+        )
+        .toList();
+    if (generative.isEmpty) return false;
+
+    bool assigns(ConstructorDeclaration c) => _constructorAssigns(c, name);
+
+    // A private class is not public API, so one assigning constructor shows
+    // the library owns the field (others may build sentinels). A public class
+    // must assign on every path, else a caller can still receive an instance
+    // whose field it has to set.
+    final bool isPrivate = owner.namePart.typeName.lexeme.startsWith('_');
+    return isPrivate ? generative.any(assigns) : generative.every(assigns);
+  }
+
+  /// Whether [ctor] unconditionally assigns the field [name]: initializing
+  /// formal, initializer-list entry, or a top-level `=` statement in the body.
+  /// Nested (conditional / closure) assignments are ignored on purpose because
+  /// they do not guarantee the field is set.
+  bool _constructorAssigns(ConstructorDeclaration ctor, String name) {
+    final NodeList<FormalParameter> params = ctor.parameters.parameters;
+    if (params.any(
+      (p) => p is FieldFormalParameter && p.name.lexeme == name,
+    )) {
+      return true;
+    }
+    if (ctor.initializers.any(
+      (i) => i is ConstructorFieldInitializer && i.fieldName.name == name,
+    )) {
+      return true;
+    }
+
+    final FunctionBody body = ctor.body;
+    if (body is! BlockFunctionBody) return false;
+
+    // A same-named parameter shadows the field, so a bare `name = ...` then
+    // writes the parameter; only `this.name = ...` reaches the field.
+    final bool isShadowed = params.any((p) => p.name?.lexeme == name);
+    for (final Statement statement in body.block.statements) {
+      if (statement is! ExpressionStatement) continue;
+      final Expression expression = statement.expression;
+      // `??=` and compound operators read the unset field first and throw.
+      if (expression is! AssignmentExpression ||
+          expression.operator.type != TokenType.EQ) {
+        continue;
+      }
+      final Expression left = expression.leftHandSide;
+      if (left is PropertyAccess &&
+          left.target is ThisExpression &&
+          left.propertyName.name == name) {
+        return true;
+      }
+      if (!isShadowed && left is SimpleIdentifier && left.name == name) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 
@@ -2036,7 +2127,10 @@ class AvoidUnnecessaryLateFieldsRule extends SaropaLintRule {
 
 /// Warns when a nullable field is always non-null.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v4
+/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v5
+///
+/// A `this.x` formal whose type is nullable (including an untyped one, which
+/// inherits the field's type) can receive null, so it justifies the `?`.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -2066,7 +2160,7 @@ class AvoidUnnecessaryNullableFieldsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_unnecessary_nullable_fields',
-    '[avoid_unnecessary_nullable_fields] Nullable field is always assigned a non-null value across all constructors and assignment sites. The unnecessary nullable type forces every read site to handle null even though it can never occur, adding redundant null checks and obscuring the actual data flow. {v4}',
+    '[avoid_unnecessary_nullable_fields] Nullable field is always assigned a non-null value across all constructors and assignment sites. The unnecessary nullable type forces every read site to handle null even though it can never occur, adding redundant null checks and obscuring the actual data flow. {v5}',
     correctionMessage:
         'Change the field type to non-nullable and remove the ? suffix. Add null checks only if a future code path genuinely needs to store null.',
     severity: DiagnosticSeverity.INFO,
@@ -2109,6 +2203,12 @@ class AvoidUnnecessaryNullableFieldsRule extends SaropaLintRule {
           for (final FormalParameter param in member.parameters.parameters) {
             if (param is FieldFormalParameter) {
               constructorInitializedFields.add(param.name.lexeme);
+              // Bug fix: a `this.x` formal was recorded as initializing the
+              // field but never as possibly null, so `const R(this.x)` with
+              // `final String? x` was reported although callers pass null.
+              if (_formalMayBeNull(param)) {
+                assignedNullFields.add(param.name.lexeme);
+              }
             }
           }
           for (final ConstructorInitializer init in member.initializers) {
@@ -2143,6 +2243,17 @@ class AvoidUnnecessaryNullableFieldsRule extends SaropaLintRule {
       }
     });
   }
+}
+
+/// Whether a field-formal parameter (`this.x`) can hand null to its field.
+///
+/// The resolved parameter type is enough: an untyped formal inherits the
+/// field's nullable type, an explicit `String this.x` is non-nullable, and an
+/// optional formal with an implicit null default must have a nullable type. An
+/// unresolved element counts as nullable so the rule stays silent when unsure.
+bool _formalMayBeNull(FieldFormalParameter param) {
+  final DartType? type = param.declaredFragment?.element.type;
+  return type == null || type.nullabilitySuffix == NullabilitySuffix.question;
 }
 
 /// Whether a constructor-initializer expression can evaluate to null.

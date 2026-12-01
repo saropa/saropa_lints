@@ -565,14 +565,17 @@ class AvoidMisusedSetLiteralsRule extends SaropaLintRule {
 
 /// Warns when an object is passed as an argument to its own method.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v4
+/// Since: v0.1.4 | Updated: v17.14.0 | Rule version: v5
 ///
 /// This rule catches potential circular reference bugs where an object
 /// reference is passed to its own method.
 ///
 /// **Note:** Literal values (int, double, string, bool, null) are excluded
 /// from this check since they are values, not object references that could
-/// cause circular reference issues.
+/// cause circular reference issues. For the same reason, receivers whose
+/// static type is an immutable `dart:core` value type (`DateTime`,
+/// `Duration`, `int`, `double`, `num`, `String`, `bool`, `BigInt`, `Uri`) are
+/// excluded: `now.isYesterday(now: now)` cannot mutate or contain itself.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -607,11 +610,37 @@ class AvoidPassingSelfAsArgumentRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_passing_self_as_argument',
-    '[avoid_passing_self_as_argument] Object passed as an argument to its own method, creating a self-referential call. This pattern often indicates a logic error and can lead to infinite recursion, stack overflow, or unexpected mutation of the object state during method execution. {v4}',
+    '[avoid_passing_self_as_argument] Object passed as an argument to its own method, creating a self-referential call. This pattern often indicates a logic error and can lead to infinite recursion, stack overflow, or unexpected mutation of the object state during method execution. {v5}',
     correctionMessage:
         'Extract the shared logic into a separate method, pass a different object, or restructure the call to eliminate the self-reference.',
     severity: DiagnosticSeverity.WARNING,
   );
+
+  /// `dart:core` types whose instances can never change, so passing one to its
+  /// own method cannot create a cycle or mutate the receiver mid-call.
+  /// Collections and `StringBuffer` are deliberately absent: they are mutable.
+  static const Set<String> _immutableCoreTypes = <String>{
+    'BigInt',
+    'DateTime',
+    'Duration',
+    'String',
+    'Uri',
+    'bool',
+    'double',
+    'int',
+    'num',
+  };
+
+  /// True if [type] is one of [_immutableCoreTypes] from `dart:core`. The
+  /// library check stops a user class that happens to be named `DateTime` or
+  /// `Duration` (and may well be mutable) from inheriting the exemption.
+  /// Subclasses and implementers are not exempt, for the same reason.
+  static bool _isImmutableCoreValue(DartType? type) {
+    if (type is! InterfaceType) return false;
+    final InterfaceElement element = type.element;
+    return element.library.isDartCore &&
+        _immutableCoreTypes.contains(element.name);
+  }
 
   @override
   void runWithReporter(
@@ -625,6 +654,12 @@ class AvoidPassingSelfAsArgumentRule extends SaropaLintRule {
       // Skip literals - they are values, not object references that could
       // cause circular reference issues (e.g., 0.isBetween(0, 10) is fine)
       if (target is Literal) return;
+
+      // Same reasoning for non-literal immutable values: comparing a
+      // `DateTime` against itself as a reference date is not self-referential
+      // in any hazardous sense. Gated on type, not on the argument being
+      // named, so `list.addAll(iterable: list)`-style calls still report.
+      if (_isImmutableCoreValue(target.staticType)) return;
 
       final String targetSource = target.toSource();
 
@@ -4399,7 +4434,7 @@ class AvoidMissingInterpolationRule extends SaropaLintRule {
 
 /// Warns when a function's return value is ignored.
 ///
-/// Since: v4.15.0 | Updated: v16.2.1 | Rule version: v2
+/// Since: v4.15.0 | Updated: v17.14.0 | Rule version: v3
 ///
 /// Ignoring a return value often means the result of a computation or an
 /// error check is silently discarded. This can hide bugs where an important
@@ -4420,6 +4455,9 @@ class AvoidMissingInterpolationRule extends SaropaLintRule {
 /// following the same convention — a mutate-verb name (`add*`, `append*`,
 /// `insert*`, `remove*`, `update*`, `set*`) returning `bool` — are exempt
 /// too, since they are structurally identical to `List.add`.
+///
+/// In-place removals (`remove`, `removeAt`, `removeFirst`, `removeLast`,
+/// `removeWhere`) are exempt: the removed element is a convenience.
 ///
 /// **Project config:** Add method names to the built-in allowlist via
 /// `analysis_options_custom.yaml`:
@@ -4461,7 +4499,7 @@ class AvoidIgnoringReturnValuesRule extends SaropaLintRule {
         'ignored. Discarding return values can hide bugs where an important '
         'result (a Future, a boolean success flag, or a parsed value) is '
         'silently lost. Assign the result to a variable or remove the call '
-        'if it is truly unnecessary. {v2}',
+        'if it is truly unnecessary. {v3}',
     correctionMessage:
         'Assign the return value to a variable, or use it in an expression.',
     severity: DiagnosticSeverity.INFO,
@@ -4479,6 +4517,9 @@ class AvoidIgnoringReturnValuesRule extends SaropaLintRule {
     'addEntries',
     'remove',
     'removeAt',
+    // `Queue` head counterpart of `removeLast`: draining or trimming a queue
+    // is done for the mutation, not for the returned element.
+    'removeFirst',
     'removeLast',
     'removeWhere',
     'retainWhere',

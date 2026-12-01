@@ -1,6 +1,6 @@
 # BUG: `avoid_passing_self_as_argument` — False positive when an immutable value is passed as a named reference argument
 
-**Status: Open**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -124,13 +124,13 @@ After the literal check, read `target.staticType`. If it is an `InterfaceType` f
 
 ## Changes Made
 
-_Not yet. Open report._
+`code_quality_avoid_rules.dart`: `AvoidPassingSelfAsArgumentRule` now returns early when `target.staticType` is a `dart:core` `BigInt`/`DateTime`/`Duration`/`String`/`Uri`/`bool`/`double`/`int`/`num` (library-checked, exact type). Rule version v5.
 
 ---
 
 ## Tests Added
 
-_Not yet. Open report._
+`test/rules/code_quality/avoid_self_argument_and_queue_remove_first_fp_test.dart` (resolved harness: all ten immutable types incl. nullable, named argument, list/StringBuffer/user type/shadowing `Duration` still lint). Fixture cases added to `example/lib/code_quality/avoid_passing_self_as_argument_fixture.dart`.
 
 ---
 
@@ -147,3 +147,10 @@ _Not yet. Open report._
 - custom_lint version: n/a
 - Triggering project/file: a downstream utilities package (test files)
 - Method: found by reading source only; the plugin was not run.
+
+
+---
+
+## Resolution (2026-12-01)
+
+Confirmed and fixed. The root cause matched the report. One suggestion was rejected: exempting all named arguments ("at minimum" in the Summary). Name carries no safety information, so `list.addAll(iterable: list)` would stop firing. The type-based exemption alone covers the reported cases.
