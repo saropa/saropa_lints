@@ -73,8 +73,9 @@ script would still need to touch:
   scan (`--find-stale-ignores`, `lib/src/scan/ignore_id_audit.dart`) already lists `saropa_lints/<old_id>`
   and unprefixed alias entries as `alias` with the exact replacement, but never rewrites or deletes them.
   Archived: `plans/history/2026.12/2026.12.01/proposal_infra_stale_ignore_for_file_and_unknown_ids.md`.
-  Before any pack is renamed, decide: honor aliases in ignore comments, or auto-rewrite
-  `saropa_lints/<old_id>`. Either hides findings visible today.
+  RESOLVED (f83b0c109): `// ignore:` and `// ignore_for_file:` now honor a rule's `configAliases` in the exact
+  form `saropa_lints/<old_id>` only. Unprefixed old ids are NOT honored (may be Dart SDK lint ids), so renames
+  still break unprefixed `// ignore: <old_id>` comments; the audit reports them with the replacement.
 - **Prerequisite**: every renamed id MUST carry a `configAliases` entry. A rename without one shows only
   as `unknown` in the audit (no replacement hint, and only when `saropa_lints/`-prefixed). No separate
   retired/renamed-id table exists; `configAliases` is the single source for exact old-to-new mappings.
