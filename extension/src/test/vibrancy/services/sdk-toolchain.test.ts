@@ -14,7 +14,7 @@ import {
     checkSdkCompatibility, checkFreshness, findSdkBase, findLockRoot, guardPubCommand,
     probeDartVersion, resetProbeCache, GuardIo, affectsSdkSelection,
     registerSdkCacheInvalidation, findMatchingSdk, choosePubGetSdk, SdkSearchEnv,
-    sdkSettingFor, useMatchedSdk, UseSdkDeps, MatchedSdk,
+    sdkSettingFor, useMatchedSdk, UseSdkDeps, MatchedSdk, settingsToWrite, useSdkConfirmMessage, isProjectSdkBelow,
     readGeneratorVersion, readProjectEvidence, selectComparison, checkProjectSdk, flutterRootOf,
     readFlutterVersion, readToolVersions, absolutePathDirs, isOnPath, fvmInstallOffer, installWithFvm,
     FvmInstallDeps, writeFolderSdkSetting, FolderSettingsApi,
@@ -694,7 +694,8 @@ describe('sdk-toolchain', () => {
             const writes: Array<[string, string]> = [];
             const notes: Array<[string, string]> = [];
             const deps: UseSdkDeps = {
-                confirm: async (s, p) => { log.push(`confirm:${s}:${p}`); return true; },
+                confirm: async (ws) => { log.push(`confirm:${ws.map((w) => `${w.settingId}:${w.value}`).join('+')}`); return true; },
+                isDartSdkPathSet: () => false,
                 writeSetting: async (k, v) => { log.push('write'); writes.push([k, v]); },
                 resetCache: () => { log.push('reset'); },
                 rescan: () => { log.push('rescan'); },
@@ -724,6 +725,62 @@ describe('sdk-toolchain', () => {
             assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot]]);
             assert.strictEqual(notes[0][0], 'info');
             assert.ok(notes[0][1].includes(fvmRoot) && notes[0][1].includes('dart.flutterSdkPath'));
+        });
+
+        it('Flutter project with dart.sdkPath set: one confirmation names BOTH settings, both are written', async () => {
+            const dartRoot = path.join(fvmRoot, 'bin', 'cache', 'dart-sdk');
+            const { deps, log, writes, notes } = makeDeps({ isDartSdkPathSet: () => true });
+            assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'applied');
+            // Exactly one confirm, listing both settings with the Flutter root and the bundled dart-sdk root.
+            assert.deepStrictEqual(log, [
+                `confirm:dart.flutterSdkPath:${fvmRoot}+dart.sdkPath:${dartRoot}`, 'write', 'write', 'reset', 'notify', 'rescan',
+            ]);
+            assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot], ['sdkPath', dartRoot]]);
+            assert.ok(notes[0][1].includes('dart.flutterSdkPath') && notes[0][1].includes('dart.sdkPath'));
+            assert.ok(notes[0][1].includes(fvmRoot) && notes[0][1].includes(dartRoot));
+        });
+
+        it('Flutter project with dart.sdkPath NOT set: only dart.flutterSdkPath is written (unchanged behavior)', async () => {
+            const { deps, writes } = makeDeps({ isDartSdkPathSet: () => false });
+            await useMatchedSdk('flutter', matched(fvmRoot), deps);
+            assert.deepStrictEqual(writes, [['flutterSdkPath', fvmRoot]]);
+        });
+
+        it('Dart project: only dart.sdkPath is written even when dart.sdkPath is set', async () => {
+            const { deps, writes } = makeDeps({ isDartSdkPathSet: () => true });
+            await useMatchedSdk('dart', matched(fvmRoot), deps);
+            assert.deepStrictEqual(writes, [['sdkPath', path.join(fvmRoot, 'bin', 'cache', 'dart-sdk')]]);
+        });
+
+        it('cancel with both settings pending writes nothing', async () => {
+            const { deps, log, writes } = makeDeps({ isDartSdkPathSet: () => true, confirm: async () => false });
+            assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'cancelled');
+            assert.deepStrictEqual(log, []);
+            assert.deepStrictEqual(writes, []);
+        });
+
+        it('a failure on the second write names that setting and skips reset/rescan', async () => {
+            let n = 0;
+            const { deps, log, notes } = makeDeps({
+                isDartSdkPathSet: () => true,
+                writeSetting: async () => { n++; if (n === 2) { throw new Error('denied'); } },
+            });
+            assert.strictEqual(await useMatchedSdk('flutter', matched(fvmRoot), deps), 'failed');
+            assert.ok(!log.includes('reset') && !log.includes('rescan'));
+            assert.ok(notes[0][1].includes('dart.sdkPath') && notes[0][1].includes('denied'));
+        });
+
+        it('settingsToWrite returns one write, or two only for Flutter with dart.sdkPath set', () => {
+            assert.deepStrictEqual(settingsToWrite('flutter', matched(fvmRoot), false).map((w) => w.settingId), ['dart.flutterSdkPath']);
+            assert.deepStrictEqual(settingsToWrite('flutter', matched(fvmRoot), true).map((w) => w.settingId), ['dart.flutterSdkPath', 'dart.sdkPath']);
+            assert.deepStrictEqual(settingsToWrite('dart', matched(fvmRoot), true).map((w) => w.settingId), ['dart.sdkPath']);
+        });
+
+        it('useSdkConfirmMessage names both settings and paths for two writes, one for a single write', () => {
+            const two = useSdkConfirmMessage(settingsToWrite('flutter', matched(fvmRoot), true));
+            assert.ok(two.includes('dart.flutterSdkPath') && two.includes('dart.sdkPath') && two.includes(fvmRoot));
+            const one = useSdkConfirmMessage(settingsToWrite('flutter', matched(fvmRoot), false));
+            assert.ok(one.includes('dart.flutterSdkPath') && !one.includes('dart.sdkPath'));
         });
 
         it('cancel writes nothing, resets nothing, rescans nothing', async () => {
@@ -1011,5 +1068,28 @@ describe('sdk-toolchain', () => {
             assert.strictEqual(await installWithFvm('3.32.8', deps), 'cancelled');
             assert.deepStrictEqual(log, ['confirm:fvm install 3.32.8']);
         });
+    });
+});
+
+describe('isProjectSdkBelow (like-for-like floor comparison)', () => {
+    const floor = { dart: '3.9.0', flutter: '3.35.0' };
+    it('Flutter evidence is compared with the Flutter floor', () => {
+        assert.strictEqual(isProjectSdkBelow({ flutterVersion: '3.32.8' }, floor), true);
+        assert.strictEqual(isProjectSdkBelow({ flutterVersion: '3.35.0' }, floor), false);
+    });
+    it('Dart evidence is compared with the Dart floor', () => {
+        assert.strictEqual(isProjectSdkBelow({ dartVersion: '3.8.1' }, floor), true);
+        assert.strictEqual(isProjectSdkBelow({ dartVersion: '3.9.0' }, floor), false);
+    });
+    it('Flutter evidence wins over Dart evidence when both exist', () => {
+        assert.strictEqual(isProjectSdkBelow({ flutterVersion: '3.38.0', dartVersion: '3.8.1' }, floor), false);
+    });
+    it('a prerelease suffix is tolerated', () => {
+        assert.strictEqual(isProjectSdkBelow({ flutterVersion: '3.33.0-0.2.pre' }, floor), true);
+    });
+    it('no evidence, a lock constraint only, or garbage is false', () => {
+        assert.strictEqual(isProjectSdkBelow({}, floor), false);
+        assert.strictEqual(isProjectSdkBelow({ lockConstraint: '>=2.0.0 <3.0.0' }, floor), false);
+        assert.strictEqual(isProjectSdkBelow({ dartVersion: 'garbage' }, floor), false);
     });
 });

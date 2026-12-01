@@ -126,18 +126,67 @@ describe('isDartSdkTooOld', () => {
     fs.mkdirSync(path.join(root, '.dart_tool'), { recursive: true });
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
-  const write = (v: string): void => fs.writeFileSync(path.join(root, '.dart_tool', 'version'), v);
 
-  it('is true below 3.9 (Flutter 3.32.8 = Dart 3.8.1)', () => {
-    write('3.8.1');
+  // Fixture writers: one per evidence source, so each test states exactly what the project holds.
+  const pubspec = (flutter: boolean): void => fs.writeFileSync(
+    path.join(root, 'pubspec.yaml'),
+    ['name: app', 'environment:', '  sdk: ^3.0.0']
+      .concat(flutter ? ['dependencies:', '  flutter:', '    sdk: flutter'] : [])
+      .join('\n') + '\n');
+  const flutterVersion = (v: string): void => fs.writeFileSync(path.join(root, '.dart_tool', 'version'), v);
+  const generator = (v: string): void => fs.writeFileSync(
+    path.join(root, '.dart_tool', 'package_config.json'), JSON.stringify({ generatorVersion: v, packages: [] }));
+
+  it('Flutter project: Flutter 3.32.8 (Dart 3.8.1) is too old', () => {
+    pubspec(true);
+    flutterVersion('3.32.8');
     assert.strictEqual(isDartSdkTooOld(root), true);
   });
-  it('is false at 3.9 and above', () => {
-    write('3.9.0');
+  it('Flutter project: Flutter 3.35.0 (Dart 3.9) is not too old', () => {
+    pubspec(true);
+    flutterVersion('3.35.0');
     assert.strictEqual(isDartSdkTooOld(root), false);
   });
-  it('is false when the version file is missing', () => {
+  it('Flutter project: Flutter 3.38.5 is not too old', () => {
+    pubspec(true);
+    flutterVersion('3.38.5');
     assert.strictEqual(isDartSdkTooOld(root), false);
+  });
+  it('Flutter project: a Flutter version is never read as a Dart one (Flutter 3.9.0 is old, not Dart 3.9)', () => {
+    // Regression for the units bug: 3.9.0 as a Dart version passes the floor, as Flutter it is far below.
+    pubspec(true);
+    flutterVersion('3.9.0');
+    assert.strictEqual(isDartSdkTooOld(root), true);
+  });
+  it('Flutter project without .dart_tool/version falls back to generatorVersion (Dart units)', () => {
+    pubspec(true);
+    generator('3.8.1');
+    assert.strictEqual(isDartSdkTooOld(root), true);
+  });
+  it('pure Dart project: generatorVersion 3.8.1 is too old', () => {
+    pubspec(false);
+    generator('3.8.1');
+    assert.strictEqual(isDartSdkTooOld(root), true);
+  });
+  it('pure Dart project: generatorVersion 3.9.0 and newer is not too old', () => {
+    pubspec(false);
+    generator('3.9.0');
+    assert.strictEqual(isDartSdkTooOld(root), false);
+    generator('3.12.1');
+    assert.strictEqual(isDartSdkTooOld(root), false);
+  });
+  it('pure Dart project: a stray .dart_tool/version (Flutter units) is ignored', () => {
+    pubspec(false);
+    flutterVersion('3.32.8');
+    generator('3.9.2');
+    assert.strictEqual(isDartSdkTooOld(root), false);
+  });
+  it('no evidence at all is false (unknown is never too old)', () => {
+    pubspec(true);
+    assert.strictEqual(isDartSdkTooOld(root), false);
+  });
+  it('missing project folder contents is false', () => {
+    assert.strictEqual(isDartSdkTooOld(path.join(root, 'nope')), false);
   });
 });
 

@@ -25,23 +25,34 @@ export const MIN_LSP_VERSION = '15.2.10';
 export const MIN_LSP_DART = [3, 9] as const;
 
 /**
- * True when the project's Dart SDK (from `.dart_tool/version`, written by pub)
- * is below [MIN_LSP_DART]. Such a project cannot resolve any LSP-capable
- * saropa_lints, so upgrading the dependency alone will not help — the message
- * must say the SDK is the blocker. Unreadable file => false (do not guess).
+ * Flutter release that bundles [MIN_LSP_DART] (Flutter 3.35 ships Dart 3.9).
+ * Needed because a Flutter project's SDK evidence is a Flutter version, which
+ * must be compared with a Flutter floor, never with a Dart one.
+ */
+export const MIN_LSP_FLUTTER = [3, 35] as const;
+
+/**
+ * True when the project's SDK is below the LSP floor. Such a project cannot
+ * resolve any LSP-capable saropa_lints, so upgrading the dependency alone will
+ * not help: the message must say the SDK is the blocker.
+ *
+ * Bug fix: this used to read `.dart_tool/version` as a Dart version, but the
+ * Flutter tool writes the FLUTTER version there (and pub never writes it for a
+ * pure Dart project, whose Dart version is `generatorVersion` in
+ * package_config.json). The shared like-for-like comparison in sdk-toolchain
+ * (flutter vs flutter, dart vs dart) fixes both project kinds. No evidence => false.
  */
 export function isDartSdkTooOld(projectRoot: string): boolean {
-  try {
-    const raw = fs.readFileSync(path.join(projectRoot, '.dart_tool', 'version'), 'utf8').trim();
-    const m = /^(\d+)\.(\d+)/.exec(raw);
-    if (!m) {
-      return false;
-    }
-    const [maj, min] = [Number(m[1]), Number(m[2])];
-    return maj < MIN_LSP_DART[0] || (maj === MIN_LSP_DART[0] && min < MIN_LSP_DART[1]);
-  } catch {
-    return false;
-  }
+  // Lazy require: sdk-toolchain imports this module (resolveDartExecutable), so a
+  // top-level import would be a load-time cycle. By call time both are loaded.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const tc = require('../vibrancy/services/sdk-toolchain') as typeof import('../vibrancy/services/sdk-toolchain');
+  // stopAt = projectRoot: only this folder's own lock/.dart_tool counts as evidence.
+  const evidence = tc.readSdkEvidence(projectRoot, projectRoot);
+  return tc.isProjectSdkBelow(evidence, {
+    dart: `${MIN_LSP_DART[0]}.${MIN_LSP_DART[1]}.0`,
+    flutter: `${MIN_LSP_FLUTTER[0]}.${MIN_LSP_FLUTTER[1]}.0`,
+  });
 }
 
 /**

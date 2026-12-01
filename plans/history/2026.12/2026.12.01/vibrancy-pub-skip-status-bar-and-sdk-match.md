@@ -90,3 +90,31 @@ Addendum covering the SDK search hardening and the "Use this SDK for the workspa
 - The terminal binding and the `vscode.window` dialogs in `pub-guard-explain.ts` are not unit-tested; only the injected flows are.
 - A real `fvm install` was not run, and no real Flutter project's `.dart_tool/version` was read (permission-denied).
 - Locale catalogs were not regenerated; new keys (`pubGuard.flutterSdkMismatch`, `pubGuard.rule.flutterSdkMismatch`, `pubGuard.projectSource.generatorVersion`, `pubGuard.explain.installWithFvm`, `pubGuard.explain.fvmInstallHint`, `pubGuard.useSdk.rescanFailed`, `pubGuard.fvmInstall.*`) are English-only in translated locales until the publish-time regeneration.
+
+### Addendum 2: LSP SDK check, dual-setting write, dialog tests
+
+#### Fixed: `isDartSdkTooOld` compared a Flutter version with a Dart floor
+
+- `debug/lspResolution.ts` read `.dart_tool/version` as a Dart version and compared it with Dart 3.9. For Flutter projects that file holds the Flutter version, so Flutter 3.9 to 3.34 (Dart below 3.9) was wrongly judged new enough. For pure Dart projects pub does not write the file at all.
+- It now reuses `readSdkEvidence` and `selectComparison` through the new `isProjectSdkBelow` in `sdk-toolchain.ts`: Flutter evidence is compared with the new `MIN_LSP_FLUTTER` (3.35, the first Flutter release bundling Dart 3.9), Dart evidence (`generatorVersion`) with `MIN_LSP_DART`. No evidence yields false. The module is loaded lazily inside the function because `sdk-toolchain` already imports `lspResolution`.
+- The mapping Flutter 3.35 = Dart 3.9 is taken from the release history, not read from an SDK on disk in this change.
+- Tests: Flutter below, at and above the floor; the units regression (Flutter 3.9.0 is old); Flutter project falling back to `generatorVersion`; pure Dart below and above; stray `.dart_tool/version` ignored in a Dart project; no evidence; missing folder. `isProjectSdkBelow` has its own unit tests.
+
+#### Changed: "Use this SDK for the workspace" with `dart.sdkPath` set
+
+- Dart-Code prefers `dart.sdkPath`, so for a Flutter project that also sets it, writing only `dart.flutterSdkPath` left the old dart selected. When the effective `dart.sdkPath` (folder, workspace or user level, read through the folder-scoped configuration) is non-empty, one confirmation now names both settings and both are written: `dart.flutterSdkPath` = Flutter SDK root, `dart.sdkPath` = `<flutter>/bin/cache/dart-sdk`. Otherwise behavior is unchanged. Pure Dart projects still write only `dart.sdkPath`.
+- Writes are sequential; a failure on the second names that setting and skips the cache reset and rescan, and the first write stands.
+- New keys: `pubGuard.useSdk.confirmBoth`, `pubGuard.useSdk.doneBoth` (English only).
+- Tests: both-settings flow with order of calls, single-setting flow, Dart project, cancel, partial failure, `settingsToWrite`, `useSdkConfirmMessage`.
+
+#### Added: dialog and terminal wiring tests
+
+- `pub-guard-explain.ts` now routes every vscode call through an injectable `ExplainEnv` (`realEnv()` binds the real API; `explainLastSkip(env = realEnv())`). New `pub-guard-explain.test.ts` asserts: buttons per model kind, dismissed or unknown choice does nothing, `workbench.action.openSettings` receives `dart.flutterSdkPath` for Flutter and `dart.sdkPath` for Dart, `fvm install <version>` is sent exactly once to a terminal that is shown first and only after confirmation, PATH second confirmation, pub get success and failure reporting, multi-root picker, and the use-SDK writes.
+
+#### Not verified
+
+- Visual verification in the Extension Development Host (F5) has NOT happened: the two-setting confirmation modal and its outcome message have not been seen in light or dark themes.
+- `realEnv()` (the binding to `vscode.window` and `vscode.commands`) is not unit-tested; the tests exercise the dialog logic against a fake.
+- Locale catalogs were not regenerated; `pubGuard.useSdk.confirmBoth` and `pubGuard.useSdk.doneBoth` are English-only in translated locales.
+- The whole suite was not run; the `out-test/test/i18n` locale-parity tests fail independently of this change.
+- Scoped mocha (sdk-toolchain, pub-guard-record, pub-guard-explain, statusBarTooltip, sidebarToggleLabel, compat/projectToolSpawn, debug/lspResolution): 211 passing, 0 failing; both typechecks clean.

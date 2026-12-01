@@ -46,8 +46,10 @@
     },
     "useSdk": {
       "confirm": "Set {setting} to {path} for this workspace folder? This writes the folder's VS Code settings and rescans Package Vibrancy.",
+      "confirmBoth": "Set {flutterSetting} to {flutterPath} and {dartSetting} to {dartPath} for this workspace folder? {dartSetting} is already set and takes precedence over {flutterSetting}, so both must change. This writes the folder's VS Code settings and rescans Package Vibrancy.",
       "confirmButton": "Use this SDK",
       "done": "{setting} set to {path}. Rescanning Package Vibrancy.",
+      "doneBoth": "{flutterSetting} set to {flutterPath} and {dartSetting} set to {dartPath}. Rescanning Package Vibrancy.",
       "failed": "Could not set {setting}: {error}",
       "rescanFailed": "{setting} was set, but the Package Vibrancy rescan could not start: {error}",
       "noFolder": "The project is not inside an open workspace folder."

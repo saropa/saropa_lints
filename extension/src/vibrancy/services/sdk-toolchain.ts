@@ -242,6 +242,24 @@ export function checkProjectSdk(
 }
 
 /**
+ * True when the project's SDK evidence is provably BELOW [floor]. Why: callers
+ * that hold a minimum SDK (e.g. the LSP's Dart floor) must compare in the same
+ * units as the evidence: a Flutter project's `.dart_tool/version` is a FLUTTER
+ * version and a pure-Dart project's only Dart evidence is `generatorVersion`.
+ * Reuses [selectComparison] so this check and the pub guard pick the same units.
+ * No evidence (or an unparseable version) is false: "unknown" is never "too old".
+ */
+export function isProjectSdkBelow(e: ProjectSdkEvidence, floor: Required<ToolVersions>): boolean {
+    const c = selectComparison(e, floor);
+    // The lock constraint alone is not a version, so only real versions can be below a floor.
+    if (!c.projectVersion || !c.toolVersion || c.source === 'lockConstraint') { return false; }
+    // coerce tolerates suffixes such as `3.33.0-0.2.pre`; unparseable input yields null => unknown.
+    const project = semver.coerce(c.projectVersion);
+    const min = semver.coerce(c.toolVersion);
+    return project !== null && min !== null && semver.lt(project, min);
+}
+
+/**
  * Flutter SDK root that contains [command], or undefined. Recognizes
  * `<root>/bin/flutter[.bat]` and Flutter's bundled Dart
  * `<root>/bin/cache/dart-sdk/bin/dart[.exe]`; a standalone Dart SDK or a bare
@@ -1070,8 +1088,14 @@ export function sdkSettingFor(tool: 'dart' | 'flutter', matched: MatchedSdk): Sd
 
 /** Collaborators for [useMatchedSdk]; every side effect is injected so the flow is unit-testable. */
 export interface UseSdkDeps {
-    /** One modal confirmation naming the path and the setting; true = proceed. */
-    readonly confirm: (setting: string, sdkPath: string) => Promise<boolean>;
+    /** One modal confirmation naming every setting that will be written; true = proceed. */
+    readonly confirm: (writes: readonly SdkSettingWrite[]) => Promise<boolean>;
+    /**
+     * True when the EFFECTIVE `dart.sdkPath` for the project folder is non-empty
+     * (folder, workspace or user level). Dart-Code prefers it over
+     * `dart.flutterSdkPath`, so it must be pinned too or the selected dart never changes.
+     */
+    readonly isDartSdkPathSet: () => boolean;
     /** Writes the workspace-FOLDER-scoped setting; rejects on failure. */
     readonly writeSetting: (key: SdkSettingWrite['key'], value: string) => Promise<void>;
     readonly resetCache: () => void;
@@ -1082,29 +1106,67 @@ export interface UseSdkDeps {
 }
 
 /**
+ * Every setting that must change to make [matched] the selected SDK. A pure-Dart
+ * project only needs `dart.sdkPath`. A Flutter project needs `dart.flutterSdkPath`
+ * and, when `dart.sdkPath` is also set, that too: Dart-Code prefers `dart.sdkPath`,
+ * so writing only the Flutter setting would leave the old dart selected.
+ */
+export function settingsToWrite(
+    tool: 'dart' | 'flutter', matched: MatchedSdk, dartSdkPathSet: boolean,
+): SdkSettingWrite[] {
+    const primary = sdkSettingFor(tool, matched);
+    return tool === 'flutter' && dartSdkPathSet ? [primary, sdkSettingFor('dart', matched)] : [primary];
+}
+
+/**
+ * The single confirmation text for [writes]: names both settings and both paths
+ * when two are written, so the user consents to everything that changes.
+ */
+export function useSdkConfirmMessage(writes: readonly SdkSettingWrite[]): string {
+    if (writes.length === 2) {
+        return l10n('pubGuard.useSdk.confirmBoth', {
+            flutterSetting: writes[0].settingId, flutterPath: writes[0].value,
+            dartSetting: writes[1].settingId, dartPath: writes[1].value,
+        });
+    }
+    return l10n('pubGuard.useSdk.confirm', { setting: writes[0].settingId, path: writes[0].value });
+}
+
+/**
  * "Use this SDK for the workspace". Nothing is written unless [UseSdkDeps.confirm]
- * resolves true; cancel is a clean no-op. After a successful write the probe
- * cache is dropped (a cached `dart --version` for the old SDK must not validate
- * the new one) and a rescan is triggered; every non-cancel outcome is announced.
+ * resolves true (one confirmation for all writes); cancel is a clean no-op. After
+ * a successful write the probe cache is dropped (a cached `dart --version` for the
+ * old SDK must not validate the new one) and a rescan is triggered; every
+ * non-cancel outcome is announced.
  */
 export async function useMatchedSdk(
     tool: 'dart' | 'flutter',
     matched: MatchedSdk,
     deps: UseSdkDeps,
 ): Promise<'applied' | 'cancelled' | 'failed'> {
-    const write = sdkSettingFor(tool, matched);
-    if (!(await deps.confirm(write.settingId, write.value))) { return 'cancelled'; }
-    try {
-        await deps.writeSetting(write.key, write.value);
-    } catch (e) {
-        // A rejected write (read-only settings file, no folder) must be visible, not swallowed.
-        deps.notify('warning', l10n('pubGuard.useSdk.failed', {
-            setting: write.settingId, error: e instanceof Error ? e.message : String(e),
-        }));
-        return 'failed';
+    const writes = settingsToWrite(tool, matched, tool === 'flutter' && deps.isDartSdkPathSet());
+    if (!(await deps.confirm(writes))) { return 'cancelled'; }
+    // Identifiers only (not prose), so joining them is not a translatable-sentence concatenation.
+    const ids = writes.map((w) => w.settingId).join(', ');
+    for (const w of writes) {
+        try {
+            await deps.writeSetting(w.key, w.value);
+        } catch (e) {
+            // A rejected write (read-only settings file, no folder) must be visible, not swallowed.
+            // Writes are sequential, so an earlier one may already stand; the message names the one that failed.
+            deps.notify('warning', l10n('pubGuard.useSdk.failed', {
+                setting: w.settingId, error: e instanceof Error ? e.message : String(e),
+            }));
+            return 'failed';
+        }
     }
     deps.resetCache();
-    deps.notify('info', l10n('pubGuard.useSdk.done', { setting: write.settingId, path: write.value }));
+    deps.notify('info', writes.length === 2
+        ? l10n('pubGuard.useSdk.doneBoth', {
+            flutterSetting: writes[0].settingId, flutterPath: writes[0].value,
+            dartSetting: writes[1].settingId, dartPath: writes[1].value,
+        })
+        : l10n('pubGuard.useSdk.done', { setting: writes[0].settingId, path: writes[0].value }));
     try {
         await deps.rescan();
     } catch (e) {
@@ -1112,10 +1174,19 @@ export async function useMatchedSdk(
         // command error after the setting was already written. The write stands;
         // the failed rescan is reported so the user knows to rescan by hand.
         deps.notify('warning', l10n('pubGuard.useSdk.rescanFailed', {
-            setting: write.settingId, error: e instanceof Error ? e.message : String(e),
+            setting: ids, error: e instanceof Error ? e.message : String(e),
         }));
     }
     return 'applied';
+}
+
+/**
+ * True when Dart-Code's effective `dart.sdkPath` for [cwd]'s folder is non-empty.
+ * Reads through the folder-scoped configuration, so a folder, workspace or user
+ * value all count (the same precedence Dart-Code sees).
+ */
+export function isDartSdkPathConfigured(cwd: string): boolean {
+    return !!readDartSdkSettings(cwd).dartSdkPath?.trim();
 }
 
 /**

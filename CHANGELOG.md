@@ -80,6 +80,8 @@ Package API 1.0.0 reads each dependency's real public API, compares versions, co
 ### Added (Extension)
 
 - **Package Vibrancy**: when a pub query is skipped and an installed SDK matching the project exists, "Explain Last Vibrancy Skip" offers "Use this SDK for the workspace". After one confirmation it saves that SDK to the project folder's Dart settings and rescans.
+- **Package Vibrancy**: "Use this SDK for the workspace" now also sets `dart.sdkPath` when it is already set for the project folder, because the Dart extension prefers it over `dart.flutterSdkPath`. The single confirmation names both settings.
+- **Saropa Lints**: the "Dart SDK is too old" notice for the language server now compares like with like: a Flutter project's Flutter version against Flutter 3.35 and a pure Dart project's Dart version against Dart 3.9. Previously a Flutter version was read as a Dart version, so Flutter 3.9 to 3.34 projects were wrongly judged new enough.
 - **Package Vibrancy**: when no installed SDK matches a Flutter project and FVM is on PATH, "Explain Last Vibrancy Skip" offers "Install Flutter <version> with FVM". After one confirmation showing the exact `fvm install` command, it runs in a visible terminal; rescan once it finishes.
 - A What's New in Packages row in the Editor dashboards sidebar opens a list of package changes that touch your code, with Mark reviewed, Done, Dismiss, Show where I use this and Write report actions; turn it off with `saropaLints.packageApi.enabled`.
 - After `pubspec.lock` changes, a notice offers to open What's New and refreshes only the changed packages in the background; turn that refresh off with `saropaLints.packageApi.refreshAfterLockChange`.
