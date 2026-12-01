@@ -248,8 +248,11 @@
     },
     "category": {
       "heading": "{category} ({count})",
+      "breaking": "Breaking",
       "added": "Added",
       "changed": "Changed",
+      "behavior": "Behavior changes",
+      "documentation": "Documentation",
       "deprecated": "Deprecated",
       "removed": "Removed",
       "security": "Security",
@@ -491,6 +494,10 @@
     "dismiss": "Dismiss",
     "reviewFailed": "Couldn't open the Saropa Lints rule pack review. {error}"
   },
+  "changelogTree": {
+    "lockBehind": "Lockfile behind",
+    "more": "Older releases on pub.dev: {count}"
+  },
   "opportunities": {
     "documentTitle": "Upgrade Opportunities",
     "heroTitle": "Upgrade Opportunities",
@@ -504,6 +511,7 @@
       "locationsTitle": "Where your project uses this package",
       "noLocations": "Not imported in project source — likely a dev or transitive dependency.",
       "moreFiles": "and {count} more files",
+      "moreChanges": "and {count} more changes",
       "openInDashboard": "Open in Package Dashboard",
       "writeReport": "Write Report"
     },
@@ -577,6 +585,8 @@
     },
     "changelog": {
       "intro": "What changed from {from} to {to} — review before upgrading.",
+      "introLockBehind": "pubspec.lock has {from}. The version constraint already allows {to}, so these changes arrive with the next pub upgrade.",
+      "omitted": "Older releases not shown: {count}.",
       "versionDated": "{version} — {date}",
       "truncated": "Showing the {count} most recent releases.",
       "viewFull": "View full changelog on pub.dev"
@@ -2358,6 +2368,7 @@
     "update": {
       "upgrade": "Upgrade",
       "changelog": "Changelog",
+      "lockBehind": "pubspec.lock has {from}; the version constraint allows {to}.",
       "blockedBy": "Blocked by {package}"
     },
     "suggestion": {
@@ -3269,5 +3280,143 @@
     "installFailed": "Could not install the Saropa Lints engine: {detail}",
     "scanFailed": "The latest-engine scan failed: {detail}",
     "done": "Saropa Lints: {count} issue(s) found by the latest engine (Dart {version})."
+  },
+  "packageApi": {
+    "sidebar": {
+      "label": "What's New in Packages",
+      "descriptionCount": "{count} unreviewed",
+      "descriptionNone": "nothing new",
+      "descriptionNotScanned": "not scanned yet",
+      "descriptionScanning": "scanning…",
+      "descriptionDisabled": "turned off",
+      "descriptionUnsupported": "needs a newer saropa_lints",
+      "descriptionError": "last refresh failed",
+      "tooltip": "API changes in your direct dependencies since you last reviewed them"
+    },
+    "view": {
+      "documentTitle": "What's New in Packages",
+      "title": "What's New in Packages",
+      "subtitle": "API changes in your direct dependencies since you last reviewed them, ordered by what your code uses.",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "writeReport": "Write report",
+      "working": "Working…",
+      "generatedAt": "Results from {time}"
+    },
+    "state": {
+      "notScanned": "No package API data yet. Refresh to compare each dependency's public API across versions and count where your code uses it.",
+      "scanning": "Scanning packages…",
+      "nothingNew": "Nothing new. Every direct dependency is reviewed at its installed version, and no newer release adds anything you use.",
+      "partial": "Some files did not resolve, so usage counts are partial. A change your code uses may be shown as unused.",
+      "stale": "These results are out of date ({reasons}). Refresh to update them.",
+      "disabled": "What's New in Packages is turned off. Turn on the \"Package API: Enabled\" setting to use it.",
+      "openSettings": "Open setting",
+      "unsupported": "This project's saropa_lints has no package-api command. Upgrade saropa_lints in pubspec.yaml to use What's New in Packages.",
+      "untrusted": "This workspace is not trusted, so the package-api command cannot run.",
+      "error": "The package-api command failed: {reason}",
+      "locked": "Another package-api run is in progress for this project. Try again when it finishes.",
+      "noProject": "Open a Dart or Flutter project to see what changed in its packages.",
+      "refused": "A package API file was refused: {reason}"
+    },
+    "range": {
+      "justInstalled": "Just installed: {from} → {to}",
+      "available": "Available: {from} → {to}",
+      "other": "{from} → {to}"
+    },
+    "package": {
+      "versions": "Reviewed {reviewed} · installed {installed}",
+      "versionsWithLatest": "Reviewed {reviewed} · installed {installed} · latest {latest}",
+      "markReviewed": "Mark reviewed",
+      "openCount": "{count} to review",
+      "nothingOpen": "Nothing left to review"
+    },
+    "tier": {
+      "check": "Check",
+      "checkHint": "Removed, deprecated or changed APIs your code uses, and behavior or breaking notes.",
+      "newOnUsed": "New on what you use",
+      "newOnUsedHint": "New members, parameters and named replacements on APIs your code already uses.",
+      "more": "{count} more not shown",
+      "alsoNew": "Also new: {count}",
+      "fixes": "Fixes: {count}",
+      "ungrouped": "Other"
+    },
+    "item": {
+      "done": "Done",
+      "dismiss": "Dismiss",
+      "showUsage": "Show where I use this",
+      "writeReport": "Write report",
+      "breaking": "Breaking",
+      "references": "{count} references",
+      "since": "since {version}",
+      "sinceBounded": "since {after} to {version}",
+      "changelog": "Changelog"
+    },
+    "change": {
+      "added": "Added",
+      "removed": "Removed",
+      "deprecated": "Deprecated",
+      "signatureChanged": "Signature changed",
+      "defaultChanged": "Default changed",
+      "parameterAdded": "Parameter added",
+      "parameterRemoved": "Parameter removed",
+      "other": "Changed"
+    },
+    "utils": {
+      "title": "Saropa Utils findings",
+      "summary": "{total} findings · {fixable} fixable",
+      "none": "No findings from Saropa Utils.",
+      "reveal": "Reveal",
+      "fix": "Fix",
+      "runScan": "Run Saropa Utils scan",
+      "newer": "Saropa Utils uses API version {version}, which this extension does not understand yet, so its findings are not shown.",
+      "more": "{count} more in Saropa Utils",
+      "needsUpgrade": "needs saropa_dart_utils {version}",
+      "scanFailed": "The Saropa Utils scan did not finish."
+    },
+    "progress": {
+      "title": "What's New in Packages",
+      "step": "{step} of {steps} ({percent}%) · {label} · {elapsed}",
+      "phase": "{step} of {steps} ({percent}%) · {label} · {phase} {done} of {total} · {elapsed}",
+      "readingResults": "Reading results",
+      "status": "Checking which files are missing",
+      "done": "What's New in Packages refreshed in {elapsed}.",
+      "canceled": "What's New in Packages refresh canceled."
+    },
+    "step": {
+      "usage": "Counting usage",
+      "surface": "Reading the API of {package}",
+      "diff": "Comparing versions of {package}",
+      "other": "Running {command}"
+    },
+    "notice": {
+      "lockChangedOne": "{package} changed ({from} → {to}). See what changed in its API.",
+      "lockChangedMany": "{count} dependencies changed. See what changed in their APIs.",
+      "open": "Open"
+    },
+    "action": {
+      "reviewed": "{package} marked reviewed at {version}.",
+      "dismissed": "Item dismissed. It stays dismissed after rescans.",
+      "done": "Item marked done.",
+      "failed": "Could not update: {reason}",
+      "noUsage": "No use of {api} found in this project.",
+      "usageFallback": "{api} is not used yet. Showing where {matched} is used.",
+      "pickUsage": "Where {api} is used",
+      "usageMissing": "No usage data yet. Refresh What's New in Packages first.",
+      "reportWritten": "Report written to {path} (path copied).",
+      "reportFailed": "Could not write the report: {error}",
+      "nothingToReport": "Nothing to report.",
+      "untrusted": "This workspace is not trusted, so the package-api command cannot run."
+    },
+    "report": {
+      "title": "What's New in Packages",
+      "generated": "Generated {time}",
+      "stale": "Out of date: {reasons}",
+      "partial": "Usage counts are partial.",
+      "references": "{count} references",
+      "moreNotShown": "{count} more not shown",
+      "alsoNew": "Also new ({count})",
+      "fixes": "Fixes ({count})",
+      "usedAt": "Used at"
+    }
   }
 }

@@ -9,6 +9,7 @@ import {
     extractRepoSubpath,
     parseChangelog,
     fetchChangelog,
+    isLockBehind,
     buildUpdateInfo,
 } from '../../../vibrancy/services/changelog-service';
 
@@ -170,6 +171,8 @@ describe('changelog-service', () => {
             const result = parseChangelog(content, '1.0.0', '1.0.25');
             assert.strictEqual(result.truncated, true);
             assert.strictEqual(result.entries.length, 20);
+            // 1.0.1 through 1.0.25 are in range; 20 are kept.
+            assert.strictEqual(result.omittedCount, 5);
         });
 
         it('should exclude current version entry', () => {
@@ -273,11 +276,23 @@ describe('changelog-service', () => {
             assert.strictEqual(fetchStub.callCount, 0);
         });
 
-        it('should return up-to-date when constraint covers latest', async () => {
-            const info = await buildUpdateInfo({ current: '8.0.11', latest: '8.1.0', constraint: '^8.0.11' }, null);
+        it('should skip the changelog when the lockfile is already latest', async () => {
+            const info = await buildUpdateInfo({ current: '8.1.0', latest: '8.1.0', constraint: '^8.0.11' }, null);
             assert.strictEqual(info.updateStatus, 'up-to-date');
             assert.strictEqual(info.changelog, null);
+            assert.strictEqual(isLockBehind(info), false);
             assert.strictEqual(fetchStub.callCount, 0);
+        });
+
+        it('should keep the changelog when the lockfile is older than an allowed release', async () => {
+            fetchStub.resolves(new Response('## 8.1.0\n\n- New\n\n## 8.0.11\n\n- Old\n', { status: 200 }));
+            const info = await buildUpdateInfo(
+                { current: '8.0.11', latest: '8.1.0', constraint: '^8.0.11' },
+                { owner: 'org', repo: 'pkg', subpath: null },
+            );
+            assert.strictEqual(info.updateStatus, 'up-to-date');
+            assert.strictEqual(isLockBehind(info), true);
+            assert.deepStrictEqual(info.changelog?.entries.map(e => e.version), ['8.1.0']);
         });
 
         it('should set unavailableReason when no repo and no packageName', async () => {

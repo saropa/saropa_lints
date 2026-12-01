@@ -8,12 +8,19 @@
  *  - Keep-a-Changelog with `### Added` / `### Fixed` headers (firebase style),
  *    where the section governs the bullets beneath it.
  */
+// import-scanner imports vscode, so the mock must be registered first.
+import '../register-vscode-mock';
 import * as assert from 'assert';
 import {
     mineOpportunities,
     extractApiNames,
     rankOpportunities,
 } from '../../../vibrancy/services/changelog-opportunities';
+import {
+    collectSymbolOccurrences,
+    collectSymbolUsage,
+} from '../../../vibrancy/services/import-scanner';
+import { joinWrappedBullets } from '../../../vibrancy/services/changelog-markdown';
 import { ChangelogEntry } from '../../../vibrancy/types';
 
 // reel_text-style: plain bullets, no Keep-a-Changelog headers.
@@ -212,6 +219,162 @@ describe('changelog-opportunities', () => {
                 usedSymbols: new Set<string>(),
             });
             assert.ok(ranking.score <= 100);
+        });
+    });
+});
+
+// Bullets taken (some shortened) from the material_ui 1.10.0-1.12.0 changelog.
+const MATERIAL_UI: ChangelogEntry[] = [
+    {
+        version: '1.12.0',
+        body: [
+            '- Exposes a `Drawer` shown by a `DrawerController`, such as `Scaffold.drawer`, with the dialog semantics role.',
+            '- Adds the `hoverDuration` parameter to `TableRowInkWell`.',
+            '- Uses `ColorScheme.scrim` as the default fallback for dialog, modal bottom sheet, and drawer barrier/scrim colors.',
+            '- Moves the localization instructions to script/l10n/README.md and fixes outdated details in them.',
+            '- Fixes several errors in the `ElevatedButton` and `FilledButton` documentation.',
+            '- Adds `Tooltip.showOnFocus` and `TooltipThemeData.showOnFocus` to show tooltips on keyboard focus.',
+        ].join('\n'),
+    },
+    {
+        version: '1.11.1',
+        body: [
+            '- Clarifies how to programmatically clear or reset the selection in `DropdownMenu`.',
+            '- Updates `MaterialBanner` documentation and examples to demonstrate safe dismissal across routes.',
+        ].join('\n'),
+    },
+    {
+        version: '1.11.0',
+        body: [
+            '- Makes the default Material 3 primary TabBar indicator at least 24dp wide.',
+            '- Extends the `Material` of a `Scaffold` persistent bottom sheet behind the software keyboard.',
+            '- Exposes `expanded` state semantics on `DrawerButton` and `EndDrawerButton`.',
+            '- Documents why `RefreshIndicator` does not respond to a mouse on desktop and web.',
+        ].join('\n'),
+    },
+    {
+        version: '1.10.0',
+        body: [
+            '- Updates the `Typography` documentation to describe the 2021 (Material 3) geometry themes.',
+            '- Deprecates the `black` and `white` parameters of `Typography.material2021`, and documents that their colors are replaced.',
+            '- Adds `Checkbox.markInsets` and `CheckboxThemeData.markInsets`, which inset the',
+            '  check mark (and the indeterminate dash) within the checkbox without changing the',
+            '  size of the box itself. The mark and its stroke shrink proportionally.',
+        ].join('\n'),
+    },
+];
+
+describe('changelog reading defects (material_ui wording)', () => {
+    const result = mineOpportunities(MATERIAL_UI);
+    const category = (start: string) =>
+        result.all.find(b => b.text.startsWith(start))?.category;
+
+    it('keeps every line of a wrapped bullet', () => {
+        const bullet = result.all.find(b => b.text.startsWith('Adds `Checkbox.markInsets`'));
+        assert.ok(bullet!.text.endsWith('The mark and its stroke shrink proportionally.'));
+    });
+
+    it('classifies Uses, Exposes, Extends and Makes as behavior', () => {
+        for (const start of ['Uses `ColorScheme', 'Exposes a `Drawer`', 'Exposes `expanded`',
+            'Extends the', 'Makes the']) {
+            assert.strictEqual(category(start), 'behavior', start);
+        }
+    });
+
+    it('classifies documentation-only bullets as documentation', () => {
+        for (const start of ['Moves the localization', 'Fixes several errors', 'Clarifies',
+            'Updates `MaterialBanner`', 'Documents why', 'Updates the `Typography`']) {
+            assert.strictEqual(category(start), 'documentation', start);
+        }
+        assert.strictEqual(category('Deprecates'), 'deprecated');
+    });
+
+    it('offers only the additions as opportunities', () => {
+        assert.deepStrictEqual(
+            result.opportunities.map(o => o.version),
+            ['1.12.0', '1.12.0', '1.10.0']);
+    });
+
+    it('keeps a code change that also mentions documentation or an example app', () => {
+        const mixed = mineOpportunities([{
+            version: '1.0.0',
+            body: [
+                '- Adds `Foo.bar` and updates the documentation.',
+                '- Added a stress screen to the example app.',
+            ].join('\n'),
+        }]);
+        assert.deepStrictEqual(mixed.all.map(b => b.category), ['added', 'added']);
+    });
+
+    it('marks breaking headings, bold labels and prefixes as breaking', () => {
+        const breaking = mineOpportunities([{
+            version: '2.0.0',
+            body: [
+                '- **BREAKING**: Removes `Foo.old`.',
+                '- **Breaking change:** `bar` is now required.',
+                '- Breaking: Removed legacy API',
+                '### Breaking changes',
+                '1. Changes the default of `Baz.qux`.',
+                '### Non-breaking changes',
+                '2) Changes the padding.',
+            ].join('\n'),
+        }]);
+        assert.deepStrictEqual(
+            breaking.all.map(b => b.category),
+            ['breaking', 'breaking', 'breaking', 'breaking', 'changed']);
+        assert.strictEqual(breaking.opportunityCount, 1);
+    });
+
+    it('keeps a subject label so its API name is not lost', () => {
+        const [bullet] = mineOpportunities([
+            { version: '1.0.0', body: '- **`FooBar`**: Adds a mode.' },
+        ]).all;
+        assert.strictEqual(bullet.category, 'added');
+        assert.ok(bullet.apiNames.includes('FooBar'));
+    });
+
+    it('does not join headings, code fences or later prose onto a bullet', () => {
+        const body = '- one\n### Fixed\n- two\n```\n- code\n```\n\nProse.';
+        assert.strictEqual(joinWrappedBullets(body), body);
+    });
+
+    describe('named parameters', () => {
+        it('qualifies a parameter with its owner', () => {
+            const names = extractApiNames(
+                'Adds the `hoverDuration` parameter to `TableRowInkWell`.');
+            assert.ok(names.includes('TableRowInkWell.hoverDuration'), names.join());
+            assert.ok(!names.includes('hoverDuration'));
+            assert.ok(extractApiNames('Adds `enableTapHandling` to `SearchAnchor`.')
+                .includes('SearchAnchor.enableTapHandling'));
+            assert.ok(extractApiNames('Fixes `showModalBottomSheet(useSafeArea: true)` padding.')
+                .includes('showModalBottomSheet.useSafeArea'));
+        });
+
+        const candidates = new Set([
+            'Tooltip.showOnFocus', 'TableRowInkWell.hoverDuration',
+        ]);
+        const source = {
+            path: 'lib/a.dart',
+            text: [
+                "final a = Tooltip(",
+                "  message: ') , hoverDuration: (',",
+                "  showOnFocus: true,",
+                ");",
+                "final b = Other(hoverDuration: d);",
+                "final c = TableRowInkWell(child: Other(hoverDuration: d));",
+            ].join('\n'),
+        };
+
+        it('matches a named argument only inside its owner call', () => {
+            const used = collectSymbolUsage([source], candidates);
+            assert.deepStrictEqual([...used], ['Tooltip.showOnFocus']);
+        });
+
+        it('reports the line and column of the argument', () => {
+            const found = collectSymbolOccurrences([source], candidates);
+            const [hit] = found.get('Tooltip.showOnFocus')!;
+            assert.deepStrictEqual([hit.line, hit.column], [3, 3]);
+            assert.strictEqual(found.has('TableRowInkWell.hoverDuration'), false);
         });
     });
 });

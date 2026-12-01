@@ -9,6 +9,8 @@ import {
     VibrancyResult, VersionGapResult, ReviewEntry, activeFileUsages, PackageUsage,
 } from '../types';
 import type { ChangelogBullet } from '../services/changelog-opportunities';
+import { joinWrappedBullets } from '../services/changelog-markdown';
+import { isLockBehind } from '../services/changelog-service';
 import { ReviewSummary } from '../services/review-state';
 import { categoryLabel, categoryToGrade, scoreToGrade } from '../scoring/status-classifier';
 import { formatSizeMB } from '../scoring/bloat-calculator';
@@ -382,11 +384,16 @@ function buildVersionSection(r: VibrancyResult): string {
  */
 function buildChangelogSection(r: VibrancyResult): string {
     const info = r.updateInfo;
-    if (!info || info.updateStatus === 'up-to-date') { return ''; }
+    const lockBehind = isLockBehind(info);
+    if (!info || (info.updateStatus === 'up-to-date' && !lockBehind)) { return ''; }
     const changelog = info.changelog;
     if (!changelog || changelog.entries.length === 0) { return ''; }
 
-    const intro = `<p class="changelog-intro">${escapeHtml(l10n('packageDetail.changelog.intro', {
+    // A lockfile that trails an already-allowed release needs its own wording:
+    // there is no pubspec change to review before upgrading.
+    const introKey = lockBehind
+        ? 'packageDetail.changelog.introLockBehind' : 'packageDetail.changelog.intro';
+    const intro = `<p class="changelog-intro">${escapeHtml(l10n(introKey, {
         from: info.currentVersion,
         to: info.latestVersion,
     }))}</p>`;
@@ -404,17 +411,20 @@ function buildChangelogSection(r: VibrancyResult): string {
         const open = index === 0 ? ' open' : '';
         return `<details class="changelog-entry"${open}>`
             + `<summary class="changelog-version">${escapeHtml(heading)}</summary>`
-            + `<div class="changelog-body">${markdownToHtml(entry.body)}</div>`
+            + `<div class="changelog-body">${markdownToHtml(joinWrappedBullets(entry.body))}</div>`
             + '</details>';
     }).join('');
 
-    // Only when the 20-entry cap dropped older releases: name the count shown
-    // and link out to the full history so nothing is silently hidden.
+    // Only when the entry cap dropped older releases: name the counts shown and
+    // omitted, and link out to the full history so nothing is silently hidden.
     let footer = '';
     if (changelog.truncated) {
         const changelogUrl = `https://pub.dev/packages/${encodeURIComponent(r.package.name)}/changelog`;
         footer = `<p class="changelog-truncated">`
             + escapeHtml(l10n('packageDetail.changelog.truncated', { count: String(changelog.entries.length) }))
+            + (changelog.omittedCount
+                ? ` ${escapeHtml(l10n('packageDetail.changelog.omitted', { count: String(changelog.omittedCount) }))}`
+                : '')
             + ` <a href="#" class="action-link" data-action="openUrl" data-url="${escapeHtml(changelogUrl)}">`
             + `${escapeHtml(l10n('packageDetail.changelog.viewFull'))}</a></p>`;
     }

@@ -6,6 +6,18 @@
  */
 
 import type { ViolationsData } from './violationsReader';
+import type { SaropaPackagesApi } from './vibrancy/package-api/packages-api-types';
+
+// Package API version 1.0.0 types, re-exported so a consumer copying this
+// file's types structurally gets the `packages` member's shapes too.
+export type {
+  PackageDataChange,
+  PackageDataStatus,
+  PackageDiffFile,
+  PackageSurfaceFile,
+  PackageUsageFile,
+  SaropaPackagesApi,
+} from './vibrancy/package-api/packages-api-types';
 
 /** Health score parameters: impact weights and decay rate. Must match extension health score formula. */
 export interface HealthScoreParams {
@@ -98,4 +110,12 @@ export interface SaropaLintsApi {
 
   /** Extension or package version (e.g. from package.json). Non-empty string. */
   getVersion(): string;
+
+  /**
+   * Package API version 1.0.0: usage, surface and diff files of the project's
+   * direct dependencies (plan PLAN_package_api_diff_and_usage.md section 4.7).
+   * Additive member, so [apiVersion] stays 1. Older builds of this extension
+   * have no `packages`; consumers must treat its absence as "not available".
+   */
+  readonly packages: SaropaPackagesApi;
 }

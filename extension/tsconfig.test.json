@@ -19,6 +19,7 @@
     "src/test/vibrancy/vscode-mock.ts",
     "src/test/vibrancy/vscode-mock-classes.ts",
     "src/test/vibrancy/test-helpers.ts",
+    "src/test/vibrancy/package-api/**/*.ts",
     "src/test/vibrancy/services/pubspec-sorter.test.ts",
     "src/test/vibrancy/services/pubspec-parser-comments.test.ts",
     "src/test/vibrancy/services/pin-intent-parser.test.ts",

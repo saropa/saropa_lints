@@ -69,6 +69,10 @@ executables:
   # Single source of truth so the VS Code extension's About panel and status
   # bar never need a hand-typed rule count that goes stale as rules are added.
   rule_count: rule_count
+  # Package API version 1.0.0 (usage, surface, diff, status, whats-new,
+  # review, dismiss, done). Same dispatcher as `saropa_lints package-api`,
+  # exposed directly so other tools can call `saropa_lints:package_api`.
+  package_api: package_api
 
 # Dart SDK constraint (pure Dart package; Flutter topic tag provides discoverability)
 environment:

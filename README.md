@@ -272,6 +272,45 @@ The scanner works on **any Dart project** — even without saropa_lints as a dep
 
 ---
 
+## Package API 1.0.0
+
+Answers, per direct dependency and from the package source rather than changelog wording: what changed between two versions of the package's public API, how much of the package the project uses and where, and which of those changes matter to the project.
+
+```bash
+dart run saropa_lints:package_api status        # Which files are missing or stale, and the command that fixes each
+dart run saropa_lints:package_api surface path  # Public API of the installed version
+dart run saropa_lints:package_api usage         # Resolved per-API usage counts and locations
+dart run saropa_lints:package_api diff path     # Installed version to latest, with `since` and changelog entries
+dart run saropa_lints:package_api whats-new     # Tiered list of changes that touch your code (--json for machines)
+dart run saropa_lints:package_api review path   # Mark the installed version reviewed (also: dismiss, done)
+```
+
+`dart run saropa_lints package-api ...` is the same command. Every command takes `--root`, `--format text|json` and `--progress none|jsonl`. Exit codes: `0` done, `2` error, `75` another package-api run holds the project lock. Downloaded package archives are checked against the host's published SHA-256, then unpacked by a size-capped reader that writes only `pubspec.yaml`, `lib/` and the changelog and runs nothing.
+
+**VS Code:** the Editor dashboards sidebar has a **What's New in Packages** row with the unreviewed count. It opens a list grouped by package and tier with **Mark reviewed**, **Done**, **Dismiss**, **Show where I use this** and **Write report**, and after `pubspec.lock` changes a notice offers to open it. Settings: `saropaLints.packageApi.enabled` and `saropaLints.packageApi.refreshAfterLockChange`. Other extensions read the same data through `SaropaLintsApi.packages` (`apiVersion` 1): `getStatus`, `getUsage`, `getSurface`, `getDiff`, `refresh` and `onDidChange`.
+
+**Files other tools can read.** The format is versioned JSON under the project's `.saropa/package_api/` folder:
+
+| File | `schema` | Holds |
+|------|----------|-------|
+| `index.json` | `saropa.package-api-index` | List of the other files |
+| `usage.json` | `saropa.package-usage` | Per package: importing files, APIs used, references, and each reference's path, line, column and app or test scope |
+| `surface/<package>@<version>.json` | `saropa.package-api-surface` | Public declarations of one package version |
+| `diff/<package>@<from>..<to>.json` | `saropa.package-api-diff` | API changes between two versions, with related changelog entries |
+| `review.json` | `saropa.package-api-review` | Reviewed version per package, and dismissed and done items |
+
+`status --format json` and `whats-new --json` print `saropa.package-api-status` and `saropa.package-api-whats-new` documents to stdout; they are never stored.
+
+Rules for readers:
+
+- Every file starts with `schema`, `schemaVersion` (currently `1.0.0`, independent of the saropa_lints version) and `generator`.
+- A minor version only adds fields or enum values: ignore unknown fields and treat unknown values as `other`. Refuse an unknown major version.
+- Paths inside the files use forward slashes.
+- A usage entry with `complete: false` means some files did not resolve, so a zero count means unknown.
+- Every file is optional: handle a missing one.
+
+---
+
 ## How to turn saropa_lints completely off
 
 1. **VS Code extension:** set `saropaLints.enabled` to `false`. This master switch also stops the language server, even if `saropaLints.lspServer.enabled` is `true`.

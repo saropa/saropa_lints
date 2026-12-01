@@ -108,11 +108,25 @@ function extractVersionFromHeading(html: string): string | null {
 }
 
 function htmlBodyToMarkdown(html: string): string {
-    // Convert structural elements to markdown before stripping remaining tags
+    // Convert structural elements to markdown before stripping remaining tags.
+    // Code and sub-headings are kept: backticks carry the API names, and the
+    // headings ("Breaking changes") decide each bullet's category.
     const structured = html
-        .replace(/<li[^>]*>/gi, '- ')
+        // Heading permalink anchors would otherwise leave a stray "#".
+        .replace(/<a [^>]*>\s*#\s*<\/a>/gi, '')
+        // Code blocks first, so their inner <code> does not become backticks.
+        .replace(/<pre[^>]*>\s*(?:<code[^>]*>)?([\s\S]*?)(?:<\/code>)?\s*<\/pre>/gi,
+            '\n```\n$1\n```\n')
+        .replace(/<\/?code\b[^>]*>/gi, '`')
+        .replace(/<h[3-6][^>]*>\s*/gi, '\n\n### ')
+        // Swallow a loose list's inner <p> so the marker keeps its text.
+        .replace(/<li[^>]*>\s*(?:<p[^>]*>\s*)?/gi, '\n- ')
         .replace(/<\/li>/gi, '\n')
-        .replace(/<br\s*\/?>/gi, '\n');
+        .replace(/<br\s*\/?>/gi, '\n')
+        // A blank line after each block stops following text being read as a
+        // wrapped continuation of the last bullet.
+        .replace(/<\/(?:ul|ol|div|section|h[3-6])>/gi, '\n\n')
+        .replace(/<p[^>]*>/gi, '\n');
     // Strip tags first, then decode entities (never the reverse — avoids double-unescape)
     return decodeHtmlEntities(stripHtmlTags(structured));
 }

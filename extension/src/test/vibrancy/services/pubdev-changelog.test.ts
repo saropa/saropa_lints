@@ -33,6 +33,16 @@ describe('pubdev-changelog', () => {
             assert.ok(md.includes('- Breaking: Removed legacy API'));
         });
 
+        it('should keep code names, section headings and loose list items', () => {
+            const html = '<h2 class="changelog-version">1.0.0 <a href="#100" class="hash-link">#</a></h2>'
+                + '<h3>Breaking changes <a href="#b" class="hash-link">#</a></h3>'
+                + '<ul>\n<li>\n<p>Removes <code>Foo.bar</code>.</p>\n</li>\n</ul>\n<p>Footer.</p>';
+            const md = parseChangelogHtml(html)!;
+            assert.ok(md.includes('### Breaking changes'), md);
+            assert.ok(md.includes('- Removes `Foo.bar`.'), md);
+            assert.ok(!md.includes('#\n'), md);
+        });
+
         it('should return null for HTML with no version headings', () => {
             assert.strictEqual(parseChangelogHtml('<p>No versions</p>'), null);
         });

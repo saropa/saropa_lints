@@ -78,6 +78,7 @@ import { hasSaropaLintsDep } from '../pubspecReader';
 import type { ConfigTreeProvider } from './configTree';
 import type { ConfigTreeNode } from './triageTree';
 import { renderTreeItem } from './triageTree';
+import { getWhatsNewSidebarSummary, OPEN_WHATS_NEW_COMMAND } from '../vibrancy/package-api/whats-new-sidebar';
 import { OVERVIEW_EMBEDDED_CONFIG_KINDS } from '../overviewEmbeddedConfigKinds';
 import { loadSuppressions, isPathHidden, isRuleHidden } from '../suppressionsStore';
 import { l10n } from '../i18n/runtime';
@@ -645,6 +646,7 @@ function buildEditorDashboardItems(snapshot: SidebarDataSnapshot): LeafItem[] {
             'flame',
             new vscode.ThemeColor('charts.orange'),
         ),
+        buildWhatsNewItem(),
         // Full-project audit is now a scope option inside the Findings
         // Dashboard's own toolbar (Live / Full project / Changed vs main /
         // Changed vs branch) rather than a separate sidebar entry that opened
@@ -657,6 +659,29 @@ function buildEditorDashboardItems(snapshot: SidebarDataSnapshot): LeafItem[] {
             new vscode.ThemeColor('charts.purple'),
         ),
     ];
+}
+
+/**
+ * What's New in Packages row (package API version 1.0.0, plan section 3.7):
+ * opens the reading view; the description carries the unreviewed count.
+ *
+ * The summary is read from a module value the package API service keeps
+ * current, so building this row never spawns `dart`. The row only opens a
+ * view (no run/toggle), which is what this Dashboards section allows; the
+ * view itself has the Refresh button.
+ */
+function buildWhatsNewItem(): LeafItem {
+    const summary = getWhatsNewSidebarSummary();
+    const item = new LeafItem(
+        l10n('packageApi.sidebar.label'),
+        l10n(summary.descriptionKey, { count: String(summary.count) }),
+        OPEN_WHATS_NEW_COMMAND,
+        'bell',
+        // Highlighted only while something is waiting for review.
+        new vscode.ThemeColor(summary.count > 0 ? 'charts.blue' : 'descriptionForeground'),
+    );
+    item.tooltip = l10n('packageApi.sidebar.tooltip');
+    return item;
 }
 
 function buildActionItems(): LeafItem[] {

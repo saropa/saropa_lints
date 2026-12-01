@@ -25,6 +25,7 @@
 ///   migrate-config  Move log_level/lane/memory_mode to analysis_options_custom.yaml
 ///   doctor          Check project configuration for common issues
 ///   memory-report   Summarize the analysis server's RSS trend from plugin.log
+///   package-api     Package API version 1.0.0 (usage, surface, diff, ...)
 ///
 /// Examples:
 ///   dart run saropa_lints init --tier comprehensive
@@ -34,7 +35,11 @@
 ///   dart run saropa_lints --help
 library;
 
+import 'dart:io';
+
 import 'package:collection/collection.dart';
+import 'package:saropa_lints/saropa_lints.dart' show saropaLintsVersion;
+import 'package:saropa_lints/src/package_api/cli/package_api_cli.dart';
 
 import 'audit.dart' as audit_cmd;
 import 'baseline.dart' as baseline_cmd;
@@ -81,6 +86,15 @@ Future<void> main(List<String> args) async {
     case 'memory-report' || 'memory_report':
       // memory_report.main is synchronous — no await needed
       memory_report_cmd.main(commandArgs);
+    case 'package-api' || 'package_api':
+      // Package API version 1.0.0: usage, surface, diff, status, whats-new,
+      // review, dismiss, done. Its exit codes (0, 2, 75) are part of the
+      // public contract, so they are propagated instead of dropped like the
+      // other subcommands' results.
+      exitCode = await runPackageApi(
+        commandArgs,
+        toolVersion: saropaLintsVersion,
+      );
     default:
       print('Unknown command: $command');
       print('');
@@ -104,6 +118,7 @@ void _printUsage() {
   print(
     '  memory-report   Summarize analysis server RSS trend from plugin.log',
   );
+  print('  package-api     Package API diff, usage and review (see --help)');
   print('');
   print('Options:');
   print('  -h, --help      Show this help message');

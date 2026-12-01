@@ -105,6 +105,12 @@ export function hasActiveReExport(usages: readonly PackageUsage[]): boolean {
     return usages.some(u => !u.isCommented && u.isExport);
 }
 
+import {
+    findNamedArgumentUses,
+    groupNamedCandidates,
+    NamedCandidates,
+} from './named-argument-usage';
+
 /** One project source file: workspace-relative path plus its full text. */
 export interface DartSource {
     readonly path: string;
@@ -184,11 +190,16 @@ export function collectSymbolUsage(
     const escaped = ordered.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     const re = new RegExp(`\\b(${escaped.join('|')})\\b`, 'g');
 
+    const named = groupNamedCandidates(candidates);
     for (const source of sources) {
         re.lastIndex = 0;
         let match: RegExpExecArray | null;
         while ((match = re.exec(source.text)) !== null) {
             found.add(match[1]);
+        }
+        // A parameter is written `Owner(name: …)`, never `Owner.name`.
+        for (const hit of findNamedArgumentUses(source.text, named)) {
+            found.add(hit.name);
         }
         // Every candidate already seen — no later file can add anything.
         if (found.size === candidates.size) { break; }
@@ -252,8 +263,10 @@ export function collectSymbolOccurrences(
     const found = new Map<string, SymbolOccurrence[]>();
     if (candidates.size === 0) { return found; }
 
+    const named = groupNamedCandidates(candidates);
     for (const source of sources) {
         collectFileOccurrences(source, candidates, found);
+        collectNamedOccurrences(source, named, found);
     }
     return found;
 }
@@ -354,6 +367,29 @@ function collectFileOccurrences(
                 });
             }
         }
+    }
+}
+
+/**
+ * Record named-argument uses of `Owner.parameter` candidates, which the dotted
+ * chain scan above cannot see. Line and column are derived from the offset.
+ */
+function collectNamedOccurrences(
+    source: DartSource,
+    named: NamedCandidates,
+    out: Map<string, SymbolOccurrence[]>,
+): void {
+    for (const hit of findNamedArgumentUses(source.text, named)) {
+        const before = source.text.slice(0, hit.offset);
+        const lineStart = before.lastIndexOf('\n') + 1;
+        const lineEnd = source.text.indexOf('\n', hit.offset);
+        const line = source.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
+        appendOccurrence(out, hit.name, {
+            filePath: source.path,
+            line: before.split('\n').length,
+            column: hit.offset - lineStart + 1,
+            snippet: line.trim().substring(0, SNIPPET_MAX_LENGTH),
+        });
     }
 }
 

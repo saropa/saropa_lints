@@ -1,9 +1,27 @@
 # Plan: package API diff, usage counts, and a public contract
 
-**Status:** Draft, waiting on the maintainer's decisions (section 8). `saropa_dart_utils` has answered
-three rounds (2026-12-01, folded in); no other consumer has been asked. Nothing built.
+**Status:** Approved; building **package API version 1.0.0** (rulings below). `saropa_dart_utils` has
+answered three rounds (2026-12-01, folded in); no other consumer has been asked. All four components
+are built and wired; no stubs remain (section 5). Acceptance run on `material_ui`: the diff criteria
+pass; the usage count on contacts did not finish (cause fixed, re-run pending), and time and memory
+are not yet accepted.
 **Created:** 2026-12-01
 **Consumer handover:** [HANDOVER_package_api_diff_and_usage.md](HANDOVER_package_api_diff_and_usage.md)
+
+## 0. Maintainer rulings (2026-12-01)
+
+These override anything below that disagrees.
+
+- The feature is **version 1.0.0**, never a prototype. 1.0.0 is the feature and contract version
+  (`schemaVersion: "1.0.0"`); `pubspec.yaml` and `extension/package.json` versions are not bumped
+  for it.
+- The extension folder has no changelog of its own. `extension/CHANGELOG.md` is never authored;
+  publishing copies (or links) the root `CHANGELOG.md` into it.
+- Open decisions 1-10 (section 7) are built to their recommendation.
+- Decision 11 (machine slot shared with `saropa_scan`, section 4.6) is **not approved**: not built.
+  The per-project lock (`.saropa/package_api/.lock`, exit 75) is built.
+- Package opportunities stay in `saropa_lints`; `saropa_dart_utils` interoperates only through
+  files, the CLI and extension APIs.
 
 ## 1. Goal
 
@@ -55,7 +73,11 @@ Existing Dart pieces to reuse:
   source), return or declared type, supertypes, deprecation message, doc comment summary, exporting
   libraries.
 - Identity (the API id): `<public library URI>#<qualified name>`, never the declaring file, so a file
-  move is not reported as a removal and an addition. When several libraries export one declaration,
+  move is not reported as a removal and an addition. Qualified names are `Name`, `Owner.member`, and
+  `Owner.new` for an unnamed constructor (so it is distinct from the class). A parameter id is the
+  callable's id plus `(name:)` for a named parameter or `(name)` for a positional one, e.g.
+  `package:material_ui/material_ui.dart#Tooltip.new(showOnFocus:)`. Implemented once in
+  `lib/src/package_api/contract/api_id.dart`. When several libraries export one declaration,
   the id uses:
   1. `package:<name>/<name>.dart`, if it exports the declaration;
   2. otherwise the exporting library with the fewest path segments, ties broken alphabetically.
@@ -64,10 +86,11 @@ Existing Dart pieces to reuse:
   intersect; adding a declaration to the main library changes its id, which is then not a removal.
 - `declaredIn` (file path) is never part of the id; consumers that key by file read it.
 - Parts belong to their parent library. Conditional imports and exports are read for the default and
-  `dart.library.io` branches (unverified that this is enough; the prototype notes any it meets).
+  `dart.library.io` branches (unverified that this is enough; the extractor records any other branch
+  it meets in the surface file's `warnings`).
 - Result is immutable per `package@version`; cache it by version and tool version.
-- Unresolved parsing may be enough for declarations. The prototype settles this (inferred types and
-  re-exports from other packages are the risk).
+- Unresolved parsing may be enough for declarations. The version 1.0.0 extractor settles this
+  (inferred types and re-exports from other packages are the risk).
 
 ### 3.2 API diff
 
@@ -108,15 +131,15 @@ version's surface file (section 4.3).
 
 Parser defects to fix:
 
-- [ ] Wrapped bullets lose every line after the first (`services/changelog-opportunities.ts:131-152, 181-186`).
-- [ ] Behavior changes worded "Uses", "Exposes", "Extends", "Makes" fall to `other` (`:79-88`). Add a `behavior` category.
-- [ ] No `breaking` category; a "Breaking changes" heading matches `chang` and reads as adoptable (`:63-70`).
-- [ ] An inline bold label such as `**BREAKING**:` is stripped before classification (`:185`).
-- [ ] Documentation-only bullets ("Moves the localization instructions") count as `changed` (`:87`).
-- [ ] Numbered lists are ignored (`:182`).
-- [ ] The pub.dev fallback strips `<code>` and `<h3>`, losing names and sections (`services/pubdev-changelog.ts`; from survey, not re-checked).
-- [ ] Repository names containing a dot are cut at the dot (`services/github-api.ts:39-43`; from survey, not re-checked).
-- [ ] The 8-bullet card limit gives no "more" count (`views/opportunities-html.ts:189`).
+- [x] Wrapped bullets lose every line after the first (`services/changelog-opportunities.ts:131-152, 181-186`).
+- [x] Behavior changes worded "Uses", "Exposes", "Extends", "Makes" fall to `other` (`:79-88`). Add a `behavior` category.
+- [x] No `breaking` category; a "Breaking changes" heading matches `chang` and reads as adoptable (`:63-70`).
+- [x] An inline bold label such as `**BREAKING**:` is stripped before classification (`:185`).
+- [x] Documentation-only bullets ("Moves the localization instructions") count as `changed` (`:87`).
+- [x] Numbered lists are ignored (`:182`).
+- [x] The pub.dev fallback strips `<code>` and `<h3>`, losing names and sections (`services/pubdev-changelog.ts`; from survey, not re-checked).
+- [x] Repository names containing a dot are cut at the dot (`services/github-api.ts:39-43`; from survey, not re-checked).
+- [x] The 8-bullet card limit gives no "more" count (`views/opportunities-html.ts:189`).
 
 ### 3.4 Usage counts
 
@@ -135,7 +158,7 @@ Rules:
 - Application, test and generated code are counted separately; generated code is excluded from totals.
 - A re-export is credited to the package imported, with the declaring package recorded.
 - Subclassing, overriding, implicit constructors and extension members count as use.
-- Only direct dependencies in the first version.
+- Only direct dependencies in version 1.0.0.
 - Counts are shown as counts. A low percentage is not a warning.
 - If any file fails to resolve, the package result carries `complete: false` and zero is displayed as
   unknown.
@@ -209,7 +232,7 @@ The extension runs the CLI and renders its files. It does not compute results it
 
 ### 4.1 Recommendation
 
-**Versioned JSON files plus the CLI.** Not a Dart library API in the first version.
+**Versioned JSON files plus the CLI.** Not a Dart library API in version 1.0.0.
 
 | | JSON files and CLI | Dart library |
 |---|---|---|
@@ -287,13 +310,21 @@ Under the project's `.saropa/package_api/`:
   Written for installed versions of direct dependencies.
 - `diff/<package>@<from>..<to>.json`: one per version pair.
 - `review.json`: reviewed versions and item state. Written only through the CLI.
+- `cache/surfaces/<package>@<version>.json`: surfaces of versions that are not installed (the `since`
+  walk, diff targets). Not listed in `index.json`.
+- `cache/archives/`: downloaded pub.dev archives, one new empty directory per `package@version`.
+- `.lock`: the per-project lock held by writing commands.
+
+Two more documents share the header but are printed, not stored: `status --format json`
+(`saropa.package-api-status`) and `whats-new --json` (`saropa.package-api-whats-new`). Every
+document's Dart model is in `lib/src/package_api/contract/`.
 
 `usage.json` (illustrative values):
 
 ```json
 {
   "schema": "saropa.package-usage",
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.0.0",
   "generator": { "name": "saropa_lints", "version": "x.y.z" },
   "generatedAt": "2026-12-01T15:04:05Z",
   "inputs": {
@@ -333,14 +364,14 @@ Diff file (illustrative):
 ```json
 {
   "schema": "saropa.package-api-diff",
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.0.0",
   "generator": { "name": "saropa_lints", "version": "x.y.z" },
   "package": "material_ui",
   "from": "1.11.0",
   "to": "1.12.0",
   "changes": [
     {
-      "id": "package:material_ui/material_ui.dart#Tooltip(showOnFocus:)",
+      "id": "package:material_ui/material_ui.dart#Tooltip.new(showOnFocus:)",
       "kind": "parameterAdded",
       "libraries": ["package:material_ui/material_ui.dart"],
       "breaking": false,
@@ -404,7 +435,9 @@ The file has the same `schema` (`saropa.package-api-surface`), `schemaVersion`, 
 
 ### 4.4 Versioning rules
 
-- `schemaVersion` is `major.minor`, independent of the package version.
+- `schemaVersion` is `major.minor.patch`, independent of the package version. Version 1.0.0 writes
+  `"1.0.0"`. Readers decide on the major alone and also accept `"1"` and `"1.0"`. Patch is
+  documentation-only and never changes what a producer writes.
 - Minor adds fields or enum values. Consumers ignore unknown fields and treat unknown enum values as
   other.
 - Major removes or changes meaning. Consumers refuse an unknown major and say so.
@@ -423,7 +456,10 @@ The file has the same `schema` (`saropa.package-api-surface`), `schemaVersion`, 
   analysis itself.
 - Every file is optional to a consumer: absence reduces what it can say, never whether it runs.
 
-### 4.6 Machine slot shared with `saropa_scan` (proposed, open decision 11)
+### 4.6 Machine slot shared with `saropa_scan` (NOT approved, decision 11; not built)
+
+Recorded for reference only. The maintainer did not approve decision 11; nothing in this section is
+built, and `saropa_dart_utils` is owed that outcome.
 
 Purpose: one heavy analysis at a time across both tools. `saropa_lints` has no cross-process scan
 lock today (no file lock found in `bin/`, `lib/` or `extension/src/`); the extension only serializes
@@ -566,51 +602,108 @@ Additive changes keep `apiVersion`; removing a member or changing a meaning rais
 
 ## 5. Work items
 
-### Prototype (gate for everything after)
+### Version 1.0.0 foundation (done 2026-12-01)
 
-Throwaway code in `d:\tmp\`. `D:\src\contacts` is read only: no `pub get`, no files written there.
-Ask before the run if it takes more than a few minutes, and check free memory first.
+- [x] Contract models with JSON (de)serialization for usage, surface, diff, review, status,
+      whats-new and index (`lib/src/package_api/contract/`), `schemaVersion` 1.0.0.
+- [x] API id rule and advice item ids (`contract/api_id.dart`).
+- [x] `package-api` dispatcher with every command, `--format`, `--progress jsonl`, `--root`, exit codes
+      0/2/75, per-project lock (`lib/src/package_api/cli/`, `io/`), wired in `bin/saropa_lints.dart`.
+- [x] One component per folder with final signatures: (a) `surface/`, (b) `diff/`, (c) `usage/`,
+      (d) `review/`. (The temporary stubs and their "not built yet" exit were removed when the
+      components were built; `cli/not_built.dart` is deleted.)
+- [x] Tests: `test/package_api/` (models, id rule, dispatcher).
 
-- [ ] Obtain `material_ui` 1.11.0 and 1.12.0 sources (presence in the local pub cache is unverified).
-- [ ] Extract both surfaces and diff them.
-- [ ] Attach the 1.11.1 and 1.12.0 changelog bullets.
-- [ ] Count `material_ui` usage in contacts.
-- [ ] Record time, peak memory and unresolved file count.
-- [ ] Record the download size and time of walking the intermediate releases.
+### Version 1.0.0 integration (done 2026-12-01)
+
+- [x] All stubs replaced; `bin/package_api.dart` registered as the `package_api` executable
+      (`dart run saropa_lints:package_api`), version unchanged.
+- [x] End-to-end run on a scratch project (`path` 1.8.3, `collection`): status, surface, usage, diff
+      (download, `since` walk, changelog), status `ready`, whats-new text and `--json`; the extension's
+      compiled readers parsed the real usage, surface, diff and whats-new output. (Evidence is scratch
+      output in `d:\tmp\pkgapi_e2e`, not checked in; reported by the integration agent and not
+      re-run since the review fixes.)
+- [x] Publishing copies root `CHANGELOG.md` into `extension/` (`copy_changelog_to_extension` in
+      `scripts/modules/_extension_publish.py`); `extension/CHANGELOG.md` is gitignored.
+
+### Version 1.0.0 review and acceptance fixes (2026-12-01)
+
+- [x] Usage: early context rebuild ceiling relative to the one-context baseline (acceptance blocker).
+- [x] Project lock: stale takeover under a guard file with a token re-check (two runs could both hold it);
+      a lock that cannot be created exits 2 instead of crashing.
+- [x] One `index.json` writer (`io/index_upsert.dart`) for surface, diff and usage: a corrupt index is
+      rebuilt, a newer-major index only warns, so a written output file never reports exit 2.
+- [x] Surface cache: wrong-shape JSON is a cache miss; path, git and SDK surfaces are re-extracted (and
+      `status` reports them stale) when their sources are newer than the cached file.
+- [x] `surface --version` follows the lock source like `diff` (never pub.dev for path, git, SDK or a
+      private host) and rejects a malformed version with one line.
+- [x] Archives: SHA-256 checked against the listing's `archive_sha256`; tar type `7` extracted;
+      `CONIN$`, `CONOUT$`, `COM¹-³`, `LPT¹-³` refused; duplicate or case-colliding entries refused.
+- [x] `usage --package` merge keeps the old lock hash when a kept package's locked version moved.
+- [x] Extension: semantic pre-release order in `compareVersions`; one catalog string for the version
+      line; locale-formatted "Results from" time; `getStatus` reports `running` only for writing runs.
+
+### Version 1.0.0 acceptance run (`material_ui`)
+
+Run with the built version 1.0.0 code, output to a scratch directory under `d:\tmp\`.
+`D:\src\contacts` is read only: no `pub get`, no files written there. Ask before the run if it takes
+more than a few minutes, and check free memory first.
+
+- [x] Obtain `material_ui` 1.11.0 and 1.12.0 sources (all three releases were in the pub cache).
+- [x] Extract both surfaces and diff them (exit 0, 9.7 s, peak 599 MB).
+- [x] Attach the 1.11.1 and 1.12.0 changelog bullets.
+- [ ] Count `material_ui` usage in contacts. First run killed at 5 of 12,198 files (free RAM below
+      1 GB): the fixed 3072 MB early-rebuild ceiling was below one context's cost (about 4.4 GB), so
+      the context was rebuilt after every file. Fixed in `usage_resolution.dart` (ceiling now relative
+      to the one-context baseline, minimum 25 files per batch); the full re-run needs the maintainer's
+      go-ahead because it is long and memory-heavy.
+- [ ] Record time, peak memory and unresolved file count (diff recorded above; usage pending re-run).
+- [x] Record the download size and time of walking the intermediate releases (0 bytes downloaded:
+      every release was cached; listing cost not measured separately).
 
 Pass criteria, all required:
 
-- [ ] The diff lists `showOnFocus` on `Tooltip` and `TooltipThemeData`, and `hoverDuration` on `TableRowInkWell`.
-- [ ] Every item in the diff is confirmed as a real change by reading both sources; zero false items.
-- [ ] The scrim default change appears, from the diff or from the changelog as `behavior`.
-- [ ] The documentation-move bullet produces no API item.
-- [ ] `showOnFocus` and `hoverDuration` report `since` 1.12.0 with `exact: true`, after walking 1.11.1.
+- [x] The diff lists `showOnFocus` on `Tooltip` and `TooltipThemeData`, and `hoverDuration` on `TableRowInkWell`.
+- [x] Every item in the diff is confirmed as a real change by reading both sources; zero false items (6 of 6).
+- [x] The scrim default change appears, from the diff or from the changelog as `behavior`.
+- [x] The documentation-move bullet produces no API item.
+- [x] `showOnFocus` and `hoverDuration` report `since` 1.12.0 with `exact: true`, after walking 1.11.1.
 - [ ] Resolved counts for `Tooltip`, `TooltipThemeData` and `DataTable` match a hand check, with every difference explained.
+      (A diagnostic run over the 5 files naming them matched the hand count with zero differences;
+      the full CLI run is the criterion and is pending.)
 - [ ] Time and memory are recorded and accepted by the maintainer.
 
 ### Build, in order
 
-- [ ] Surface model and extractor, with fixture packages as tests.
-- [ ] Differ, one test per change kind, plus a file-move case that reports nothing.
-- [ ] API id rule: tests for multiple exporting libraries, `hide`, and a declaration later added to the main library.
-- [ ] `since` walk: exact, bounded, and removed-then-re-added cases.
-- [ ] Changelog parser fixes (section 3.3), one test each.
-- [ ] Resolved usage counter with the counting rules.
-- [ ] JSON contract, sample files, schema document, contract test.
-- [ ] `package-api` CLI commands.
-- [ ] Surface `extensionOn`, `static` and type parameters, tested with generic, nullable and static extension members.
-- [ ] Machine slot (section 4.6), if decision 11 is approved, with a two-process contention test.
-- [ ] `SaropaLintsApi.packages` with its types, `onDidChange` and extension README entry.
-- [ ] `ScannerApi` consumer: findings in the package view, reveal and fix, refresh on change.
-- [ ] Interop tests for every row of the negotiation table (4.7), with stand-in APIs.
+- [x] Surface model and extractor, with fixture packages as tests.
+- [x] Differ, one test per change kind, plus a file-move case that reports nothing.
+- [x] API id rule: tests for multiple exporting libraries, `hide`, and a declaration later added to the main library.
+- [x] `since` walk: exact, bounded, and removed-then-re-added cases.
+- [x] Changelog parser fixes (section 3.3), one test each.
+- [x] Resolved usage counter with the counting rules.
+- [ ] JSON contract, sample files, schema document, contract test. (Contract models and model tests
+      are done; the `doc/` schema document, checked-in sample files and the producer-output contract
+      test are not.)
+- [x] `package-api` CLI commands.
+- [x] Surface `extensionOn`, `static` and type parameters, tested with generic, nullable and static extension members.
+- [ ] ~~Machine slot (section 4.6)~~: not built; decision 11 not approved.
+- [x] `SaropaLintsApi.packages` with its types, `onDidChange` and extension README entry. (The entry
+      is in the root `README.md`; `extension/README.md` is gitignored and copied from the root file at
+      publish by `copy_readme_to_extension` in `scripts/modules/_extension_publish.py`.)
+- [ ] `ScannerApi` consumer: findings in the package view, reveal and fix, refresh on change. (Built and
+      tested with stand-in extensions; the rendered section is unverified until F5 and a screenshot.)
+- [x] Interop tests for every row of the negotiation table (4.7), with stand-in APIs.
 - [ ] Read their findings outside VS Code (`last_run.json`), keyed on `version` or `schemaVersion`, after
       checking it matches `scan --format json`.
-- [ ] Review state and first-run baseline.
-- [ ] Tiering and caps.
-- [ ] What's New view, notification, localization keys.
+- [x] Review state and first-run baseline.
+- [x] Tiering and caps.
+- [ ] What's New view, notification, localization keys. (Built; typechecks and mocha pass. Unverified
+      until `npm run compile`, an Extension Development Host reload and screenshots in light and dark
+      themes at about 380px. Translated locale catalogs not regenerated.)
 - [ ] Retire the full-history opportunity cards and the score they feed.
 - [ ] Send `saropa_dart_utils` the reply in the handover; tell them the outcome of decision 11.
-- [ ] CHANGELOG, README and CODEBASE_INDEX entries.
+- [x] CHANGELOG, README and CODEBASE_INDEX entries. Root `CHANGELOG.md` only (unreleased section);
+      `extension/CHANGELOG.md` is never edited, publishing copies the root file into `extension/`.
 
 ## 6. Verification
 
@@ -621,27 +714,28 @@ Pass criteria, all required:
 - The extension view is unverified until `npm run compile`, an Extension Development Host reload, and
   a screenshot in `bugs/`, in light and dark themes and at about 380px width.
 
-## 7. Open decisions
+## 7. Decisions
+
+Ruled 2026-12-01 (section 0): 1-10 approved as recommended; 11 not approved.
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Contract form | JSON files plus CLI |
 | 2 | Is `review.json` committed or per machine? | Per machine by default; document how to commit it |
 | 3 | Cap per package for tiers 2 and 3 | 5 |
-| 4 | Build the extractor, or depend on `dart_apitool` (not evaluated)? | Build; revisit if the prototype shows the extractor is the hard part. A dependency needs approval |
+| 4 | Build the extractor, or depend on `dart_apitool` (not evaluated)? | Build; revisit if the version 1.0.0 acceptance run shows the extractor is the hard part. A dependency needs approval |
 | 5 | Should suggestion output share the Saropa Diagnostic Envelope? | Not for usage and diff data, which are not diagnostics. Yes for `saropa_dart_utils` findings (it proposes this too), as later work outside this plan |
-| 6 | Count transitive dependencies? | No in the first version |
+| 6 | Count transitive dependencies? | No in version 1.0.0 |
 | 7 | Count `dart:` and Flutter SDK libraries? | Flutter yes (it ships breaking changes); `dart:` later |
-| 8 | Record every usage location, or cap? | Every location; file size is measured in the prototype |
+| 8 | Record every usage location, or cap? | Every location; file size is measured in the acceptance run |
 | 9 | Run usage analysis automatically? | After a lockfile change only for changed packages; full recount on request |
-| 10 | Walk intermediate releases for exact `since` (downloads each one)? | Yes by default, cached; `--no-walk` gives a bounded range. Confirm after the prototype measures it |
-| 11 | Share a machine-wide analysis slot with `saropa_scan` (section 4.6)? Shared infrastructure | Yes, for `package-api` only, in a neutral `saropa/slots` directory. Lint scans taking it is a separate later decision |
+| 10 | Walk intermediate releases for exact `since` (downloads each one)? | Yes by default, cached; `--no-walk` gives a bounded range. The acceptance run records its cost |
+| 11 | Share a machine-wide analysis slot with `saropa_scan` (section 4.6)? Shared infrastructure | Recommended yes. **Not approved**: not built |
 
-## 8. Before this leaves draft
+## 8. Next
 
-1. The maintainer rules on the decisions in section 7. Decision 11 comes first: `saropa_dart_utils`
-   is waiting on it. Decision 10 may be confirmed after the prototype measures it.
-2. Nothing further is needed from `saropa_dart_utils`. They have no questions; they are owed the
-   outcome of decision 11.
-
-Next work item: the `material_ui` prototype (section 5). It gates all build work.
+1. Decisions are ruled (section 0). `saropa_dart_utils` is owed the outcome of decision 11 (not
+   approved); nothing else is needed from them.
+2. Components (a) surface, (b) diff and `since` walk, (c) usage, (d) review state and tiers, and the
+   extension work proceed in parallel on the foundation (section 5), each in its own files.
+3. Then the `material_ui` acceptance run of version 1.0.0 (section 5).

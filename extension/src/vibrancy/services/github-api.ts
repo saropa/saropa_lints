@@ -37,10 +37,11 @@ export function extractGitHubRepo(
     repoUrl: string,
 ): { owner: string; repo: string } | null {
     const match = repoUrl.match(
-        /github\.com\/([^/]+)\/([^/.\s#]+)/,
+        /github\.com\/([^/]+)\/([^/\s#?]+)/,
     );
     if (!match) { return null; }
-    return { owner: match[1], repo: match[2] };
+    // Names may contain dots ("chart.js"); only a clone-URL ".git" suffix goes.
+    return { owner: match[1], repo: match[2].replace(/\.git$/, '') };
 }
 
 /** Build GitHub API request headers with optional auth token. */

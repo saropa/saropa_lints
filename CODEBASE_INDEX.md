@@ -106,6 +106,23 @@ scripts/
 | [lib/src/tiers.dart](lib/src/tiers.dart) | Tier assignments | `essentialRules`, `recommendedRules`, etc. |
 | [lib/src/native/saropa_context.dart](lib/src/native/saropa_context.dart) | Registry bridge | `SaropaContext` (callback + per-file filtering) |
 | [lib/src/native/saropa_fix.dart](lib/src/native/saropa_fix.dart) | Fix base class | `SaropaFixProducer`, `SaropaFixGenerator` |
+| [bin/package_api.dart](bin/package_api.dart) | Package API 1.0.0 CLI | `dart run saropa_lints:package_api` (same as `saropa_lints package-api`) |
+
+## Package API 1.0.0 (lib/src/package_api/)
+
+Plan: [plans/PLAN_package_api_diff_and_usage.md](plans/PLAN_package_api_diff_and_usage.md). Files land in `<project>/.saropa/package_api/`.
+
+| Folder | Purpose | Key Classes/Functions |
+|--------|---------|----------------------|
+| `contract/` | JSON contract (schemaVersion 1.0.0), API id rule | `contract.dart` barrel, `apiIdFor`, `isSameDeclaration`, `SurfaceFile`, `DiffFile`, `UsageFile`, `ReviewFile` |
+| `io/` | Paths, atomic writes, project lock, progress | `PackageApiPaths`, `writeJsonAtomic`, `ProjectLock`, `JsonlProgress`, `readInstalledPackages` |
+| `cli/` | `package-api` dispatcher and command table | `runPackageApi`, `packageApiCommands` |
+| `surface/` | Public API extraction from source (unresolved parse) | `SurfaceExtractor`, `SurfaceStore` |
+| `diff/` | Surface diff, `since` walk, archive fetch (own tar reader), changelog attach | `ApiDiffer`, `SinceWalker`, `PackageArchiveFetcher`, `ChangelogAttacher` |
+| `usage/` | Resolved per-API usage counts, hand-written SHA-256 | `UsageCounter`, `computeUsageInputs` |
+| `review/` | Review state, advice tiers, status, whats-new | `ReviewStore`, `AdviceTierer`, `StatusChecker` |
+
+Extension side: `extension/src/vibrancy/package-api/` (What's New view, CLI runner, `SaropaLintsApi.packages`, Saropa Utils `ScannerApi` consumer).
 
 ## Core Classes
 

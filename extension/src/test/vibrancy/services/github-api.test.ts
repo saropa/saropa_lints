@@ -27,6 +27,12 @@ describe('github-api', () => {
             assert.deepStrictEqual(result, { owner: 'org', repo: 'repo' });
         });
 
+        it('should keep dots in a repository name but drop .git', () => {
+            assert.deepStrictEqual(
+                extractGitHubRepo('https://github.com/org/chart.dart.git'),
+                { owner: 'org', repo: 'chart.dart' });
+        });
+
         it('should return null for non-GitHub URLs', () => {
             assert.strictEqual(extractGitHubRepo('https://gitlab.com/a/b'), null);
         });

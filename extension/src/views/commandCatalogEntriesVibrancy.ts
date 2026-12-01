@@ -41,6 +41,21 @@ export const vibrancyCatalogEntries: readonly CatalogEntry[] = [
     category: 'Package Vibrancy',
     icon: 'graph',
   },
+  // Package API version 1.0.0: What's New in Packages (reading view + refresh).
+  {
+    command: 'saropaLints.packageApi.openWhatsNew',
+    title: "Open What's New in Packages",
+    description: 'Read the API changes in your direct dependencies since you last reviewed them, grouped by package and ordered by what your code uses.',
+    category: 'Package Vibrancy',
+    icon: 'bell',
+  },
+  {
+    command: 'saropaLints.packageApi.refresh',
+    title: "Refresh What's New in Packages",
+    description: "Run dart run saropa_lints package-api (status, surface, diff, usage) with progress, then reload the What's New list.",
+    category: 'Package Vibrancy',
+    icon: 'refresh',
+  },
   {
     command: 'saropaLints.packageVibrancy.focus',
     title: 'Open Package Dashboard (compat)',

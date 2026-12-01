@@ -177,6 +177,9 @@ function buildLogo(r: VibrancyResult): string {
     return `<img class="opp-logo" src="${escapeHtml(logo)}" alt="${escapeHtml(r.package.name)}" />`;
 }
 
+/** Changelog bullets listed on one card before the "more" count. */
+const MAX_CARD_BULLETS = 8;
+
 /** The unadopted features — the heart of the card. */
 function buildFeatures(r: VibrancyResult): string {
     const unused = r.unadoptedApiNames ?? [];
@@ -185,10 +188,17 @@ function buildFeatures(r: VibrancyResult): string {
         .join(' ');
     // The classified changelog bullets that introduced these features, so the
     // user reads what each does, not just the symbol name.
-    const bullets = (r.opportunities?.opportunities ?? [])
-        .slice(0, 8)
+    const all = r.opportunities?.opportunities ?? [];
+    const shown = all
+        .slice(0, MAX_CARD_BULLETS)
         .map(b => `<li>${escapeHtml(b.text)}</li>`)
         .join('');
+    // State the exact number cut off so the list never looks complete when not.
+    const hidden = all.length - MAX_CARD_BULLETS;
+    const bullets = hidden > 0
+        ? `${shown}<li class="opp-more">${escapeHtml(
+            l10n('opportunities.card.moreChanges', { count: String(hidden) }))}</li>`
+        : shown;
 
     return `<div class="opp-features">
         <div class="opp-features-head">${escapeHtml(l10n('opportunities.card.featuresTitle'))}</div>

@@ -200,6 +200,8 @@ export interface ChangelogEntry {
 export interface ChangelogInfo {
     readonly entries: readonly ChangelogEntry[];
     readonly truncated: boolean;
+    /** Releases in range that `truncated` dropped from `entries`. */
+    readonly omittedCount?: number;
     readonly unavailableReason?: string;
 }
 

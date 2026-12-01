@@ -229,7 +229,18 @@ export function parseChangelog(
     const truncated = relevant.length > MAX_ENTRIES;
     const entries = relevant.slice(0, MAX_ENTRIES);
 
-    return { entries, truncated };
+    // The omitted count lets the UI say how much it is not showing.
+    return { entries, truncated, omittedCount: relevant.length - entries.length };
+}
+
+/**
+ * True when the constraint is satisfied (so no pubspec edit is offered) but the
+ * locked version is older than the latest, leaving changes worth showing.
+ */
+export function isLockBehind(info: UpdateInfo | null | undefined): boolean {
+    if (!info || info.updateStatus !== 'up-to-date') { return false; }
+    const status = compareVersions(info.currentVersion, info.latestVersion);
+    return status !== 'up-to-date' && status !== 'unknown';
 }
 
 /** Build complete UpdateInfo for a package. */
@@ -244,7 +255,11 @@ export async function buildUpdateInfo(
         ? 'up-to-date' as UpdateStatus
         : compareVersions(currentVersion, latestVersion);
 
-    if (updateStatus === 'up-to-date') {
+    // "up-to-date" can mean only that the constraint allows the latest release.
+    // An older lockfile still has unapplied changes, so skip the changelog only
+    // when the locked version itself is not behind.
+    if (updateStatus === 'up-to-date'
+        && compareVersions(currentVersion, latestVersion) === 'up-to-date') {
         return { currentVersion, latestVersion, updateStatus, changelog: null };
     }
 

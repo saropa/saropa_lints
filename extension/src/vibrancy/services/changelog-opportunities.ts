@@ -16,20 +16,18 @@
  */
 
 import { ChangelogEntry } from '../types';
+import { extractApiNames } from './changelog-api-names';
+import {
+    classifyBullet,
+    headingCategory,
+    OpportunityCategory,
+    splitLabel,
+} from './changelog-classify';
+import { joinWrappedBullets } from './changelog-markdown';
 
-/**
- * Category a single changelog bullet falls into. Only `added` (and, more
- * weakly, `changed`) represent something the consumer can choose to adopt;
- * the rest are recorded for completeness but are not opportunities.
- */
-export type OpportunityCategory =
-    | 'added'
-    | 'changed'
-    | 'fixed'
-    | 'deprecated'
-    | 'removed'
-    | 'security'
-    | 'other';
+// Re-exported so existing importers keep one entry point for the miner.
+export type { OpportunityCategory };
+export { extractApiNames };
 
 /** One classified changelog bullet. */
 export interface ChangelogBullet {
@@ -58,34 +56,6 @@ export interface PackageOpportunities {
     /** Deduped union of API names across the opportunity bullets. */
     readonly apiNames: readonly string[];
 }
-
-/** Section-header keyword → category. Order matters: first hit wins. */
-const SECTION_KEYWORDS: ReadonlyArray<readonly [RegExp, OpportunityCategory]> = [
-    [/\bsecurit/i, 'security'],
-    [/\bdeprecat/i, 'deprecated'],
-    [/\bremov|\bdrop/i, 'removed'],
-    [/\bfix|\bbug/i, 'fixed'],
-    [/\bchang|\bimprov|\bupdat/i, 'changed'],
-    [/\badd|\bnew|\bfeatur/i, 'added'],
-];
-
-/**
- * Leading-text keyword inference for changelogs that have NO Keep-a-Changelog
- * section headers (e.g. plain bullet lists like reel_text's). Checked in order
- * against the bullet text; first hit wins. The `added` patterns sit last so a
- * "Fixed ..." bullet is not mis-tagged by an incidental "add" later in the
- * sentence.
- */
-const BULLET_KEYWORDS: ReadonlyArray<readonly [RegExp, OpportunityCategory]> = [
-    [/^(security\b|cve-)/i, 'security'],
-    [/^(deprecat)/i, 'deprecated'],
-    [/^(remov|drop|delet)/i, 'removed'],
-    [/^(fix|bug|resolv|correct)/i, 'fixed'],
-    // Conventional-commit feature prefix, e.g. "feat:" or "feat(scope):".
-    [/^feat(\([^)]*\))?\s*:/i, 'added'],
-    [/^(add|added|new\b|introduc|support\b|now supports?\b|you can now\b)/i, 'added'],
-    [/^(chang|updat|improv|rework|enhance|switch|rename|move|split)/i, 'changed'],
-];
 
 /**
  * Mine a package's changelog entries (already filtered to the
@@ -120,160 +90,42 @@ export function mineOpportunities(
 
 /** Classify every bullet within a single version entry's markdown body. */
 function classifyEntryBullets(entry: ChangelogEntry): ChangelogBullet[] {
-    const lines = entry.body.split('\n');
+    // Wrapped bullets are rejoined first so each item is one complete line.
+    const lines = joinWrappedBullets(entry.body).split('\n');
     const bullets: ChangelogBullet[] = [];
 
-    // Tracks the category implied by the most recent section header
-    // (`### Added` etc.). `null` means no header seen yet — fall back to
-    // per-bullet keyword inference.
-    let sectionCategory: OpportunityCategory | null = null;
+    // Category implied by the most recent section header (`### Added` etc.).
+    // `null` — no header, or one naming no category — leaves each bullet to be
+    // judged by its own wording.
+    let section: OpportunityCategory | null = null;
+    let inFence = false;
 
     for (const rawLine of lines) {
         const line = rawLine.trim();
-        if (line.length === 0) { continue; }
+        // Lines inside code samples are code, not changes.
+        if (/^(?:```|~~~)/.test(line)) { inFence = !inFence; continue; }
+        if (inFence) { continue; }
 
-        const headerCategory = sectionHeaderCategory(line);
-        if (headerCategory !== null) {
-            sectionCategory = headerCategory;
+        const heading = line.match(/^#{1,6}\s+(.+)$/);
+        if (heading) {
+            section = headingCategory(heading[1]);
             continue;
         }
 
-        const bulletText = stripListMarker(line);
-        if (bulletText === null) { continue; }
+        // Bulleted and numbered items; prose and quotes are ignored.
+        const item = line.match(/^(?:[-*+]|\d{1,3}[.)])\s+(.+)$/);
+        if (!item) { continue; }
 
-        const category = sectionCategory
-            ?? inferCategoryFromText(bulletText);
-
+        const bullet = splitLabel(item[1].trim());
         bullets.push({
-            text: bulletText,
+            text: bullet.text,
             version: entry.version,
-            category,
-            apiNames: extractApiNames(bulletText),
+            category: classifyBullet(bullet, section),
+            apiNames: extractApiNames(bullet.text),
         });
     }
 
     return bullets;
-}
-
-/**
- * Return the category for a markdown heading line (`#`/`##`/`###` …), or
- * `null` if the line is not a heading. Keep-a-Changelog uses `### Added`,
- * `### Fixed`, etc.; we match the heading text against `SECTION_KEYWORDS`.
- */
-function sectionHeaderCategory(line: string): OpportunityCategory | null {
-    const match = line.match(/^#{1,6}\s+(.+)$/);
-    if (!match) { return null; }
-    const heading = match[1];
-    for (const [pattern, category] of SECTION_KEYWORDS) {
-        if (pattern.test(heading)) { return category; }
-    }
-    // A heading we don't recognize resets section context to "unknown" so
-    // following bullets fall back to per-bullet keyword inference rather than
-    // inheriting a stale category.
-    return 'other';
-}
-
-/**
- * Strip a leading markdown list marker (`-`, `*`, `+`) from a line and return
- * the bullet text. Returns `null` when the line is not a list item (prose,
- * blockquote, code fence) so non-bullet noise is ignored.
- */
-function stripListMarker(line: string): string | null {
-    const match = line.match(/^[-*+]\s+(.+)$/);
-    if (!match) { return null; }
-    // Drop a leading bold "**Added:** " style label some changelogs use inline.
-    return match[1].replace(/^\*\*[^*]+\*\*:?\s*/, '').trim();
-}
-
-/** Infer a category from bullet text when no section header governs it. */
-function inferCategoryFromText(text: string): OpportunityCategory {
-    for (const [pattern, category] of BULLET_KEYWORDS) {
-        if (pattern.test(text)) { return category; }
-    }
-    return 'other';
-}
-
-/**
- * File extensions changelog prose commonly references (`README.md`,
- * `CHANGELOG.md`, `pubspec.yaml`, `LICENSE.txt`, `MyWidget.dart`) that are
- * files, not adoptable API surface. The dotted-member-access and backtick
- * extraction signals below match any `word.word` span by shape alone, so
- * "see README.md for details" is indistinguishable from `ReelText.rich`
- * without checking the extension — this is what let README.md surface as an
- * adoptable "opportunity".
- *
- * Deliberately EXCLUDES `log`, `lock`, and `doc` despite being common
- * document/lockfile extensions (`pubspec.lock`, `CHANGELOG.log`): those three
- * collide with real Dart API member names (`Logger.log`, `Mutex.lock`,
- * `Lock.lock`), so including them would silently drop genuine opportunities
- * whenever a changelog bullet named one. `docx` stays — no such collision —
- * as does `yaml`/`yml`/`json`, which only match via the case-insensitive
- * backtick path since the dotted-access regex requires an uppercase owner.
- */
-const NON_CODE_EXTENSIONS = new Set([
-    'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'html', 'htm', 'css',
-    'xml', 'csv', 'pdf', 'toml', 'ini', 'rst', 'adoc', 'docx', 'zip',
-    'png', 'jpg', 'jpeg', 'svg', 'gif',
-    // Source-file extensions: a changelog mentioning `MyWidget.dart` or
-    // `index.ts` names a file location, not a callable API — same shape
-    // ambiguity as the document extensions above, no real-API collision risk.
-    'dart', 'js', 'ts', 'jsx', 'tsx', 'py', 'rb', 'java', 'kt', 'swift',
-    'go', 'rs', 'c', 'cpp', 'h', 'sh', 'gradle', 'podspec', 'plist',
-]);
-
-/** True when `name` is shaped like a filename (`README.md`) rather than a
- * dotted API reference (`ReelText.rich`) — only the extension tells them
- * apart, since both are `Word.word` by shape. */
-function looksLikeFilename(name: string): boolean {
-    const dot = name.lastIndexOf('.');
-    if (dot === -1) { return false; }
-    return NON_CODE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
-}
-
-/**
- * Extract candidate API symbol names from a bullet.
- *
- * Three complementary signals, in priority order:
- *  1. Backtick code spans — the author explicitly marked these as code.
- *  2. Multi-hump PascalCase (`ReelText`, `WidgetSpan`) — a type name. Requires
- *     two capital humps so ordinary capitalized words ("Added", "Fixed") are
- *     not captured.
- *  3. Dotted member access off a PascalCase owner (`ReelText.rich`) and
- *     trailing-paren call forms (`runWhile()`).
- *
- * A final pass drops anything shaped like a filename (`looksLikeFilename`) —
- * documents named in changelog prose are never adoptable API surface, even
- * when they happen to match one of the three signals above.
- *
- * Results are deduped preserving first-seen order.
- */
-export function extractApiNames(text: string): string[] {
-    const names: string[] = [];
-
-    // 1. Backtick spans. Keep only identifier-shaped contents; strip a
-    //    trailing "()" so `runWhile()` and `runWhile` dedupe together.
-    const backtick = /`([^`]+)`/g;
-    let m: RegExpExecArray | null;
-    while ((m = backtick.exec(text)) !== null) {
-        const inner = m[1].trim().replace(/\(\)$/, '');
-        if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(inner)) {
-            names.push(inner);
-        }
-    }
-
-    // 3 (before bare 2 so dotted owners win): dotted member access.
-    const dotted = /\b[A-Z][A-Za-z0-9]*\.[A-Za-z_]\w*/g;
-    while ((m = dotted.exec(text)) !== null) {
-        names.push(m[0]);
-    }
-
-    // 2. Multi-hump PascalCase types.
-    const pascal = /\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+\b/g;
-    while ((m = pascal.exec(text)) !== null) {
-        names.push(m[0]);
-    }
-
-    return dedupe(names).filter(n => !looksLikeFilename(n));
 }
 
 /**

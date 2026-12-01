@@ -196,6 +196,16 @@ describe('Package Detail Panel — consolidated changelog', () => {
             'entry bodies should render as markdown');
     });
 
+    it('shows the changelog when only the lockfile is behind', () => {
+        const base = withChangelog([{ version: '1.2.0', body: '- Adds a\n  wrapped thing' }]);
+        const html = buildPackageDetailHtml(
+            { ...base, updateInfo: { ...base.updateInfo!, updateStatus: 'up-to-date' } },
+            [], null,
+        );
+        assert.ok(html.includes('pubspec.lock has 1.0.0'), 'lock-behind intro');
+        assert.ok(html.includes('Adds a wrapped thing'), 'wrapped line joined');
+    });
+
     it('makes each version collapsible with only the latest expanded by default', () => {
         const html = buildPackageDetailHtml(
             withChangelog([

@@ -45,6 +45,16 @@ describe('opportunities-html', () => {
         assert.ok(!html.includes('Nothing to adopt'));
     });
 
+    it('states how many changelog bullets the card limit cut off', () => {
+        const bullets = Array.from({ length: 11 }, (_, i) => ({ text: `Adds item ${i}` }));
+        const html = buildOpportunitiesHtml([card({
+            unadoptedApiNames: ['A'],
+            opportunities: { opportunities: bullets } as never,
+        })], '1.0.0');
+        assert.ok(html.includes('and 3 more changes'));
+        assert.ok(!html.includes('Adds item 8'));
+    });
+
     it('orders packages by descending opportunity score', () => {
         const html = buildOpportunitiesHtml([
             card({ package: { name: 'low_pkg', version: '1.0.0' } as never, unadoptedApiNames: ['A'], opportunityScore: 5 }),

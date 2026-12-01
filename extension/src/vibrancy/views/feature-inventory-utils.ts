@@ -24,7 +24,9 @@ export const USAGE_DISPLAY_LIMIT = 20;
  * two packages (or two runs) without re-reading the section list each time.
  */
 export const CATEGORY_ORDER: readonly OpportunityCategory[] = [
-    'added', 'changed', 'deprecated', 'removed', 'security', 'fixed', 'other',
+    // Breaking and behavior sit with the changes a reader must check.
+    'breaking', 'added', 'changed', 'behavior', 'deprecated', 'removed',
+    'security', 'fixed', 'documentation', 'other',
 ];
 
 /**

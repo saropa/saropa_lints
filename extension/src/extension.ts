@@ -239,6 +239,7 @@ import { pickWorkspaceFolder } from './workspaceFolderPicker';
 import { setCurrentLocale, l10n } from './i18n/runtime';
 import { buildUiLanguageQuickPickItems, type LanguagePickItem } from './i18n/languagePick';
 import { VibrancyReportPanel } from './vibrancy/views/report-webview';
+import { registerPackageApi } from './vibrancy/package-api/register';
 
 function getConfig() {
   return vscode.workspace.getConfiguration('saropaLints');
@@ -3538,6 +3539,14 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
     setTimeout(() => WelcomePanel.createOrShow(context), 3000);
   }
 
+  // Package API version 1.0.0: What's New sidebar row and reading view, the
+  // post-upgrade notice, the optional Saropa Utils consumer, and the
+  // exported `packages` member below. The closure reads refreshAllSections
+  // at call time, so it reaches the real sidebar refresh once setup is done.
+  const packagesApi = registerPackageApi(context, () => refreshAllSections());
+  // Sync the What's New row with the state registration just computed.
+  refreshAllSections();
+
   // Public API for other extensions (e.g. Saropa Log Capture). See api.ts and extension README.
   const api: SaropaLintsApi = {
     apiVersion: 1,
@@ -3580,6 +3589,7 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
     getVersion(): string {
       return extVersion || '0.0.0';
     },
+    packages: packagesApi,
   };
   return api;
 }

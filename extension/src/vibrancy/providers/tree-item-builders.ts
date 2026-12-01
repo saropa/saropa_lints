@@ -9,6 +9,8 @@ import { formatRelativeTime } from '../scoring/time-formatter';
 import { severityEmoji, severityLabel, worstSeverity } from '../scoring/vuln-classifier';
 import { formatSharedDepDetail, formatConstrainedReason, formatPinIntent, formatVersionDrift } from '../scoring/blocker-analyzer';
 import { l10n } from '../../i18n/runtime';
+import { joinWrappedBullets } from '../services/changelog-markdown';
+import { isLockBehind } from '../services/changelog-service';
 import { describeUnverified, isUpgradeSuppressed, formatBreakers, describeBlastSummary } from '../scoring/blast-radius-attacher';
 import { DetailItem, GroupItem, SourceCodeItem } from './tree-item-classes';
 
@@ -112,7 +114,9 @@ export function buildGroupItems(result: VibrancyResult): GroupItem[] {
 function buildVersionGroup(result: VibrancyResult): GroupItem {
     // Only mark as latest when explicitly confirmed up-to-date.
     // updateInfo: null means "no pub.dev data" — not the same as up-to-date.
-    const isLatest = result.updateInfo?.updateStatus === 'up-to-date';
+    // A lockfile behind an allowed release is not "latest".
+    const isLatest = result.updateInfo?.updateStatus === 'up-to-date'
+        && !isLockBehind(result.updateInfo);
 
     const versionSuffix = isLatest ? ' (latest)' : '';
     const items: DetailItem[] = [
@@ -167,7 +171,20 @@ function buildVersionGroup(result: VibrancyResult): GroupItem {
     return new GroupItem('📦 Version', items, state);
 }
 
+/** Group for a lockfile that trails an already-allowed release. */
+function buildLockBehindGroup(ui: UpdateInfo, packageName: string): GroupItem {
+    const items: DetailItem[] = [new DetailItem(
+        l10n('changelogTree.lockBehind'),
+        `${ui.currentVersion} → ${ui.latestVersion}`,
+    )];
+    appendChangelogItems(items, ui, packageName);
+    return new GroupItem('⬆️ Update', items);
+}
+
 function buildUpdateGroup(result: VibrancyResult): GroupItem | null {
+    if (result.updateInfo && isLockBehind(result.updateInfo)) {
+        return buildLockBehindGroup(result.updateInfo, result.package.name);
+    }
     if (!result.updateInfo
         || result.updateInfo.updateStatus === 'up-to-date') {
         return null;
@@ -226,7 +243,9 @@ function appendChangelogItems(
         const baseUrl = `https://pub.dev/packages/${packageName}/changelog`;
         for (const entry of cl.entries) {
             const dateStr = entry.date ? ` (${entry.date})` : '';
-            const firstLine = entry.body.split('\n').find(l => l.trim()) ?? '';
+            // Rejoin wrapped bullets so the preview is the whole first item.
+            const firstLine = joinWrappedBullets(entry.body)
+                .split('\n').find(l => l.trim()) ?? '';
             const preview = firstLine.length > 60
                 ? firstLine.substring(0, 57) + '...' : firstLine;
             const anchor = entry.version.replace(/\./g, '');
@@ -235,7 +254,9 @@ function appendChangelogItems(
             ));
         }
         if (cl.truncated) {
-            items.push(new DetailItem('...', 'More entries on pub.dev', baseUrl));
+            items.push(new DetailItem('...', l10n('changelogTree.more', {
+                count: String(cl.omittedCount ?? 0),
+            }), baseUrl));
         }
     } else if (cl?.unavailableReason) {
         items.push(new DetailItem('Changelog', cl.unavailableReason));

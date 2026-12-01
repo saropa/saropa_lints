@@ -1,5 +1,6 @@
 /** * Module overview (comment coverage pass). * comment-coverage: module overview (batch). * * Vibrancy UI experiment: scoring, providers, and webview assets. */
-import { VibrancyResult } from '../types';
+import { VibrancyResult, UpdateInfo } from '../types';
+import { isLockBehind } from '../services/changelog-service';
 import { categoryLabel, categoryToGrade } from '../scoring/status-classifier';
 import { isReplacementPackageName, getReplacementDisplayText } from '../scoring/known-issues';
 import { formatSizeMB } from '../scoring/bloat-calculator';
@@ -130,7 +131,25 @@ function buildVersionSection(r: VibrancyResult): string {
     return buildSection(`📦 ${l10n('detailView.section.version')}`, parts);
 }
 
+/**
+ * Update section for a lockfile behind an already-allowed release: a note and
+ * the changelog button, but no Upgrade button since pubspec needs no edit.
+ */
+function buildLockBehindSection(r: VibrancyResult, info: UpdateInfo): string {
+    const parts = [`<div class="detail-row">${escapeHtml(l10n('detailView.update.lockBehind', {
+        from: info.currentVersion,
+        to: info.latestVersion,
+    }))}</div>`];
+    if (info.changelog?.entries.length) {
+        parts.push(`<div class="button-row"><button class="action-btn secondary" data-action="changelog" data-package="${escapeHtml(r.package.name)}">${l10n('detailView.update.changelog')}</button></div>`);
+    }
+    return buildSection(`⬆️ ${l10n('detailView.section.update')}`, parts);
+}
+
 function buildUpdateSection(r: VibrancyResult): string {
+    if (r.updateInfo && isLockBehind(r.updateInfo)) {
+        return buildLockBehindSection(r, r.updateInfo);
+    }
     if (!r.updateInfo || r.updateInfo.updateStatus === 'up-to-date') {
         return '';
     }

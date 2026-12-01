@@ -66,6 +66,30 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.14.0] — Unreleased
+
+Package API 1.0.0 reads each dependency's real public API, compares versions, counts what your project uses and lists only the changes that touch your code, both from the command line and in a new What's New in Packages view. The package changelog reader in the VS Code extension now keeps wrapped bullets and tells breaking, behavior and documentation-only changes apart. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-0)
+
+### Added
+
+- `dart run saropa_lints:package_api` (also `saropa_lints package-api`) writes a package's public API, the API diff between two versions with `since` and matching changelog entries, and resolved per-API usage with locations, so you can see what an upgrade changes in the code you call; run `status` to see which commands to run.
+- `package_api whats-new` lists the changes that touch APIs you use, capped per package, and `review`, `dismiss` and `done` record what you have handled; no action required.
+- Downloaded package archives are checked against the host's published SHA-256 before anything is unpacked, and path, git and SDK packages are never looked up on pub.dev; no action required.
+- The package API files under `.saropa/package_api/` use a documented JSON format (`schemaVersion` 1.0.0) that other tools, including Saropa Dart Utils, can read; no action required.
+
+### Added (Extension)
+
+- A What's New in Packages row in the Editor dashboards sidebar opens a list of package changes that touch your code, with Mark reviewed, Done, Dismiss, Show where I use this and Write report actions; turn it off with `saropaLints.packageApi.enabled`.
+- After `pubspec.lock` changes, a notice offers to open What's New and refreshes only the changed packages in the background; turn that refresh off with `saropaLints.packageApi.refreshAfterLockChange`.
+- Other extensions can read package API status, usage, surfaces and diffs through `SaropaLintsApi.packages`, and Saropa Utils findings, when that extension is installed, appear beside the list; no action required.
+
+### Changed (Extension)
+
+- The package changelog reader keeps wrapped and numbered bullets, labels breaking, behavior and documentation-only changes separately, and matches named parameters to their owner's calls, so opportunity cards no longer present breaking or documentation changes as features to adopt; no action required.
+- Changelog lists that are shortened now say how many changes or releases are left out, and the changelog is shown when `pubspec.lock` is older than a release your constraint already allows; no action required.
+
+---
+
 ## [17.13.0]
 
 The warning about cache stampedes now appears only where a shared cache is really looked up and then filled after waiting, so code that just builds a result map is left alone, and it also catches more ways of filling a cache. Your own parsing methods are no longer treated as cheap because of what they return, so some new warnings can appear. A date field that a class asserts is in universal time can now be saved without a warning. Dates returned by block-bodied serialization methods are now checked, so some new warnings can appear. Projects without a Flutter dependency are no longer told to move work off a user interface they do not have. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-13-0)

@@ -22,8 +22,9 @@ The plan replaces the facts underneath:
 - Count, with the Dart analyzer, which of a package's APIs a project uses and where.
 - Write both as versioned JSON that other tools can read, with a command-line tool to produce it.
 
-Nothing is built. The command, files and fields named in the plan do not exist yet, so do not write
-code against them. A prototype comes first and may change the schema.
+Version 1.0.0 is built but not yet published: the `package_api` command and the files and fields in
+the plan exist in the saropa_lints repository (schemaVersion `1.0.0`). Code against them only once a
+published saropa_lints release includes them.
 
 ## What we need from you
 
