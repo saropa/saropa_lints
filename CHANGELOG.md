@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.14.1] — Unreleased
+## [17.14.1]
 
 The stale-ignore scan now covers file-wide ignores and unknown ids; test-suite cleanup. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-1)
 
@@ -79,6 +79,8 @@ The stale-ignore scan now covers file-wide ignores and unknown ids; test-suite c
 
 - Extension dev tooling: `cross-spawn` 7.0.6 to 7.1.2 in the lockfile (transitive dev dependency of mocha and npm-run-all2; fixes Windows command-injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). Not shipped in the VSIX.
 - Package API usage and SHA-256 tests now use matchers and descriptions that satisfy the project's own test lints, so the repo analyzes clean against its own rules.
+
+---
 
 ## [17.14.0]
 
@@ -526,89 +528,6 @@ The extension's rating prompts, welcome panel, scan progress message and several
 - Scan tests (`git_changed_files_test`, `scan_analyzer_exclude_test`) now compare separator-neutral paths on Windows; the anti-pattern `.contains()` guard is satisfied by the iOS large-text rule.
 - Fixed `ScanRunner.runResolved` silently skipping explicitly requested files that the project's `analyzer: exclude:` removes, which broke the resolved-superset-of-syntactic invariant. Also normalized the path in `_createContextUnit` so mixed-separator targets no longer throw "Path must be normalized" on Windows, and made the git-changed-files and analyzer-exclude tests separator-neutral.
 - i18n dictionaries: technical labels (pubspec/plugin-route version sources, RSS/heap readout, `WASM`, `GitHub Actions CI`, `N/A`, `UPDATE`) are now passthroughs in every locale, and `dev` is a cognate in the nine locales that kept it. Hand translations live in `extension/scripts/i18n/manual_translations.py` and `manual_translations_gaps.py`.
-
----
-
-## [17.5.0]
-
-Polish translations in the extension are refreshed, and the release tooling no longer stalls on a stale version number. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-5-0)
-
-### Changed
-
-- Refreshed the Polish extension translations. No action required.
-
-### Internal
-
-- Publish script: a stale `pubspec.yaml` version found at the pre-commit check is now auto-corrected (and re-staged along with `extension/package.json`) instead of dead-ending at the Retry/Abort menu.
-
----
-
-## [17.4.9]
-
-Scan notifications are quieter: one progress notification replaces the stack of "N issues found" toasts while the workspace scan runs. The What's New panel no longer shows the red engine-change warning to fresh installs or unconfirmed upgrades, and it gains a "Rate Us" card, a rating nudge after your 5th successful scan, and Help Hub entries for the Marketplace and Open VSX review pages. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-4-9)
-
-### Changed
-
-- The "N issues found" warning no longer stacks a new toast for every auto-triggered analysis while the workspace scan is still running; a single progress notification shows the scan percentage and the running issue count, and the final toast appears once when the scan completes.
-- The What's New panel now shows the red "Default Diagnostic Engine Changed" card and its warning subtitle only when upgrading from a version before v16; fresh installs and upgrades the extension cannot confirm no longer see it. No action required.
-
-### Added
-
-- Added a "Rate Us" call-to-action on the What's New welcome panel with links to the VS Code Marketplace, Open VSX review pages, and GitHub Issues — a gradient-accented card with animated stars, centered between the discovery grid and the show-next-time checkbox.
-- Added a scan-gated rating nudge toast that appears after the user's 5th successful scan, linking to both extension stores and the GitHub issues page. Respects the proactive-nudge opt-out and defers gracefully on "Not now".
-- Added "Rate on VS Code Marketplace" and "Rate on Open VSX" entries to the Help Hub quick pick, so users can reach the review pages at any time.
-- Added `saropaLints.rateOnMarketplace` and `saropaLints.rateOnOpenVsx` commands (Command Palette + Command Catalog).
-
----
-
-## [17.3.0]
-
-Rules & Tiers results and the "Explain rule" panel can now turn a rule off without a trip to the Overrides tab, and several Health Panel dashboards render correctly again after a CSP directive was silently dropping their inline style updates. The scan CLI is more reliable on large or unusual project layouts: it no longer runs out of memory with `--resolve`, and `--exclude-globs` no longer crashes when the excluded path contains a directory the scan can't read. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-3-0)
-
-### Added
-
-- Added a disable/enable action directly on Rules & Tiers rule-search results and on the standalone "Explain rule" panel, so a rule can be turned off without switching to the Overrides tab.
-- Added `--strict-files` flag to the scan CLI: exits 2 when ANY `--files` entry is skipped (outside the analysis root), not just when all are skipped. Use in CI pipelines that must guarantee every named file was analyzed.
-
-### Changed
-
-- Removed the duplicate rule `prefer_named_boolean_parameters`; `avoid_positional_boolean_parameters_with_fix` reports the same positional `bool` parameters and adds a quick fix. Existing `analysis_options.yaml` entries naming the old rule (disable or severity override) still apply to the surviving rule; a `// ignore: prefer_named_boolean_parameters` comment no longer suppresses it, so rename it to `avoid_positional_boolean_parameters_with_fix`.
-
-### Fixed
-
-- `require_data_encryption` no longer reports writes to network or stream sinks (`HttpResponse`, `IOSink`, `Socket`, `WebSocket`); sending a response body is transport, not storage. `File.writeAsString` and similar persistence calls still report.
-- Fixed a webview CSP directive that combined a nonce with `unsafe-inline` for `style-src`, which per spec silently dropped inline style writes across several dashboards (the Rules & Tiers coverage gauge, chart bars, and score pills now render correctly again). No action required.
-- The removed `saropaLints.scanOnSave.enabled` setting is now detected and flagged (output channel plus a one-time notification) instead of silently doing nothing; remove it from `settings.json`.
-- Fixed the "Explain rule" panel showing "Run analysis to see it in context" for a disabled rule that has never fired; it now explains the rule is disabled and suggests re-enabling it. No action required.
-- Fixed the "Explain rule" fallback panel showing an unbounded pack-label list; it now caps at 3 labels with a "(+N more)" indicator. No action required.
-- Fixed `scan --resolve` exceeding its memory limit after a single file on most projects by sharing one analysis context across all files instead of creating one per file ([#402](https://github.com/saropa/saropa_lints/issues/402)). No action required.
-- Fixed `scan --exclude-globs` crashing with a permission error when the excluded path contained an unreadable directory, because the scan listed every subdirectory before applying exclusions ([#408](https://github.com/saropa/saropa_lints/issues/408)). No action required.
-- Fixed `scan --files --resolve` silently exiting 0 when requested files fell outside the analysis context root, letting CI pass having scanned nothing. The scan now exits non-zero and prints which files were skipped. No action required.
-- Fixed `avoid_case_sensitive_path_comparison` false positive on route handler methods where `path` is a `String` parameter alongside an `HttpRequest` parameter. The rule now recognizes the route-handler signature and exempts comparisons in that context. No action required.
-- Added regression coverage for `avoid_case_sensitive_path_comparison` confirming that the upward directory-walk root check (`parent.path == dir.path` with `dir = parent;` afterwards, on a real `dart:io` `Directory`) and `!=` route comparisons against a local from `req.uri.path` are not flagged, while `File(a).path == File(b).path` still lints. No action required.
-- Fixed `require_isolate_for_heavy` false positive on `jsonEncode`/`jsonDecode` of a map or list literal (e.g. a small error-response body in a server handler); literal payloads have fixed small size so no isolate is needed. Non-literal arguments still lint.
-- Fixed `avoid_unnecessary_nullable_fields` false positive when a constructor initializer can yield null (e.g. `cond ? Value() : null`, or a `??` chain ending in a nullable expression); only literal `null` was recognized before. No action required.
-- Fixed `prefer_cached_getter` false positive on repeated reads of plain `dart:` SDK accessors such as `HttpRequest.method`; lazy `Iterable` and `Stream` getters and user-declared getters are still flagged.
-- Fixed `prefer_utc_for_storage` false positive on a `final` field that is UTC by construction (`Entry(DateTime now) : at = now.toUtc();` or `final at = x.toUtc();`); fields set through `this.at` or from non-UTC values still lint.
-- Fixed `avoid_platform_specific_imports` false positive on files reachable only through the `dart.library.io` branch of a conditional import or export; the whole io-only subtree is now skipped, while files that the stub/web path can also reach are still reported.
-
-### Internal
-
-- Added "Dart SDK", "Flutter SDK", "Flutter daemons", and "Vibrancy" to `DO_NOT_TRANSLATE` in `extension/scripts/i18n/dictionaries.py`; these proper nouns no longer show as missing translations in every locale.
-- Added `extension/scripts/i18n/bad_translations.py`: detects mechanically defective machine translations (leaked shield sentinels and `⁇`, prompt echo, wrong script, hallucinated length, placeholder drift, blocklisted domain-term renderings from `bad_translations_blocklist.json`). `generate_locales.py` now auto-prunes flagged cache entries on every run so they are re-translated; `--check` exits 1 on any flagged shipped string and `--purge` clears the cache on demand.
-- Fixed `mt_fallback._SHIELD_RESIDUE_RE` missing bare `ZZ`, `_PH<n>_`, and `ПХ<n>` shield leaks, so such translations were accepted and cached at write time; they are now rejected before caching, matching `bad_translations.py`. `bad_translations.py --purge` now backs the cache up to `mt_strings.json.bak` first.
-- Fixed `generate_locales.py` aborting a locale (and discarding its translations) when Qwen failed on a few pruned short labels: the cache is now saved before the english-regression guard, and a string that falls back to English keeps its existing shipped translation instead of regressing.
-- Fixed `generate_locales.py` appearing to hang for minutes after a locale's "engines ->" line: the mapping pass re-ran every string the engines had just failed on through Qwen and Google (28 s timeout plus backoff each). The pass is now cache-only (`HybridTranslator(cache_only=True)`), so failed strings fall straight back to English or their shipped translation.
-- Qwen translation now runs 2 requests at once (`SAROPA_QWEN_PARALLEL`, 1-4, default 2; sets the daemon's `OLLAMA_NUM_PARALLEL` to match) because a single stream left the GPU 10-30% busy. Each result is keyed to its own source string; progress, checkpoints and Ctrl-C stay on the main thread. Set `SAROPA_QWEN_PARALLEL=1` for the old serial behavior. Speedup unmeasured.
-- `generate_locales.py` now prints a VRAM report before a Qwen run (`vram_report.py`): used/free MB, the apps holding GPU memory (Windows counter, allocation not residency), and a per-app tip for turning off hardware acceleration in VS Code, Firefox, Chrome, Edge, Discord, Slack and Teams. Report only; best-effort and silent without `nvidia-smi`.
-- Added `extension/scripts/i18n/coverage_report.py`: prints a per-locale translation coverage table and rewrites the marked "Extension language coverage" block in `README.md`. `generate_locales.py` refreshes the block on every coverage write, from the same `locale_coverage.json` the language picker uses.
-- Added `extension/scripts/i18n/semantic_check.py`: ranks shipped translations by cross-lingual embedding similarity (local Ollama, default `bge-m3`) to surface meaning drift the mechanical detector cannot see. Report only, no translation performed; precision unmeasured.
-- CI now runs `extension/scripts/check_l10n_keys.py --check-params`, failing when a literal `l10n()` key is missing from `en.json` or its call-site params do not match the catalog placeholders. Five checker false positives (variable, spread and webview-substituted params) are marked `l10n:passthrough`.
-- Added a GitHub Actions workflow that runs saropa_lints on pull requests.
-- Added a master switch card (`saropaLints.enabled`) to the Health Panel's Diagnostic Engines section; the Scan on Save card dims when it is off, since that is the only engine the setting gates. A folder-level override of the setting is flagged on the card and in a warning after a click.
-- Eliminated redundant `contextFor` lookups in the resolved scan path: the analysis context is resolved once per file and passed through, removing 1-2 extra hash-map probes per file in `_scanFilesResolved` and `runResolvedWithCollection`.
-- The publish script now writes the known-issues review list to the ignored `reports/` folder and prints the queued packages, instead of committing a file to `bugs/`.
-- The Qwen translation prompt now includes a short glossary of domain terms (audit, suppress, gate, transitive, hotspot, tier, …) when a string contains them, fixing word-sense mistranslations found in a side-by-side review.
 
 ---
 
