@@ -1403,24 +1403,34 @@ class _NodeFinder extends GeneralizingAstVisitor<void> {
   }
 }
 
-/// Warns when a widget that has its own padding property is wrapped in Padding.
+/// Warns when a `State` class declares a disposable field that its `dispose()`
+/// method never releases.
 ///
-/// Since: v4.1.3 | Updated: v4.13.0 | Rule version: v3
+/// Since: v4.1.3 | Updated: v17.14.2 | Rule version: v4
 ///
-/// Example of **bad** code:
+/// Only types that actually declare a release method are tracked (see
+/// `_disposableTypes`). `MenuController` and `OverlayPortalController` have no
+/// `dispose()` in the Flutter SDK, so they are never reported.
+///
+/// **BAD:**
 /// ```dart
-/// Padding(
-///   padding: EdgeInsets.all(8),
-///   child: Container(...),  // Container has padding property
-/// )
+/// class _MyState extends State<MyWidget> {
+///   final TextEditingController _name = TextEditingController();
+/// }
 /// ```
 ///
-/// Example of **good** code:
+/// **GOOD:**
 /// ```dart
-/// Container(
-///   padding: EdgeInsets.all(8),
-///   ...
-/// )
+/// class _MyState extends State<MyWidget> {
+///   final TextEditingController _name = TextEditingController();
+///   final OverlayPortalController _portal = OverlayPortalController();
+///
+///   @override
+///   void dispose() {
+///     _name.dispose();
+///     super.dispose();
+///   }
+/// }
 /// ```
 class RequireDisposeRule extends SaropaLintRule {
   RequireDisposeRule() : super(code: _code);
@@ -1443,7 +1453,7 @@ class RequireDisposeRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_field_dispose',
-    '[require_field_dispose] Disposable field may not be properly disposed. {v3}',
+    '[require_field_dispose] Disposable field may not be properly disposed. {v4}',
     correctionMessage:
         'Add a dispose() method that disposes this field, '
         'or ensure the existing dispose() method handles it.',
@@ -1453,8 +1463,6 @@ class RequireDisposeRule extends SaropaLintRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// Map of disposable type names to their disposal method.
-  /// NOTE: Timer and StreamSubscription are handled by RequireTimerCancellationRule.
   /// List of controller types that are managed by widgets/plugins and do NOT require manual disposal.
   /// These controllers either do not have a dispose() method, or their lifecycle is managed by the framework/plugin.
   /// See: https://pub.dev/documentation/webview_flutter/latest/webview_flutter/WebViewController-class.html
@@ -1469,7 +1477,11 @@ class RequireDisposeRule extends SaropaLintRule {
     'QuillController',
   };
 
-  /// Map of controller types that require manual disposal when manually instantiated.
+  /// Map of type names that require manual release to the releasing method name.
+  /// Timer and StreamSubscription are handled by RequireTimerCancellationRule.
+  /// An entry is valid only if the type really declares that method: listing a
+  /// type without it (MenuController, OverlayPortalController) demands a call
+  /// that does not compile, so such types must stay out.
   /// If these are managed by a widget (e.g., DefaultTabController, ListView.builder, AnimatedWidget, TextFormField),
   /// disposal is handled automatically and should NOT be flagged.
   /// If manually instantiated in the State class, disposal IS required.
@@ -1485,8 +1497,6 @@ class RequireDisposeRule extends SaropaLintRule {
     'SearchController': 'dispose',
     'UndoHistoryController': 'dispose',
     'DraggableScrollableController': 'dispose',
-    'MenuController': 'dispose',
-    'OverlayPortalController': 'dispose',
     'RestorableTextEditingController': 'dispose',
     // Flutter Framework - Focus (dispose)
     'FocusNode': 'dispose',

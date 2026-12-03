@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 
 import 'package:saropa_lints/src/rules/widget/build_method_rules.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/resolved_rule_harness.dart';
 
 /// Tests for 11 Build Method lint rules.
 ///
@@ -105,5 +106,152 @@ void main() {
     }
   });
 
-  // Stub-only behavior tests removed; keep rule metadata and fixture checks.
+  group('prefer_single_container - behavior', _singleContainerTests);
+}
+
+/// Local stand-ins: the rule matches widgets by resolved class name, and the
+/// harness has no Flutter dependency.
+const String _stubs = '''
+class Widget { const Widget(); }
+class Padding extends Widget {
+  const Padding({Object? key, Object? padding, Widget? child});
+}
+class SizedBox extends Widget {
+  const SizedBox({Object? key, double? width, double? height, Widget? child});
+  const SizedBox.expand({Widget? child});
+  const SizedBox.shrink({Widget? child});
+  const SizedBox.square({double? dimension, Widget? child});
+}
+class ColoredBox extends Widget {
+  const ColoredBox({Object? color, bool isAntiAlias = true, Widget? child});
+}
+enum DecorationPosition { background, foreground }
+class BoxDecoration { const BoxDecoration({Object? color, Object? border}); }
+class DecoratedBox extends Widget {
+  const DecoratedBox({
+    Object? decoration,
+    DecorationPosition position = DecorationPosition.background,
+    Widget? child,
+  });
+}
+class Align extends Widget {
+  const Align({Object? alignment, double? widthFactor, Widget? child});
+}
+class Center extends Widget {
+  const Center({double? heightFactor, Widget? child});
+}
+class Leaf extends Widget { const Leaf(); }
+// The rule only runs on files that declare a widget (content-based gate).
+class StatelessWidget extends Widget { const StatelessWidget(); }
+class Host extends StatelessWidget {}
+
+''';
+
+/// Wraps [expression] in a function with nullable and non-null locals.
+String _source(String expression) =>
+    '$_stubs\nvoid f(Widget w, Widget? maybe, double? d, BoxDecoration deco) {\n'
+    '  $expression;\n}\n';
+
+/// Firing and non-firing parent/child pairs.
+void _singleContainerTests() {
+  const String fg = 'position: DecorationPosition.foreground';
+  const String box = 'decoration: BoxDecoration()';
+  const String bordered = 'decoration: BoxDecoration(border: 1)';
+
+  const List<String> firing = <String>[
+    'Padding(child: Padding(child: w))',
+    'Padding(child: SizedBox(width: 1, child: w))',
+    'Padding(child: DecoratedBox($box, child: w))',
+    'Padding(child: ColoredBox(color: 1, child: w))',
+    'Padding(child: Align(child: w))',
+    'Padding(child: Center(child: w))',
+    'SizedBox(width: 1, child: DecoratedBox($box, child: w))',
+    'SizedBox(width: 1, child: ColoredBox(color: 1, child: w))',
+    'SizedBox(width: 1, child: Padding(child: w))',
+    'SizedBox(height: d, child: Align(child: w))',
+    'SizedBox.expand(child: Center(child: w))',
+    'DecoratedBox($box, child: Padding(child: w))',
+    'DecoratedBox($box, child: Center(child: w))',
+    'DecoratedBox($bordered, $fg, child: DecoratedBox($box, child: w))',
+    'DecoratedBox($bordered, $fg, child: ColoredBox(color: 1, child: w))',
+    'ColoredBox(color: 1, child: Padding(child: w))',
+    'ColoredBox(color: 1, child: Align(child: w))',
+    // Childless leaves are fine when both dimensions are fixed.
+    'Padding(child: SizedBox(width: 1, height: double.infinity))',
+    'Padding(child: SizedBox.shrink())',
+    'Padding(child: SizedBox.square(dimension: 1))',
+    'SizedBox(width: 1, height: 1, child: ColoredBox(color: 1))',
+  ];
+
+  const List<String> silent = <String>[
+    // Wrong nesting order.
+    'Align(child: SizedBox(width: 1, child: w))',
+    'Center(child: Padding(child: w))',
+    'Align(child: Center(child: w))',
+    'SizedBox(width: 1, child: SizedBox(height: 1, child: w))',
+    'DecoratedBox($box, child: SizedBox(width: 1, child: w))',
+    'ColoredBox(color: 1, child: SizedBox(width: 1, child: w))',
+    'ColoredBox(color: 1, child: ColoredBox(color: 2, child: w))',
+    'DecoratedBox($box, child: DecoratedBox($box, $fg, child: w))',
+    // color and decoration are mutually exclusive.
+    'DecoratedBox($box, child: ColoredBox(color: 1, child: w))',
+    'ColoredBox(color: 1, child: DecoratedBox($box, child: w))',
+    // Decoration may add padding.
+    'Padding(child: DecoratedBox($bordered, child: w))',
+    'Padding(child: DecoratedBox(decoration: deco, child: w))',
+    // Arguments Container cannot express.
+    'Padding(child: Align(widthFactor: 2, child: w))',
+    'SizedBox(width: 1, child: Center(heightFactor: 2, child: w))',
+    'Padding(child: ColoredBox(color: 1, isAntiAlias: false, child: w))',
+    'Padding(child: SizedBox(key: 1, width: 1, child: w))',
+    // Childless (or possibly childless) without tight constraints.
+    'Padding(child: SizedBox(width: 1))',
+    'Padding(child: SizedBox(width: d, height: 1))',
+    'Padding(child: ColoredBox(color: 1))',
+    'Padding(child: Align(child: maybe))',
+    'SizedBox(width: 1, child: Padding(child: null))',
+    // Unrelated child.
+    'Padding(child: Leaf())',
+  ];
+
+  for (final String expression in firing) {
+    test('fires: $expression', () async {
+      final codes = await reportedRuleCodes(
+        PreferContainerRule(),
+        _source(expression),
+      );
+      expect(codes, contains('prefer_single_container'));
+    });
+  }
+
+  for (final String expression in silent) {
+    test('silent: $expression', () async {
+      final codes = await reportedRuleCodes(
+        PreferContainerRule(),
+        _source(expression),
+      );
+      expect(codes, isEmpty);
+    });
+  }
+
+  test('fixture markers match the reported lines exactly', () async {
+    final String code = File(
+      'example/lib/build_method/prefer_single_container_fixture.dart',
+    ).readAsStringSync();
+    final List<String> lines = code.split('\n');
+    // A marker sits on the line directly above the violation (1-based + 1).
+    final List<int> expected = <int>[
+      for (int i = 0; i < lines.length; i++)
+        if (lines[i].contains('// expect_lint: prefer_single_container')) i + 2,
+    ];
+    final diagnostics = await runRuleResolved(PreferContainerRule(), code);
+    expect(diagnostics.map((d) => d.line).toList()..sort(), expected);
+  });
+
+  test('reports only the outer constructor name', () async {
+    final String code = _source('Padding(child: Center(child: w))');
+    final diagnostics = await runRuleResolved(PreferContainerRule(), code);
+    final d = diagnostics.single;
+    expect(code.substring(d.offset, d.offset + d.length), 'Padding');
+  });
 }

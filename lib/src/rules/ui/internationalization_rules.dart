@@ -12,6 +12,7 @@ import 'package:analyzer/dart/element/type.dart' show DartType;
 
 import '../../saropa_lint_rule.dart';
 import '../../fixes/internationalization/require_directional_widgets_fix.dart';
+import '../../fixes/internationalization/require_rtl_layout_support_fix.dart';
 
 /// Warns when hardcoded user-facing strings are detected.
 ///
@@ -2863,6 +2864,9 @@ class AvoidHardcodedLocaleStringsRule extends SaropaLintRule {
 ///
 /// Alias: rtl_support, directional_layout, rtl_layout_awareness
 ///
+/// **Quick fix available:** rewrites `TextAlign` and `Alignment` values to
+/// their start/end forms (not `EdgeInsets.fromLTRB`).
+///
 /// RTL (right-to-left) languages such as Arabic, Hebrew, Persian, and Urdu
 /// affect over 500 million users worldwide. Hardcoded left/right values
 /// render incorrectly for RTL languages. Use directional equivalents
@@ -2902,6 +2906,14 @@ class RequireRtlLayoutSupportRule extends SaropaLintRule {
 
   @override
   bool get usesTypeResolution => true;
+
+  // Offers start/end equivalents; the producer declines when the rewrite could
+  // not compile (see [RequireRtlLayoutSupportFix]).
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RequireRtlLayoutSupportFix(context: context),
+  ];
 
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
@@ -3037,5 +3049,3 @@ class RequireRtlSupportRule extends SaropaLintRule {
     SaropaContext context,
   ) {}
 }
-
-/// Quick fix for [RequireRtlLayoutSupportRule].

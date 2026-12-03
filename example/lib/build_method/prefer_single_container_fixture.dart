@@ -101,15 +101,22 @@
 // ignore_for_file: equal_keys_in_map, unused_catch_stack
 // ignore_for_file: non_constant_default_value, not_a_type
 // Test fixture for: prefer_single_container
-// Source: lib\src\rules\build_method_rules.dart
+// Source: lib\src\rules\widget\build_method_rules.dart
 
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
-dynamic child;
+// Non-nullable so the child is known to be present.
+late Widget child;
 
-// BAD: Should trigger prefer_single_container
-// expect_lint: prefer_single_container
+// The rule only runs on files that declare a widget (content-based gate).
+class PreferSingleContainerHost extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+// BAD: outer Padding maps to `margin`, outside the decoration.
 void _bad135() {
+  // expect_lint: prefer_single_container
   Padding(
     padding: EdgeInsets.all(8),
     child: DecoratedBox(
@@ -119,7 +126,13 @@ void _bad135() {
   );
 }
 
-// GOOD: Should NOT trigger prefer_single_container
+// BAD: constraints lie outside alignment.
+void _bad136() {
+  // expect_lint: prefer_single_container
+  SizedBox(width: 100, child: Center(child: child));
+}
+
+// GOOD: already a single Container.
 void _good135() {
   Container(
     padding: EdgeInsets.all(8),
@@ -127,5 +140,23 @@ void _good135() {
     width: 100,
     height: 100,
     child: child,
+  );
+}
+
+// GOOD: Container cannot place alignment outside constraints.
+void _good136() {
+  Align(child: SizedBox(width: 100, child: child));
+}
+
+// GOOD: a childless Container with only a width would expand instead.
+void _good137() {
+  Padding(padding: EdgeInsets.all(8), child: SizedBox(width: 100));
+}
+
+// GOOD: DecoratedBox lies inside constraints, not outside them.
+void _good138() {
+  DecoratedBox(
+    decoration: BoxDecoration(color: Colors.red),
+    child: SizedBox(width: 100, child: child),
   );
 }

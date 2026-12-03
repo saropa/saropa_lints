@@ -12,6 +12,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../core/compound_performance_patterns.dart';
 import '../../saropa_lint_rule.dart';
+// Container layer-order analysis for prefer_single_container.
+import 'single_container_analysis.dart';
 
 /// Warns when Gradient objects are created inside build().
 ///
@@ -1305,19 +1307,26 @@ class PreferForLoopInChildrenRule extends SaropaLintRule {
   }
 }
 
-/// Warns when multiple decoration widgets could be a Container.
+/// Warns when a widget and its direct child could be one Container.
 ///
-/// Since: v4.1.3 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.1.3 | Updated: v17.14.2 | Rule version: v3
 ///
 /// Alias: combine_decoration_widgets, nested_padding_decoratedbox, use_container
 ///
-/// Using nested Padding, DecoratedBox, etc. is verbose when
-/// Container provides all these features in one widget.
+/// Reports a parent/child pair of Padding, DecoratedBox, SizedBox, ColoredBox,
+/// Align, or Center only when one Container reproduces it with identical layout
+/// and paint. Container nests, outermost first: margin, constraints,
+/// foregroundDecoration, decoration, color, padding, alignment, child.
+///
+/// Not reported: pairs in any other order (e.g. Align > SizedBox), color with
+/// decoration, Align size factors, a DecoratedBox whose decoration may add
+/// padding (a border or a non-inline BoxDecoration), a keyed inner widget, or a
+/// possibly childless pair whose size is not fixed in both dimensions.
 ///
 /// **BAD:**
 /// ```dart
 /// Padding(
-///   padding: EdgeInsets.all(8),
+///   padding: EdgeInsets.all(8), // becomes `margin`
 ///   child: DecoratedBox(
 ///     decoration: BoxDecoration(color: Colors.red),
 ///     child: SizedBox(width: 100, height: 100, child: child),
@@ -1328,12 +1337,13 @@ class PreferForLoopInChildrenRule extends SaropaLintRule {
 /// **GOOD:**
 /// ```dart
 /// Container(
-///   padding: EdgeInsets.all(8),
+///   margin: EdgeInsets.all(8),
 ///   decoration: BoxDecoration(color: Colors.red),
-///   width: 100,
-///   height: 100,
-///   child: child,
+///   child: SizedBox(width: 100, height: 100, child: child),
 /// )
+///
+/// // Also fine: Container cannot put alignment outside a fixed size.
+/// Align(child: SizedBox(width: 100, child: child))
 /// ```
 class PreferContainerRule extends SaropaLintRule {
   PreferContainerRule() : super(code: _code);
@@ -1359,20 +1369,11 @@ class PreferContainerRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_single_container',
-    '[prefer_single_container] Nested decoration widgets could be a single Container. Using nested Padding, DecoratedBox, etc. is verbose when Container provides all these features in one widget. {v2}',
+    '[prefer_single_container] This widget and its child could be a single Container. Their nesting order and arguments match Container layers, so the extra level of nesting adds verbosity without changing layout or paint. {v3}',
     correctionMessage:
-        'Use Container with padding, decoration, and size. Use DevTools widget inspector to verify that rebuild counts decrease.',
+        'Replace both widgets with one Container, mapping them to margin, padding, color, decoration, alignment, or size.',
     severity: DiagnosticSeverity.INFO,
   );
-
-  static const Set<String> _containerRelatedWidgets = <String>{
-    'Padding',
-    'DecoratedBox',
-    'SizedBox',
-    'ColoredBox',
-    'Align',
-    'Center',
-  };
 
   @override
   void runWithReporter(
@@ -1380,21 +1381,16 @@ class PreferContainerRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     context.addInstanceCreationExpression((InstanceCreationExpression node) {
-      final String? typeName = node.constructorName.type.element?.name;
-      if (!_containerRelatedWidgets.contains(typeName)) return;
-
-      // Check if child is also a container-related widget
+      // Only a direct constructor call as `child` forms a mergeable pair.
       for (final Argument arg in node.argumentList.arguments) {
-        if (arg is NamedArgument && arg.name.lexeme == 'child') {
-          final Expression childExpr = arg.argumentExpression;
-          if (childExpr is InstanceCreationExpression) {
-            final String? childType =
-                childExpr.constructorName.type.element?.name;
-            if (_containerRelatedWidgets.contains(childType)) {
-              reporter.atNode(node);
-              return;
-            }
-          }
+        if (arg is! NamedArgument || arg.name.lexeme != 'child') continue;
+        final Expression child = arg.argumentExpression;
+        // Order and argument checks live in the helper; mere co-occurrence of
+        // two related widgets caused false positives (Align > SizedBox).
+        if (child is InstanceCreationExpression &&
+            canMergeIntoContainer(node, child)) {
+          // Highlight just the outer constructor, not the whole subtree.
+          reporter.atNode(node.constructorName);
         }
       }
     });

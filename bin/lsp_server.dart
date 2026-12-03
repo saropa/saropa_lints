@@ -36,6 +36,13 @@ import 'package:saropa_lints/saropa_lints.dart' show getRulesFromRegistry;
 import 'package:saropa_lints/scan.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart'
     show filterAcceptedByNearestRoot;
+import 'package:saropa_lints/src/lsp/ignore_code_actions.dart'
+    show
+        IgnoreEditPlanner,
+        IgnoreInsertion,
+        ignoreFileActionTitle,
+        ignoreLineActionTitle;
+import 'package:saropa_lints/src/lsp/lsp_document_key.dart' show lspDocumentKey;
 import 'package:saropa_lints/src/lsp/scan_progress_notification.dart'
     show buildScanProgressNotification;
 import 'package:saropa_lints/src/report/analysis_reporter.dart'
@@ -100,7 +107,19 @@ const _didOpenDebounceMs = 1500;
 /// Per-file diagnostic cache — keyed by file URI, stores the diagnostics
 /// from the most recent analysis. Used by textDocument/codeAction to find
 /// which diagnostics overlap the requested range and produce quick fixes.
+///
+/// Always keyed through [lspDocumentKey]: the workspace scan and the client
+/// spell the same Windows file differently (`file:///D:/a.dart` vs
+/// `file:///d%3A/a.dart`), and a raw-string key made workspace-scanned files
+/// miss on every codeAction until they were saved.
 final _fileDiagnostics = <String, List<ScanDiagnostic>>{};
+
+/// Latest full buffer text from `didChange`, per [lspDocumentKey], for
+/// documents edited since their last save. Every code-action edit is
+/// computed from the file on disk, so when this differs from disk the
+/// buffer is unsaved and the edit positions could land on the wrong lines;
+/// codeAction then offers nothing. Dropped on save and close.
+final _unsavedBufferTexts = <String, String>{};
 
 /// Per-rule config loaded from the project's analysis_options.yaml and
 /// analysis_options_custom.yaml. Applied as overrides on top of the tier.
@@ -339,13 +358,18 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       _handleDidOpen(params);
     case 'textDocument/didChange':
       // Defer to didSave — full-content sync mode means we could analyze
-      // here, but save is the natural trigger and avoids churn.
+      // here, but save is the natural trigger and avoids churn. The text is
+      // still recorded so codeAction can tell an unsaved buffer apart from
+      // the disk content its edits are computed against.
       _logTrace('didChange: ${_uri(params)}');
+      _recordBufferText(params);
     case 'textDocument/didSave':
       // Re-analyze the saved file immediately — save is explicit user intent,
       // no debounce. Clear the open-cache so fresh results are computed.
+      // The buffer now matches disk, so the unsaved-text record is dropped.
       _log('didSave: ${_uri(params)}');
       _analyzedOnOpen.remove(_uri(params));
+      _unsavedBufferTexts.remove(lspDocumentKey(_uri(params)));
       await _analyzeFile(params);
     case 'textDocument/didClose':
       // Clear diagnostics so stale squiggles don't linger, remove from
@@ -355,7 +379,10 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       // from the previous session — _log would spam the output channel.
       _logTrace('didClose: ${_uri(params)}');
       _analyzedOnOpen.remove(_uri(params));
-      _fileDiagnostics.remove(_uri(params));
+      // Normalized key: the entry may have been written by the workspace
+      // scan under a different spelling of the same URI.
+      _fileDiagnostics.remove(lspDocumentKey(_uri(params)));
+      _unsavedBufferTexts.remove(lspDocumentKey(_uri(params)));
       _clearDiagnostics(_uri(params));
     case r'$/cancelRequest':
       // Nothing to cancel — analysis runs to completion.
@@ -788,7 +815,8 @@ Future<void> _analyzeWorkspace(String root) async {
 
       // Skip files that already have published diagnostics (e.g. from a
       // didSave that raced ahead of the workspace scan).
-      if (_fileDiagnostics.containsKey(fileUri)) {
+      // Normalized lookup: a didSave entry carries the client's spelling.
+      if (_fileDiagnostics.containsKey(lspDocumentKey(fileUri))) {
         analyzed++;
         continue;
       }
@@ -798,7 +826,7 @@ Future<void> _analyzeWorkspace(String root) async {
       });
 
       analyzed++;
-      diagnosticCount += _fileDiagnostics[fileUri]?.length ?? 0;
+      diagnosticCount += _fileDiagnostics[lspDocumentKey(fileUri)]?.length ?? 0;
 
       // Log progress periodically so the Output channel shows the scan is
       // alive — especially useful on large projects where the full scan
@@ -1023,7 +1051,8 @@ Future<void> _analyzeFile(Map<String, dynamic> params) async {
     // Filtered before caching so codeAction never offers fixes for a hidden
     // finding.
     final fileDiags = filterAcceptedByNearestRoot(diagnostics ?? const []).kept;
-    _fileDiagnostics[fileUri] = fileDiags;
+    // Normalized key so codeAction finds it whichever URI spelling asks.
+    _fileDiagnostics[lspDocumentKey(fileUri)] = fileDiags;
 
     // Convert ScanDiagnostics to LSP Diagnostic objects and publish.
     final lspDiagnostics = fileDiags.map(_scanDiagnosticToLsp).toList();
@@ -1133,9 +1162,12 @@ void _sendScanProgress({
 // ---------------------------------------------------------------------------
 
 /// Produces LSP CodeAction objects for diagnostics that overlap the requested
-/// range. For each cached ScanDiagnostic whose rule has fix generators, we
-/// resolve the file, build a CorrectionProducerContext, and run the fix to
-/// get source edits.
+/// range: first the rules' real fixes, then "Ignore <rule> for this line" /
+/// "Ignore <rule> for this file" for every overlapping finding.
+///
+/// Returns nothing while the buffer has unsaved edits: every edit here is
+/// positioned against the file on disk, so on a modified buffer it could
+/// land on the wrong lines.
 Future<List<Map<String, dynamic>>> _handleCodeAction(
   Map<String, dynamic> params,
 ) async {
@@ -1146,25 +1178,147 @@ Future<List<Map<String, dynamic>>> _handleCodeAction(
   final range = params['range'] as Map<String, dynamic>?;
   if (range == null) return [];
 
-  final startLine = _rangeField(range, 'start', 'line');
-  final endLine = _rangeField(range, 'end', 'line');
-
-  // Look up cached diagnostics for this file.
-  final cached = _fileDiagnostics[fileUri];
+  // Look up cached diagnostics for this file. Normalized key: the cache may
+  // have been filled by the workspace scan under another URI spelling.
+  final cached = _fileDiagnostics[lspDocumentKey(fileUri)];
   if (cached == null || cached.isEmpty) return [];
 
   if (_collection == null) return [];
 
-  // Filter to diagnostics that overlap the requested range (0-based lines).
-  final overlapping = cached.where((d) {
+  final overlapping = _overlappingDiagnostics(cached, range);
+  if (overlapping.isEmpty) return [];
+
+  // Disk content doubles as the unsaved-buffer check and the base text the
+  // ignore edits are computed from. Null = unreadable or buffer unsaved.
+  final diskContent = await _readContentIfSaved(fileUri, filePath);
+  if (diskContent == null) return [];
+
+  // Real fixes first, ignore actions last: VS Code keeps the server's order
+  // within one provider, so suppression never outranks an actual fix.
+  final actions = [
+    ...await _fixActions(filePath, overlapping),
+    ..._ignoreActions(fileUri, diskContent, overlapping),
+  ];
+  _log('codeAction: ${actions.length} action(s) for ${p.basename(filePath)}');
+  return actions;
+}
+
+/// Cached diagnostics whose lines overlap the LSP [range] (0-based lines).
+List<ScanDiagnostic> _overlappingDiagnostics(
+  List<ScanDiagnostic> cached,
+  Map<String, dynamic> range,
+) {
+  final startLine = _rangeField(range, 'start', 'line');
+  final endLine = _rangeField(range, 'end', 'line');
+  return cached.where((d) {
     // ScanDiagnostic uses 1-based lines; LSP range is 0-based.
     final dStartLine = d.line - 1;
     final dEndLine = d.endLine - 1;
     return dEndLine >= startLine && dStartLine <= endLine;
   }).toList();
+}
 
-  if (overlapping.isEmpty) return [];
+/// Records the full text of a `didChange` (full sync: the last content
+/// change carries the whole document) for the unsaved-buffer check.
+void _recordBufferText(Map<String, dynamic> params) {
+  final changes = params['contentChanges'];
+  if (changes is! List || changes.isEmpty) return;
+  final last = changes.last;
+  final text = last is Map ? last['text'] : null;
+  if (text is String) _unsavedBufferTexts[lspDocumentKey(_uri(params))] = text;
+}
 
+/// The file's disk content, or null when it cannot be read or when the
+/// editor buffer holds unsaved edits that differ from it.
+///
+/// Comparing text (not just "a didChange arrived") keeps actions available
+/// after an edit is undone back to the saved state. Known gap: a buffer
+/// restored with unsaved content at window reload arrives via didOpen,
+/// whose text is not recorded, so that case is not detected.
+Future<String?> _readContentIfSaved(String fileUri, String filePath) async {
+  final String disk;
+  try {
+    disk = await File(filePath).readAsString();
+  } on Object catch (e) {
+    _logTrace('codeAction: cannot read $filePath: $e');
+    return null;
+  }
+  final buffer = _unsavedBufferTexts[lspDocumentKey(fileUri)];
+  if (buffer != null && buffer != disk) {
+    _logTrace('codeAction: unsaved edits in $filePath, offering nothing');
+    return null;
+  }
+  return disk;
+}
+
+/// "Ignore <rule> for this line" (one per rule and line) and "Ignore <rule>
+/// for this file" (one per rule) for [overlapping]. Never `isPreferred`:
+/// suppressing a finding is a deliberate choice, never the default fix.
+List<Map<String, dynamic>> _ignoreActions(
+  String fileUri,
+  String content,
+  List<ScanDiagnostic> overlapping,
+) {
+  final planner = IgnoreEditPlanner(content);
+  final lineActions = <String, Map<String, dynamic>>{};
+  final fileActions = <String, Map<String, dynamic>>{};
+  for (final diag in overlapping) {
+    final rule = diag.ruleName;
+    // Keyed so two findings of one rule on one line yield one action.
+    lineActions.putIfAbsent('$rule:${diag.line}', () {
+      final edit = planner.lineIgnore(rule, diag.line - 1);
+      return _ignoreAction(fileUri, ignoreLineActionTitle(rule), edit, diag);
+    });
+    fileActions.putIfAbsent(rule, () {
+      final edit = planner.fileIgnore(rule);
+      return _ignoreAction(fileUri, ignoreFileActionTitle(rule), edit, diag);
+    });
+  }
+  // putIfAbsent stores the empty map for "no safe edit"; drop those.
+  return [
+    ...lineActions.values,
+    ...fileActions.values,
+  ].where((a) => a.isNotEmpty).toList();
+}
+
+/// One quickfix CodeAction inserting [edit]; an empty map when [edit] is
+/// null (no safe placement, e.g. the line starts inside a string literal).
+Map<String, dynamic> _ignoreAction(
+  String fileUri,
+  String title,
+  IgnoreInsertion? edit,
+  ScanDiagnostic diag,
+) {
+  if (edit == null) return const {};
+  final position = {'line': edit.line, 'character': edit.character};
+  return {
+    'title': title,
+    'kind': 'quickfix',
+    'diagnostics': [_scanDiagnosticToLsp(diag)],
+    'edit': {
+      'documentChanges': [
+        {
+          // The client's own URI, so the edit targets the open document.
+          'textDocument': {'uri': fileUri, 'version': null},
+          'edits': [
+            {
+              'range': {'start': position, 'end': position},
+              'newText': edit.text,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+/// Real quick fixes from each overlapping rule's fix generators. For each
+/// diagnostic we build a CorrectionProducerContext over the resolved file
+/// and run the fix to get source edits. Empty when resolution fails.
+Future<List<Map<String, dynamic>>> _fixActions(
+  String filePath,
+  List<ScanDiagnostic> overlapping,
+) async {
   // Resolve the file once — all fixes share the same resolved unit.
   final absPath = p.normalize(p.absolute(filePath));
   ResolvedUnitResult resolvedUnit;
@@ -1184,67 +1338,76 @@ Future<List<Map<String, dynamic>>> _handleCodeAction(
   }
 
   final actions = <Map<String, dynamic>>[];
-
   for (final diag in overlapping) {
-    // Look up the rule and its fix generators.
-    final rules = getRulesFromRegistry({diag.ruleName});
-    if (rules.isEmpty) continue;
-    final rule = rules.first;
-    if (rule.fixGenerators.isEmpty) continue;
+    actions.addAll(await _fixActionsFor(diag, resolvedUnit, resolvedLibrary));
+  }
+  return actions;
+}
 
-    // Build a Diagnostic object for the CorrectionProducerContext.
-    final diagnostic = _buildDiagnostic(diag, resolvedUnit);
+/// Runs every fix generator of [diag]'s rule and converts each non-empty
+/// result to a CodeAction.
+Future<List<Map<String, dynamic>>> _fixActionsFor(
+  ScanDiagnostic diag,
+  ResolvedUnitResult resolvedUnit,
+  ResolvedLibraryResult resolvedLibrary,
+) async {
+  // Look up the rule and its fix generators.
+  final rules = getRulesFromRegistry({diag.ruleName});
+  if (rules.isEmpty) return const [];
+  final rule = rules.first;
+  if (rule.fixGenerators.isEmpty) return const [];
 
-    // Build the workspace and fix context needed by the correction producer.
-    final workspace = DartChangeWorkspace([resolvedUnit.session]);
-    final fixContext = DartFixContext(
-      instrumentationService: InstrumentationService.NULL_SERVICE,
-      workspace: workspace,
-      libraryResult: resolvedLibrary,
-      unitResult: resolvedUnit,
-      error: diagnostic,
-    );
+  // Build a Diagnostic object for the CorrectionProducerContext.
+  final diagnostic = _buildDiagnostic(diag, resolvedUnit);
 
-    // Run each fix generator for this rule.
-    for (final generator in rule.fixGenerators) {
-      try {
-        final context = CorrectionProducerContext.createResolved(
-          libraryResult: resolvedLibrary,
-          unitResult: resolvedUnit,
-          dartFixContext: fixContext,
-          diagnostic: diagnostic,
-          selectionOffset: diag.offset,
-          selectionLength: diag.length,
-        );
+  // Build the workspace and fix context needed by the correction producer.
+  final workspace = DartChangeWorkspace([resolvedUnit.session]);
+  final fixContext = DartFixContext(
+    instrumentationService: InstrumentationService.NULL_SERVICE,
+    workspace: workspace,
+    libraryResult: resolvedLibrary,
+    unitResult: resolvedUnit,
+    error: diagnostic,
+  );
 
-        final producer = generator(context: context);
-        final builder = ChangeBuilder(session: resolvedUnit.session);
-        await producer.compute(builder);
+  final actions = <Map<String, dynamic>>[];
+  // Run each fix generator for this rule.
+  for (final generator in rule.fixGenerators) {
+    try {
+      final context = CorrectionProducerContext.createResolved(
+        libraryResult: resolvedLibrary,
+        unitResult: resolvedUnit,
+        dartFixContext: fixContext,
+        diagnostic: diagnostic,
+        selectionOffset: diag.offset,
+        selectionLength: diag.length,
+      );
 
-        final sourceChange = builder.sourceChange;
-        if (sourceChange.edits.isEmpty) continue;
+      final producer = generator(context: context);
+      final builder = ChangeBuilder(session: resolvedUnit.session);
+      await producer.compute(builder);
 
-        // Convert analyzer SourceChange to LSP CodeAction with WorkspaceEdit.
-        // Use the fix kind message if the source change has no message.
-        final fixKind = producer.fixKind;
-        final title = sourceChange.message.isNotEmpty
-            ? sourceChange.message
-            : fixKind?.message ?? diag.ruleName;
-        final lspEdits = await _sourceChangeToWorkspaceEdit(sourceChange);
-        actions.add({
-          'title': title,
-          'kind': 'quickfix',
-          'diagnostics': [_scanDiagnosticToLsp(diag)],
-          'edit': lspEdits,
-        });
-      } on Object catch (e) {
-        // Non-fatal — skip this fix, offer others if available.
-        _logTrace('fix failed for ${diag.ruleName}: $e');
-      }
+      final sourceChange = builder.sourceChange;
+      if (sourceChange.edits.isEmpty) continue;
+
+      // Convert analyzer SourceChange to LSP CodeAction with WorkspaceEdit.
+      // Use the fix kind message if the source change has no message.
+      final fixKind = producer.fixKind;
+      final title = sourceChange.message.isNotEmpty
+          ? sourceChange.message
+          : fixKind?.message ?? diag.ruleName;
+      final lspEdits = await _sourceChangeToWorkspaceEdit(sourceChange);
+      actions.add({
+        'title': title,
+        'kind': 'quickfix',
+        'diagnostics': [_scanDiagnosticToLsp(diag)],
+        'edit': lspEdits,
+      });
+    } on Object catch (e) {
+      // Non-fatal — skip this fix, offer others if available.
+      _logTrace('fix failed for ${diag.ruleName}: $e');
     }
   }
-
-  _log('codeAction: ${actions.length} fix(es) for ${p.basename(filePath)}');
   return actions;
 }
 

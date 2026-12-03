@@ -66,6 +66,27 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.14.2] — Unreleased
+
+Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-2)
+
+### Added
+
+- Quick fix: `require_rtl_layout_support` now rewrites `TextAlign.left`/`right` to `start`/`end` and physical `Alignment` values to `AlignmentDirectional` (adding `.resolve(Directionality.of(context))` where an `Alignment` is required), so right-to-left layouts can be corrected in one step; `EdgeInsets.fromLTRB` gets no fix.
+- Language server: findings now offer "Ignore rule for this line" and "Ignore rule for this file" actions, so they can be suppressed without typing the comment by hand.
+
+### Changed
+
+- Language server: no quick fixes are offered while a file has unsaved edits, because the edits could land on the wrong lines; save the file to get them.
+
+### Fixed
+
+- `require_field_dispose` no longer reports `MenuController` or `OverlayPortalController` fields, which have no `dispose()` method to call; no action required.
+- `prefer_single_container` no longer reports widget pairs that one `Container` cannot reproduce (such as `Align` wrapping `SizedBox`), and highlights only the outer widget name; no action required.
+- Language server: quick fixes no longer go missing on Windows for files reported by the startup workspace scan; no action required.
+
+---
+
 ## [17.14.1]
 
 The stale-ignore scan now covers file-wide ignores and unknown ids; test-suite cleanup. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-1)

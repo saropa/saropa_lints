@@ -169,3 +169,9 @@ class _NoDisposeState extends State<StatefulWidget> {
     super.dispose();
   }
 }
+
+// GOOD: neither controller declares dispose() in the Flutter SDK.
+class _UndisposableControllerState extends State<StatefulWidget> {
+  final MenuController _menu = MenuController();
+  final OverlayPortalController _portal = OverlayPortalController();
+}

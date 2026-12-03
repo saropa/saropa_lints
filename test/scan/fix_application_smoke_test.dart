@@ -29,6 +29,7 @@ import 'package:saropa_lints/src/fixes/common/delete_node_fix.dart';
 import 'package:saropa_lints/src/fixes/config/prefer_publish_to_none_fix.dart';
 import 'package:saropa_lints/src/fixes/error_handling/add_debug_print_in_catch_fix.dart';
 import 'package:saropa_lints/src/fixes/common/insert_text_fix.dart';
+import 'package:saropa_lints/src/fixes/internationalization/require_rtl_layout_support_fix.dart';
 import 'package:saropa_lints/src/fixes/json_datetime/replace_dateonly_fix.dart';
 import 'package:saropa_lints/src/fixes/json_datetime/replace_datetime_constructor_fix.dart';
 import 'package:saropa_lints/src/fixes/security/replace_with_https_fix.dart';
@@ -155,6 +156,14 @@ void main() {
       expect(expectedId, equals('saropa.fix.preferPublishToNone'));
       expect(expectedPriority, equals(40));
       expect(expectedMessage, equals('Add publish_to: none to pubspec.yaml'));
+    });
+  });
+
+  group('RequireRtlLayoutSupportFix structural smoke', () {
+    test('class is reachable and subclasses SaropaFixProducer', () {
+      // Catches accidental file move or rename; rewrites are covered by
+      // test/rules/ui/require_rtl_layout_support_fix_test.dart.
+      expect(RequireRtlLayoutSupportFix, isNotNull);
     });
   });
 

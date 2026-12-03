@@ -430,6 +430,57 @@ class _S extends State<Widget> {
 ''');
       expect(codes, isNot(contains('require_field_dispose')));
     });
+
+    // The SDK declares no dispose() on either controller, so demanding one
+    // asked for code that does not compile. The stubs mirror that shape.
+    const String undisposableStubs = '''
+class MenuController {
+  void close() {}
+}
+class OverlayPortalController {
+  void hide() {}
+}
+''';
+
+    test('FP: controllers without dispose() are not reported', () async {
+      // Both the no-dispose() and has-dispose() paths report separately, so
+      // each is exercised by its own State class.
+      final codes = await reportedRuleCodes(RequireDisposeRule(), '''
+$_stubs
+$undisposableStubs
+class _NoDisposeMethod extends State<Widget> {
+  final MenuController _menu = MenuController();
+  final OverlayPortalController _portal = OverlayPortalController();
+}
+class _EmptyDisposeMethod extends State<Widget> {
+  final MenuController _menu = MenuController();
+  final OverlayPortalController _portal = OverlayPortalController();
+  @override
+  void dispose() {
+    super.dispose();
+  }
+}
+''');
+      expect(codes, isNot(contains('require_field_dispose')));
+    });
+
+    test(
+      'BAD: a leaked field beside those controllers still fires once',
+      () async {
+        // Control for the test above: proves the rule ran on this shape and that
+        // only the genuinely disposable field is reported.
+        final codes = await reportedRuleCodes(RequireDisposeRule(), '''
+$_stubs
+$undisposableStubs
+class _S extends State<Widget> {
+  final MenuController _menu = MenuController();
+  final OverlayPortalController _portal = OverlayPortalController();
+  final TextEditingController _name = TextEditingController();
+}
+''');
+        expect(codes.where((c) => c == 'require_field_dispose'), hasLength(1));
+      },
+    );
   });
 
   // ===========================================================================
