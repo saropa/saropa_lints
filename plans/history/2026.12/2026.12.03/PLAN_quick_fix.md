@@ -1,3 +1,5 @@
+> Superseded 2026-12-03 by [plans/PLAN_quick_fix_all.md](../../../PLAN_quick_fix_all.md); open content folded there.
+
 # Quick Fix Plan: Analysis + Checklist
 
 **Goal:** Increase quick fix coverage by implementing fixes in priority order, with fixtures + tests, and validating via the audit script.

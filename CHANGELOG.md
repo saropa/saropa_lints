@@ -72,6 +72,8 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 
 ### Added
 
+- Extension: **Fix All** commands (workspace, current file, or one rule) apply saropa_lints quick fixes through VS Code's Refactor Preview, with counts up front, cancellable progress and an applied/skipped report, so many findings can be reviewed and fixed at once; no action required.
+- `dart run saropa_lints fix` applies the same quick fixes from the command line, with `--dry-run`, `--rule`, `--file` and `--tier` options, for use without the editor; no action required.
 - Quick fix: `require_rtl_layout_support` now rewrites `TextAlign.left`/`right` to `start`/`end` and physical `Alignment` values to `AlignmentDirectional` (adding `.resolve(Directionality.of(context))` where an `Alignment` is required), so right-to-left layouts can be corrected in one step; `EdgeInsets.fromLTRB` gets no fix.
 - Language server: findings now offer "Ignore rule for this line" and "Ignore rule for this file" actions, so they can be suppressed without typing the comment by hand.
 - Quick fixes (widgets): `require_super_init_state_call`, `require_super_dispose_call`, `avoid_unnecessary_overrides_in_state`, `avoid_set_state_in_dispose`, `avoid_unnecessary_setstate`, `avoid_unnecessary_containers_resolved`, `prefer_const_literals_to_create_immutables_widget_scoped`, `avoid_mediaquery_in_build`, `avoid_unused_callback_parameters`, `avoid_border_all`, `prefer_correct_edge_insets_constructor`, `prefer_transform_over_container` and `prefer_static_const_widgets` can now be applied in one step, and no edit is offered where it is not safe.
@@ -92,6 +94,11 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 - `awesome_notifications_missing_pragma_annotation` and `awesome_notifications_non_static_listener` never reported anything and now do, so expect new warnings; annotate static handlers and make instance handlers static or top-level.
 - `avoid_border_all` now reports in type-resolved analysis, where it previously stayed silent, so expect new findings; apply the quick fix or suppress the rule.
 - The `avoid_redundant_else` quick fix no longer deletes the code inside the `else`; it keeps that code after the `if` and offers no edit where moving it is unsafe.
+
+### Internal
+
+- The language server answers `saropa/bulkFixSummary` and `saropa/bulkFixCollect` requests for bulk quick fixes.
+
 
 ---
 

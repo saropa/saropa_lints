@@ -1,4 +1,79 @@
 {
+  "bulkFix": {
+    "outputChannel": "Saropa Lints: Fix All",
+    "terminalName": "Saropa Lints: Fix All Preview",
+    "title": {
+      "workspace": "Fix All in Workspace (Saropa Lints)",
+      "file": "Fix All in {file} (Saropa Lints)",
+      "rule": "Fix All: {rule} (Saropa Lints)"
+    },
+    "confirm": {
+      "counts": "Quick fixes: {fixes} · Files: {files} · Rules: {rules}",
+      "preview": "The fixes open in the Refactor Preview panel for review. No file changes until Apply is selected there.",
+      "firstFix": "Rules with more than one fix use their first fix. Ignore comments are never added.",
+      "withoutFix": "Findings without an automatic fix (left unchanged): {count}",
+      "coverage": "The workspace scan is turned off, so only the {count} files the language server has analyzed are included.",
+      "scanRunning": "The workspace scan is still running ({done} of {total} files). Files not yet scanned are not included.",
+      "large": "Large set: collecting the fixes can take several minutes. It can be canceled from the progress notification.",
+      "review": "Review Fixes"
+    },
+    "dirty": {
+      "message": "Files with unsaved changes: {count}. Fixes are computed from saved files, so these need saving first.",
+      "saveAndContinue": "Save All and Continue"
+    },
+    "progress": {
+      "counting": "Saropa Lints: counting quick fixes...",
+      "collecting": "Saropa Lints: collecting quick fixes",
+      "files": "{done} of {total} files"
+    },
+    "canceled": "Fix All canceled. No files changed.",
+    "canceledDuringCollect": "Fix All canceled after {done} of {total} files. No files changed.",
+    "empty": {
+      "workspace": "No saropa_lints quick fixes are available in the workspace.",
+      "file": "No saropa_lints quick fixes are available in {file}.",
+      "rule": "No quick fixes are available for {rule}."
+    },
+    "nothingProduced": "None of the fixable findings produced an edit (skipped: {count}). Open the details for the reason per finding.",
+    "noFile": "Open a Dart file to fix its saropa_lints findings.",
+    "warming": "The Saropa Lints language server is still preparing the analyzer. Try Fix All again in a moment.",
+    "requestFailed": "Fix All failed: {reason}",
+    "lspOff": {
+      "message": "Fix All needs the Saropa Lints language server, which is not running. Start the server, or preview the fixes in a terminal with the command-line tool.",
+      "start": "Start Language Server",
+      "terminal": "Preview in Terminal"
+    },
+    "outdated": {
+      "message": "The saropa_lints version in this project predates Fix All. Update saropa_lints in pubspec.yaml, run 'dart pub get', then restart the language server.",
+      "openPubspec": "Open pubspec.yaml"
+    },
+    "rulePick": {
+      "placeholder": "Choose the rule whose findings to fix",
+      "count": "Quick fixes: {count}"
+    },
+    "preview": {
+      "discarded": "Fix All discarded. No files changed."
+    },
+    "result": {
+      "applied": "Fix All finished. Applied: {applied} · Files: {files} · Skipped: {skipped}. Fixes left unchecked in the preview were not applied.",
+      "saveAll": "Save All",
+      "showDetails": "Show Details",
+      "saved": "Saropa Lints: fixed files saved."
+    },
+    "details": {
+      "offeredHeader": "Offered in the Refactor Preview: {count}",
+      "ruleLine": "{rule}: {count}",
+      "ruleLineAlternatives": "{rule}: {count} (first of {alternatives} fixes used)",
+      "fixLine": "    {location}  {title}",
+      "skippedHeader": "Skipped: {count}",
+      "skipLine": "    {location}  {rule}: {reason}"
+    },
+    "reason": {
+      "overlap": "overlaps another fix; run Fix All again after applying",
+      "fixFailed": "the fix does not apply to this code",
+      "unsavedBuffer": "the file has unsaved changes",
+      "unresolved": "the file could not be analyzed"
+    }
+  },
   "pubGuard": {
     "sdkMismatch": "The project was resolved with Dart {project} but the selected SDK is Dart {tool}.",
     "flutterSdkMismatch": "The project was resolved with Flutter {project} but the selected SDK is Flutter {tool}.",

@@ -1,3 +1,5 @@
+> Superseded 2026-12-03 by [plans/PLAN_quick_fix_all.md](../../../PLAN_quick_fix_all.md); open content folded there.
+
 # PROPOSAL: Auto-Fix for `prefer_sorted_equatable_props`
 
 **Status: Open**

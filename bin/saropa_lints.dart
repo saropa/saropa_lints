@@ -22,6 +22,7 @@
 ///   baseline        Generate and manage baseline files for existing violations
 ///   impact-report   Run lint analysis and display results by impact level
 ///   scan            Run lint rules against any Dart project
+///   fix             Apply saropa_lints quick fixes in bulk (--dry-run)
 ///   migrate-config  Move log_level/lane/memory_mode to analysis_options_custom.yaml
 ///   doctor          Check project configuration for common issues
 ///   memory-report   Summarize the analysis server's RSS trend from plugin.log
@@ -44,6 +45,7 @@ import 'package:saropa_lints/src/package_api/cli/package_api_cli.dart';
 import 'audit.dart' as audit_cmd;
 import 'baseline.dart' as baseline_cmd;
 import 'doctor.dart' as doctor_cmd;
+import 'fix.dart' as fix_cmd;
 import 'init.dart' as init_cmd;
 import 'memory_report.dart' as memory_report_cmd;
 import 'migrate_config.dart' as migrate_config_cmd;
@@ -77,6 +79,9 @@ Future<void> main(List<String> args) async {
     case 'scan':
       // scan.main is synchronous — no await needed
       scan_cmd.main(commandArgs);
+    case 'fix':
+      // Bulk quick fixes; the CLI twin of VS Code's "Fix All" commands.
+      await fix_cmd.main(commandArgs);
     case 'migrate-config' || 'migrate_config':
       // migrate_config.main is synchronous — no await needed
       migrate_config_cmd.main(commandArgs);
@@ -114,6 +119,7 @@ void _printUsage() {
   print('  baseline        Generate/manage baseline for existing violations');
   print('  severity-report Run analysis and show results grouped by severity');
   print('  scan            Run configured lint rules against any Dart project');
+  print('  fix             Apply quick fixes in bulk (--dry-run to preview)');
   print('  doctor          Check project configuration for common issues');
   print(
     '  memory-report   Summarize analysis server RSS trend from plugin.log',

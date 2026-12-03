@@ -323,6 +323,35 @@ export class SaropaLspClient implements vscode.Disposable {
     return this._client?.isRunning() ?? false;
   }
 
+  /**
+   * Version of the server's bulk-fix requests (`saropa/bulkFixSummary`,
+   * `saropa/bulkFixCollect`), read from the `experimental.saropaBulkFix`
+   * capability. Undefined when stopped or when the installed engine predates
+   * bulk fixes — the caller tells the user to upgrade instead of reporting
+   * "no fixes", which would be a false answer.
+   */
+  get bulkFixProtocolVersion(): number | undefined {
+    const experimental = this._client?.initializeResult?.capabilities.experimental as
+      | { saropaBulkFix?: unknown }
+      | undefined;
+    const version = experimental?.saropaBulkFix;
+    return typeof version === 'number' ? version : undefined;
+  }
+
+  /**
+   * Sends a custom request to the running server. Exposed for the bulk-fix
+   * commands, whose requests are not part of the LSP spec and so have no
+   * typed wrapper in `vscode-languageclient`. Throws when the client is not
+   * running so the caller surfaces a message instead of waiting forever.
+   */
+  async sendRequest<R>(method: string, params: object, token?: vscode.CancellationToken): Promise<R> {
+    const client = this._client;
+    if (!client?.isRunning()) {
+      throw new Error('Saropa Lints language server is not running');
+    }
+    return client.sendRequest<R>(method, params, token);
+  }
+
   // ── Disposable ─────────────────────────────────────────────────────
 
   /**

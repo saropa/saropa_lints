@@ -12,30 +12,30 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:analysis_server_plugin/edit/dart/correction_producer.dart'
-    show CorrectionProducerContext;
-import 'package:analysis_server_plugin/edit/fix/dart_fix_context.dart'
-    show DartFixContext;
-// ignore: implementation_imports -- no public API for DartChangeWorkspace
-import 'package:analysis_server_plugin/src/correction/dart_change_workspace.dart'
-    show DartChangeWorkspace;
 import 'package:analyzer/dart/analysis/results.dart'
     show ResolvedLibraryResult, ResolvedUnitResult;
-// ignore: implementation_imports -- Diagnostic lives in _fe_analyzer_shared internals
-import 'package:analyzer/diagnostic/diagnostic.dart' show Diagnostic;
-import 'package:analyzer/error/error.dart'
-    show DiagnosticCode, DiagnosticSeverity, DiagnosticType;
-import 'package:analyzer/instrumentation/service.dart'
-    show InstrumentationService;
 import 'package:analyzer_plugin/protocol/protocol_common.dart'
     show SourceChange;
-import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart'
-    show ChangeBuilder;
 import 'package:path/path.dart' as p;
-import 'package:saropa_lints/saropa_lints.dart' show getRulesFromRegistry;
 import 'package:saropa_lints/scan.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart'
     show filterAcceptedByNearestRoot;
+// Bulk quick fixes ("Fix All"): shared with the `fix` CLI so both pick the
+// same fix per finding and skip the same findings for the same reasons.
+import 'package:saropa_lints/src/bulk_fix/bulk_fix_collector.dart'
+    show collectFileFixes, fixableDiagnostics, skipAllFindings;
+import 'package:saropa_lints/src/bulk_fix/bulk_fix_lsp_json.dart'
+    show
+        bulkFixProtocolVersion,
+        candidateToJson,
+        offsetToLspPosition,
+        skipToJson;
+import 'package:saropa_lints/src/bulk_fix/bulk_fix_models.dart'
+    show BulkFixCandidate, BulkFixSkip, BulkFixSkipReason;
+import 'package:saropa_lints/src/bulk_fix/bulk_fix_planner.dart'
+    show planBulkFixes;
+import 'package:saropa_lints/src/bulk_fix/fix_generator_runner.dart'
+    show fixGeneratorsFor, runFixGenerator;
 import 'package:saropa_lints/src/lsp/ignore_code_actions.dart'
     show
         IgnoreEditPlanner,
@@ -120,6 +120,13 @@ final _fileDiagnostics = <String, List<ScanDiagnostic>>{};
 /// buffer is unsaved and the edit positions could land on the wrong lines;
 /// codeAction then offers nothing. Dropped on save and close.
 final _unsavedBufferTexts = <String, String>{};
+
+/// Disk modification time of each file when its diagnostics were last
+/// computed, per [lspDocumentKey]. The bulk-fix collector compares it with
+/// the current mtime: a file changed on disk without a didSave (another
+/// tool, a git checkout) has stale offsets, so it is re-analyzed before any
+/// fix is computed instead of producing edits that land on the wrong text.
+final _analyzedMtimes = <String, DateTime>{};
 
 /// Per-rule config loaded from the project's analysis_options.yaml and
 /// analysis_options_custom.yaml. Applied as overrides on top of the tier.
@@ -383,6 +390,9 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       // scan under a different spelling of the same URI.
       _fileDiagnostics.remove(lspDocumentKey(_uri(params)));
       _unsavedBufferTexts.remove(lspDocumentKey(_uri(params)));
+      // No cached diagnostics left, so the stamp they were computed at is
+      // meaningless; dropping it forces a fresh analysis on the next bulk run.
+      _analyzedMtimes.remove(lspDocumentKey(_uri(params)));
       _clearDiagnostics(_uri(params));
     case r'$/cancelRequest':
       // Nothing to cancel — analysis runs to completion.
@@ -416,6 +426,16 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       _logTrace('codeAction: ${_uri(params)}');
       final codeActions = await _handleCodeAction(params);
       _sendResponse(id, codeActions);
+    case 'saropa/bulkFixSummary':
+      // Fix All, step 1: cheap counts (fixes, files, rules) for the
+      // confirmation prompt. No fix is computed here.
+      _sendResponse(id, await _handleBulkFixSummary(params));
+    case 'saropa/bulkFixCollect':
+      // Fix All, step 2: the first real fix per finding for a batch of files.
+      // The client sends small batches so it can show progress and cancel
+      // between them, and so codeAction/didSave are not starved while a
+      // thousand-file workspace is collected.
+      _sendResponse(id, await _handleBulkFixCollect(params));
     case 'shutdown':
       // Graceful shutdown — cancel any running or deferred workspace scan,
       // respond, then wait for `exit`.
@@ -457,6 +477,10 @@ Map<String, dynamic> _handleInitialize() {
       },
       // We provide quick-fix code actions (Phase 2).
       'codeActionProvider': true,
+      // Custom bulk-fix requests (saropa/bulkFixSummary, saropa/bulkFixCollect).
+      // Advertised so the extension can tell an engine that predates them
+      // apart from one that simply has nothing to fix.
+      'experimental': {'saropaBulkFix': bulkFixProtocolVersion},
     },
     'serverInfo': {'name': 'saropa_lints_lsp', 'version': '1.0.0'},
   };
@@ -1053,6 +1077,16 @@ Future<void> _analyzeFile(Map<String, dynamic> params) async {
     final fileDiags = filterAcceptedByNearestRoot(diagnostics ?? const []).kept;
     // Normalized key so codeAction finds it whichever URI spelling asks.
     _fileDiagnostics[lspDocumentKey(fileUri)] = fileDiags;
+    // Stamp the analysis with the file's mtime so a later bulk-fix request
+    // can detect an on-disk change that arrived without a didSave.
+    try {
+      _analyzedMtimes[lspDocumentKey(fileUri)] = await File(
+        absPath,
+      ).lastModified();
+    } on Object {
+      // Unreadable stamp: leave it absent, which the bulk path treats as
+      // stale and re-analyzes — the safe direction.
+    }
 
     // Convert ScanDiagnostics to LSP Diagnostic objects and publish.
     final lspDiagnostics = fileDiags.map(_scanDiagnosticToLsp).toList();
@@ -1351,52 +1385,28 @@ Future<List<Map<String, dynamic>>> _fixActionsFor(
   ResolvedUnitResult resolvedUnit,
   ResolvedLibraryResult resolvedLibrary,
 ) async {
-  // Look up the rule and its fix generators.
-  final rules = getRulesFromRegistry({diag.ruleName});
-  if (rules.isEmpty) return const [];
-  final rule = rules.first;
-  if (rule.fixGenerators.isEmpty) return const [];
-
-  // Build a Diagnostic object for the CorrectionProducerContext.
-  final diagnostic = _buildDiagnostic(diag, resolvedUnit);
-
-  // Build the workspace and fix context needed by the correction producer.
-  final workspace = DartChangeWorkspace([resolvedUnit.session]);
-  final fixContext = DartFixContext(
-    instrumentationService: InstrumentationService.NULL_SERVICE,
-    workspace: workspace,
-    libraryResult: resolvedLibrary,
-    unitResult: resolvedUnit,
-    error: diagnostic,
-  );
+  // The rule's fix generators; the context-building lives in the shared
+  // runner so this single-finding path and the bulk "Fix All" path can
+  // never compute a fix differently.
+  final generators = fixGeneratorsFor(diag.ruleName);
+  if (generators.isEmpty) return const [];
 
   final actions = <Map<String, dynamic>>[];
   // Run each fix generator for this rule.
-  for (final generator in rule.fixGenerators) {
+  for (final generator in generators) {
     try {
-      final context = CorrectionProducerContext.createResolved(
-        libraryResult: resolvedLibrary,
-        unitResult: resolvedUnit,
-        dartFixContext: fixContext,
-        diagnostic: diagnostic,
-        selectionOffset: diag.offset,
-        selectionLength: diag.length,
+      final fix = await runFixGenerator(
+        generator,
+        diag,
+        resolvedUnit,
+        resolvedLibrary,
       );
-
-      final producer = generator(context: context);
-      final builder = ChangeBuilder(session: resolvedUnit.session);
-      await producer.compute(builder);
-
-      final sourceChange = builder.sourceChange;
-      if (sourceChange.edits.isEmpty) continue;
+      // Null = the fix declined this code shape; offer the others.
+      if (fix == null) continue;
 
       // Convert analyzer SourceChange to LSP CodeAction with WorkspaceEdit.
-      // Use the fix kind message if the source change has no message.
-      final fixKind = producer.fixKind;
-      final title = sourceChange.message.isNotEmpty
-          ? sourceChange.message
-          : fixKind?.message ?? diag.ruleName;
-      final lspEdits = await _sourceChangeToWorkspaceEdit(sourceChange);
+      final title = fix.title;
+      final lspEdits = await _sourceChangeToWorkspaceEdit(fix.change);
       actions.add({
         'title': title,
         'kind': 'quickfix',
@@ -1409,23 +1419,6 @@ Future<List<Map<String, dynamic>>> _fixActionsFor(
     }
   }
   return actions;
-}
-
-/// Builds an analyzer [Diagnostic] from a [ScanDiagnostic] for use in
-/// the correction producer context. The diagnostic carries the offset,
-/// length, and code so the fix producer can locate the covering AST node.
-Diagnostic _buildDiagnostic(
-  ScanDiagnostic diag,
-  ResolvedUnitResult unitResult,
-) {
-  return Diagnostic.forValues(
-    source: unitResult.libraryFragment.source,
-    offset: diag.offset,
-    length: diag.length,
-    diagnosticCode: _ScanDiagnosticCode(diag.ruleName, diag.severity),
-    message: diag.problemMessage ?? diag.ruleName,
-    correctionMessage: diag.correctionMessage,
-  );
 }
 
 /// Converts an analyzer SourceChange to an LSP WorkspaceEdit map. Each
@@ -1460,8 +1453,8 @@ Future<Map<String, dynamic>> _sourceChangeToWorkspaceEdit(
       final endOffset = startOffset + edit.length;
       textEdits.add({
         'range': {
-          'start': _offsetToPosition(content, startOffset),
-          'end': _offsetToPosition(content, endOffset),
+          'start': offsetToLspPosition(content, startOffset),
+          'end': offsetToLspPosition(content, endOffset),
         },
         'newText': edit.replacement,
       });
@@ -1476,54 +1469,185 @@ Future<Map<String, dynamic>> _sourceChangeToWorkspaceEdit(
   return {'documentChanges': documentChanges};
 }
 
-/// Converts a byte offset to an LSP Position {line, character} by counting
-/// newlines in [content] up to [offset].
-Map<String, int> _offsetToPosition(String content, int offset) {
-  var line = 0;
-  var lastNewline = -1;
-  final clampedOffset = offset.clamp(0, content.length);
-  for (var i = 0; i < clampedOffset; i++) {
-    if (content.codeUnitAt(i) == 10) {
-      // \n
-      line++;
-      lastNewline = i;
+// ---------------------------------------------------------------------------
+// Bulk quick fixes (saropa/bulkFixSummary, saropa/bulkFixCollect)
+// ---------------------------------------------------------------------------
+
+/// Counts fixable findings for the "Fix All" confirmation prompt.
+///
+/// Params: `uris` (optional list; absent = every file with cached
+/// diagnostics) and `rule` (optional rule-name filter). A listed file with
+/// no cached diagnostics is analyzed first, so "Fix All in This File" works
+/// on a file the workspace scan has not reached yet.
+///
+/// Response: `ready` (false while the analyzer warms up), `fixes`, `files`
+/// (URIs holding at least one fixable finding), `byRule` (rule -> count),
+/// `withoutFix` (findings in scope whose rule has no quick fix) and
+/// `analyzedFiles` (how many files the server holds results for, so the
+/// client can say the count covers analyzed files only).
+Future<Map<String, Object?>> _handleBulkFixSummary(
+  Map<String, dynamic> params,
+) async {
+  if (_collection == null) {
+    return {'ready': false, 'warmingUp': _collectionBuilding};
+  }
+  final rule = params['rule'] as String?;
+  final uris = _paramUris(params);
+  for (final uri in uris ?? const <String>[]) {
+    if (_fileDiagnostics.containsKey(lspDocumentKey(uri))) continue;
+    await _analyzeFile({
+      'textDocument': {'uri': uri},
+    });
+  }
+  final keys = uris?.map(lspDocumentKey).toList() ?? _fileDiagnostics.keys;
+  final files = <String>[];
+  final byRule = <String, int>{};
+  var fixes = 0;
+  var withoutFix = 0;
+  for (final key in keys) {
+    final inScope = (_fileDiagnostics[key] ?? const <ScanDiagnostic>[])
+        .where((d) => rule == null || d.ruleName == rule)
+        .toList();
+    final fixable = fixableDiagnostics(inScope);
+    withoutFix += inScope.length - fixable.length;
+    if (fixable.isEmpty) continue;
+    files.add(key);
+    fixes += fixable.length;
+    for (final d in fixable) {
+      byRule[d.ruleName] = (byRule[d.ruleName] ?? 0) + 1;
     }
   }
-  return {'line': line, 'character': clampedOffset - lastNewline - 1};
+  return {
+    'ready': true,
+    'fixes': fixes,
+    'files': files,
+    'byRule': byRule,
+    'withoutFix': withoutFix,
+    'analyzedFiles': _fileDiagnostics.length,
+  };
 }
 
-/// Minimal DiagnosticCode wrapping a scan rule name so we can construct
-/// a Diagnostic for the CorrectionProducerContext. Only severity and type
-/// matter for fix dispatch — the rest is pass-through.
-class _ScanDiagnosticCode extends DiagnosticCode {
-  _ScanDiagnosticCode(String ruleName, String severityStr)
-    : _severity = _parseSeverity(severityStr),
-      super(
-        name: ruleName,
-        problemMessage: ruleName,
-        uniqueName: 'saropa_lints.$ruleName',
-      );
-
-  /// Converts a ScanDiagnostic severity string to the analyzer enum.
-  static DiagnosticSeverity _parseSeverity(String s) {
-    return switch (s.toUpperCase()) {
-      'ERROR' => DiagnosticSeverity.ERROR,
-      'WARNING' => DiagnosticSeverity.WARNING,
-      'INFO' => DiagnosticSeverity.INFO,
-      _ => DiagnosticSeverity.WARNING,
-    };
+/// Computes the first working fix per fixable finding in `uris` (optionally
+/// only `rule`), resolves overlaps within the batch, and returns
+/// `candidates` (wire shape in bulk_fix_lsp_json.dart) and `skipped`
+/// (rule, uri, line, reason). Ignore-comment actions are never part of
+/// this path: only rule fix generators are run.
+Future<Map<String, Object?>> _handleBulkFixCollect(
+  Map<String, dynamic> params,
+) async {
+  final collection = _collection;
+  if (collection == null) {
+    return {'ready': false, 'candidates': const [], 'skipped': const []};
   }
+  final rule = params['rule'] as String?;
+  final candidates = <BulkFixCandidate>[];
+  final skipped = <BulkFixSkip>[];
+  // Disk text per normalized path, read once: the unsaved-buffer check
+  // and the offset-to-position conversion must see the same content.
+  final contents = <String, String>{};
+  for (final uri in _paramUris(params) ?? const <String>[]) {
+    await _refreshIfStale(uri);
+    final diags = fixableDiagnostics(
+      _fileDiagnostics[lspDocumentKey(uri)] ?? const [],
+      ruleFilter: rule,
+    );
+    if (diags.isEmpty) continue;
+    final path = _fileUriToPath(uri);
+    final disk = await _readContentIfSaved(uri, path);
+    if (disk == null) {
+      // Unsaved buffer (or unreadable file): disk-based edits could land
+      // on the wrong lines, so every finding here is reported, not fixed.
+      skipped.addAll(skipAllFindings(diags, BulkFixSkipReason.unsavedBuffer));
+      continue;
+    }
+    contents[p.normalize(path)] = disk;
+    final result = await collectFileFixes(
+      collection: collection,
+      filePath: path,
+      diagnostics: diags,
+      onError: _logTrace,
+    );
+    candidates.addAll(result.candidates);
+    skipped.addAll(result.skipped);
+    // Yield between files so queued notifications are not starved.
+    await Future<void>.delayed(Duration.zero);
+  }
+  return _bulkCollectResponse(candidates, skipped, contents);
+}
 
-  /// Maps the scan diagnostic's severity string to the analyzer's enum.
-  /// Defaults to WARNING for unknown values — doesn't affect which fix
-  /// is generated, but keeps the Diagnostic metadata consistent.
-  final DiagnosticSeverity _severity;
+/// Plans [candidates] (overlap -> skipped) and serializes the result.
+Map<String, Object?> _bulkCollectResponse(
+  List<BulkFixCandidate> candidates,
+  List<BulkFixSkip> skipped,
+  Map<String, String> contents,
+) {
+  final plan = planBulkFixes(candidates);
+  final all = [...skipped, ...plan.skipped];
+  final out = <Map<String, Object?>>[];
+  for (final c in plan.accepted) {
+    final json = candidateToJson(c, (path) => _diskText(contents, path));
+    if (json != null) {
+      out.add(json);
+    } else {
+      // A cross-file edit into a file that cannot be read: not applicable.
+      all.add(
+        BulkFixSkip(
+          ruleName: c.ruleName,
+          filePath: c.filePath,
+          line: c.line,
+          reason: BulkFixSkipReason.unresolved,
+        ),
+      );
+    }
+  }
+  _log('bulkFixCollect: ${out.length} fix(es), ${all.length} skipped');
+  return {
+    'ready': true,
+    'candidates': out,
+    'skipped': all.map(skipToJson).toList(),
+  };
+}
 
-  @override
-  DiagnosticSeverity get severity => _severity;
+/// Disk text of [path] from [contents], reading (and caching) files a fix
+/// edits that were not themselves in the batch. Null when unreadable.
+String? _diskText(Map<String, String> contents, String path) {
+  final key = p.normalize(path);
+  final cached = contents[key];
+  if (cached != null) return cached;
+  try {
+    return contents[key] = File(key).readAsStringSync();
+  } on Object {
+    return null;
+  }
+}
 
-  @override
-  DiagnosticType get type => DiagnosticType.LINT;
+/// Re-analyzes [uri] when its cached diagnostics are missing or older than
+/// the file on disk. Without this, a file changed outside the editor would
+/// get fixes computed from stale offsets.
+Future<void> _refreshIfStale(String uri) async {
+  final key = lspDocumentKey(uri);
+  final stamp = _analyzedMtimes[key];
+  DateTime? current;
+  try {
+    current = await File(_fileUriToPath(uri)).lastModified();
+  } on Object {
+    // Deleted or unreadable: nothing to refresh; the collector reports it.
+    return;
+  }
+  if (stamp != null && stamp == current && _fileDiagnostics.containsKey(key)) {
+    return;
+  }
+  await _analyzeFile({
+    'textDocument': {'uri': uri},
+  });
+}
+
+/// The `uris` string list from bulk-fix params, or null when absent (the
+/// whole-workspace scope). Non-string entries are dropped.
+List<String>? _paramUris(Map<String, dynamic> params) {
+  final raw = params['uris'];
+  if (raw is! List) return null;
+  return raw.whereType<String>().toList();
 }
 
 // ---------------------------------------------------------------------------

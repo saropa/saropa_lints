@@ -205,6 +205,9 @@ import type { ExtensionHostMemory } from './systemHealth/types';
 import type { DartProcessSnapshot, HealthAssessment } from './systemHealth/types';
 import { HealthTrigger } from './systemHealth/types';
 import { SaropaLspClient } from './debug/saropaLspClient';
+// Fix All: bulk saropa_lints quick fixes through the Refactor Preview.
+import { registerBulkFixCommands } from './bulkFix/bulkFixCommands';
+import { SaropaBulkFixProvider } from './bulkFix/saropaBulkFixProvider';
 import { setScanProgressProvider, waitForScanToSettle } from './analysisToastProgress';
 import type { EngineStatus } from './systemHealth/engineCardsHtml';
 import {
@@ -1772,6 +1775,12 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
       if (lspClient) { await lspClient.restart(); }
     }),
   );
+
+  // ── Fix All (bulk quick fixes) ──
+  // Fixes come from the LSP server, so the provider reads `lspClient` lazily:
+  // the variable is replaced on every start/stop, and a stopped server must
+  // produce the "start the server" message rather than a stale client call.
+  registerBulkFixCommands(context, new SaropaBulkFixProvider(() => lspClient));
 
   // ── Diagnostic engine status (Health Panel "Engines" section) ──────────
   // Shows status + toggle controls for the three diagnostic engines. Used
