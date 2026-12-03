@@ -7,6 +7,9 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/line_info.dart';
 
+import '../../fixes/stylistic/add_override_to_redeclaration_fix.dart';
+import '../../fixes/stylistic/concatenation_to_interpolation_fix.dart';
+import '../../fixes/stylistic/use_truncating_division_fix.dart';
 import '../../comment_utils.dart';
 import '../../literal_context_utils.dart';
 import '../../saropa_lint_rule.dart';
@@ -4999,6 +5002,13 @@ class PreferAdjacentStringsRule extends SaropaLintRule {
 class PreferInterpolationToComposeRule extends SaropaLintRule {
   PreferInterpolationToComposeRule() : super(code: _code);
 
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ConcatenationToInterpolationFix(context: context),
+  ];
+
   @override
   LintImpact get impact => LintImpact.info;
 
@@ -5210,6 +5220,13 @@ class NoRuntimeTypeToStringRule extends SaropaLintRule {
 class UseTruncatingDivisionRule extends SaropaLintRule {
   UseTruncatingDivisionRule() : super(code: _code);
 
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseTruncatingDivisionFix(context: context),
+  ];
+
   @override
   LintImpact get impact => LintImpact.info;
 
@@ -5387,6 +5404,13 @@ class DuplicateIgnoreRule extends SaropaLintRule {
 /// ```
 class AnnotateRedeclaresRule extends SaropaLintRule {
   AnnotateRedeclaresRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddOverrideToRedeclarationFix(context: context),
+  ];
 
   @override
   LintImpact get impact => LintImpact.info;

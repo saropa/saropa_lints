@@ -22,6 +22,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../../fixes/common/replace_node_fix.dart';
 import '../../import_utils.dart';
+import '../../fixes/packages/package_specific/add_awesome_entry_point_pragma_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 /// Named arguments accepted by `AwesomeNotifications().setListeners(...)`.
@@ -89,7 +90,7 @@ BlockFunctionBody? _enclosingBlock(AstNode node) {
 
 /// Flags an instance (non-static) method passed as a `setListeners` handler.
 ///
-/// Since: v4.17.0 | Rule version: v1
+/// Since: v4.17.0 | Rule version: v2
 ///
 /// `AwesomeNotifications().setListeners(...)` requires all handler arguments to
 /// be either top-level functions or **static** class methods. When an instance
@@ -137,7 +138,7 @@ class AwesomeNotificationsNonStaticListenerRule extends SaropaLintRule {
         ' package requires all handler arguments to be static class methods or'
         ' top-level functions. Passing an instance method causes a runtime log'
         ' error ("is not a valid global or static method") and the handler never'
-        ' runs — background notifications are silently lost. {v1}',
+        ' runs — background notifications are silently lost. {v2}',
     correctionMessage:
         'Make the handler method static (and add @pragma(\'vm:entry-point\')'
         ' to prevent tree-shaking in release builds), or convert it to a'
@@ -164,8 +165,10 @@ class AwesomeNotificationsNonStaticListenerRule extends SaropaLintRule {
         final method = _resolveToMethod(expr, node);
         if (method == null) continue;
 
-        // Top-level functions (parent is CompilationUnit) are always valid.
-        if (method.parent is! ClassDeclaration) continue;
+        // Top-level functions are always valid. A method's direct parent is the
+        // class BODY node, so a `parent` test never matched and the rule never
+        // reported; search ancestors instead.
+        if (method.thisOrAncestorOfType<ClassDeclaration>() == null) continue;
 
         // Instance (non-static) methods are the violation.
         if (!method.isStatic) {
@@ -292,7 +295,7 @@ class AwesomeNotificationsHandlerWrongParameterTypeRule extends SaropaLintRule {
 
 /// Flags a static handler in a class that lacks `@pragma('vm:entry-point')`.
 ///
-/// Since: v4.17.0 | Rule version: v1
+/// Since: v4.17.0 | Rule version: v2
 ///
 /// The AOT tree-shaker removes Dart symbols that are not reachable through the
 /// normal call graph unless preserved by `@pragma('vm:entry-point')`. A static
@@ -334,6 +337,12 @@ class AwesomeNotificationsMissingPragmaAnnotationRule extends SaropaLintRule {
   @override
   RuleCost get cost => RuleCost.medium;
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddAwesomeEntryPointPragmaFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'awesome_notifications_missing_pragma_annotation',
     '[awesome_notifications_missing_pragma_annotation] A static class method is'
@@ -343,7 +352,7 @@ class AwesomeNotificationsMissingPragmaAnnotationRule extends SaropaLintRule {
         ' annotation, background notifications are received by the native layer'
         ' but no Dart handler executes — the failure is silent in release mode.'
         ' The awesome_notifications README explicitly requires this annotation for'
-        ' all static handlers. {v1}',
+        ' all static handlers. {v2}',
     correctionMessage:
         'Add @pragma(\'vm:entry-point\') on the line immediately before the'
         ' static handler method declaration to prevent the tree-shaker from'
@@ -369,7 +378,9 @@ class AwesomeNotificationsMissingPragmaAnnotationRule extends SaropaLintRule {
         if (method == null) continue;
 
         // Top-level functions (not inside a ClassDeclaration) are exempt.
-        if (method.parent is! ClassDeclaration) continue;
+        // The direct parent of a method is the class BODY node, so a `parent`
+        // test never matched and the rule never reported; search ancestors.
+        if (method.thisOrAncestorOfType<ClassDeclaration>() == null) continue;
 
         // Non-static instance methods are a different rule; skip here to
         // avoid double-reporting when both rules are active.
@@ -987,6 +998,10 @@ MethodDeclaration? _resolveToMethod(Expression expr, AstNode context) {
   final unit = _compilationUnit(context);
   if (unit == null) return null;
 
+  // A bare name can only mean a method of the class around the call; matching a
+  // same-named method in an unrelated class would report a valid handler.
+  final enclosing = context.thisOrAncestorOfType<ClassDeclaration>();
+
   for (final decl in unit.declarations) {
     if (decl is FunctionDeclaration && className == null) {
       // Top-level function match.
@@ -998,6 +1013,7 @@ MethodDeclaration? _resolveToMethod(Expression expr, AstNode context) {
       // ClassDeclaration.name / .members are not on the package-pinned type,
       // so use nameToken / bodyMembers (lib/src/analyzer_compat.dart).
       if (className != null && decl.nameToken.lexeme != className) continue;
+      if (className == null && decl != enclosing) continue;
       for (final member in decl.bodyMembers) {
         if (member is MethodDeclaration && member.name.lexeme == methodName) {
           return member;

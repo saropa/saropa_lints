@@ -6,6 +6,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/source_range.dart';
 
+import '../../fixes/config/replace_always_throws_with_never_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 // =============================================================================
@@ -418,6 +419,13 @@ class PreferNeverOverAlwaysThrowsRule extends SaropaLintRule {
       reporter.atNode(node);
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ReplaceAlwaysThrowsWithNeverFix(context: context),
+  ];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

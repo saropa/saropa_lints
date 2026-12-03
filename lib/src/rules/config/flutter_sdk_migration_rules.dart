@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/source/source_range.dart';
 
+import '../../fixes/config/flutter_sdk_interop_migration_fixes.dart';
 import '../../saropa_lint_rule.dart';
 import 'migration_rule_source_utils.dart' as migration_src;
 
@@ -645,6 +646,13 @@ class _RemoveAppbarBackwardsCompatibilityFix extends SaropaFixProducer {
 class PreferTypeSyncOverIsLinkSyncRule extends SaropaLintRule {
   PreferTypeSyncOverIsLinkSyncRule() : super(code: _code);
 
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseTypeSyncForLinkCheckFix(context: context),
+  ];
+
   @override
   LintImpact get impact => LintImpact.warning;
 
@@ -1023,6 +1031,13 @@ class _PreferScrollbarThemeOfFix extends SaropaFixProducer {
 class AvoidLegacyJsBooleanReturnAssumptionsRule extends SaropaLintRule {
   AvoidLegacyJsBooleanReturnAssumptionsRule() : super(code: _code);
 
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RemoveLegacyJsBooleanToDartFix(context: context),
+  ];
+
   static const Set<String> _targetMembers = {'typeofEquals', 'instanceof'};
 
   @override
@@ -1105,6 +1120,13 @@ class AvoidLegacyJsBooleanReturnAssumptionsRule extends SaropaLintRule {
 /// `JSString`. Call sites should pass plain Dart strings.
 class PreferStringForTypeofEqualsRule extends SaropaLintRule {
   PreferStringForTypeofEqualsRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapToJsStringArgumentFix(context: context),
+  ];
 
   @override
   LintImpact get impact => LintImpact.warning;
@@ -1189,6 +1211,13 @@ class PreferStringForTypeofEqualsRule extends SaropaLintRule {
 /// `JSNumber`. Length values should now be plain Dart integers.
 class PreferIntForJsarrayWithLengthRule extends SaropaLintRule {
   PreferIntForJsarrayWithLengthRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapToJsIntArgumentFix(context: context),
+  ];
 
   @override
   LintImpact get impact => LintImpact.warning;

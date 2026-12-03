@@ -18,6 +18,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:meta/meta.dart';
 
+import '../../fixes/stylistic/concatenation_to_interpolation_fix.dart';
 import '../../analyzer_metadata_compat_utils.dart';
 import '../../literal_context_utils.dart';
 import '../../banned_usage_config.dart' as banned_usage_config;
@@ -4361,6 +4362,13 @@ class AvoidEmptyBuildWhenRule extends SaropaLintRule {
 /// ```
 class AvoidMissingInterpolationRule extends SaropaLintRule {
   AvoidMissingInterpolationRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ConcatenationToInterpolationFix(context: context),
+  ];
 
   @override
   LintImpact get impact => LintImpact.warning;

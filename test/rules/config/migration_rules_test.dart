@@ -270,10 +270,10 @@ void main() {
       expect(rule.code.correctionMessage, contains('PanAxis'));
     });
 
-    test('has no quick fix (value transformation needed)', () {
-      final rule = PreferPanAxisRule();
-      // No auto-fix: bool → PanAxis enum transformation
-      expect(rule.fixGenerators, isEmpty);
+    test('has one quick fix', () {
+      // The fix declines values it cannot map to a PanAxis; rewrites are
+      // covered by test/scan/quick_fix_batch3_sdk_test.dart.
+      expect(PreferPanAxisRule().fixGenerators, hasLength(1));
     });
 
     test('rule metadata is correct', () {

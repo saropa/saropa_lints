@@ -8,6 +8,7 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
+import '../../fixes/freezed/add_freezed_private_constructor_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/freezed/remove_json_serializable_fix.dart';
 
@@ -268,6 +269,12 @@ class RequireFreezedPrivateConstructorRule extends SaropaLintRule {
 
   @override
   RuleCost get cost => RuleCost.medium;
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddFreezedPrivateConstructorFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'require_freezed_private_constructor',

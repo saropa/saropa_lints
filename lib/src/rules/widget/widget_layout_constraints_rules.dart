@@ -16,6 +16,9 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/widget_layout/replace_container_with_transform_fix.dart';
+import '../../fixes/widget_layout/shorten_edge_insets_constructor_fix.dart';
+import '../../fixes/widget_layout/replace_border_all_with_from_border_side_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/widget_layout/replace_container_with_sized_box_fix.dart';
 import '../../fixes/widget_layout/prefer_sized_box_square_fix.dart';
@@ -737,6 +740,13 @@ class PreferCorrectEdgeInsetsConstructorRule extends SaropaLintRule {
       reporter.atNode(node);
     }
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ShortenEdgeInsetsConstructorFix(context: context),
+  ];
 }
 
 /// Warns when Hero widget is used without defining heroTag.
@@ -803,7 +813,25 @@ class AvoidBorderAllRule extends SaropaLintRule {
 
       reporter.atNode(node);
     });
+
+    // Resolved analysis rewrites `Border.all` into a constructor call;
+    // the invocation visitor above only sees unresolved source.
+    context.addInstanceCreationExpression((InstanceCreationExpression node) {
+      final ConstructorName constructor = node.constructorName;
+      if (constructor.type.importPrefix != null) return;
+      if (constructor.type.name.lexeme != 'Border') return;
+      if (constructor.name?.name != 'all') return;
+
+      reporter.atNode(node);
+    });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ReplaceBorderAllWithFromBorderSideFix(context: context),
+  ];
 }
 
 // =============================================================================
@@ -4838,6 +4866,13 @@ class PreferTransformOverContainerRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ReplaceContainerWithTransformFix(context: context),
+  ];
 }
 
 /// Framework widgets that give a `Stack` child positioned parent data. Such a

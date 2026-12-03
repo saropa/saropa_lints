@@ -6,6 +6,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/common/remove_named_argument_fix.dart';
 import '../../fixes/test/replace_expect_with_expect_later_fix.dart';
 import '../../fixes/test/replace_misused_test_matcher_fix.dart';
 import '../../saropa_lint_rule.dart';
@@ -3961,6 +3962,13 @@ class AvoidFocusedTestsRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RemoveNamedArgumentFix(context: context),
+  ];
 }
 
 /// Warns when a test is disabled via `skip:` (test/testWidgets/group) or a

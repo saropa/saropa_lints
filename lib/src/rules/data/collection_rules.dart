@@ -18,6 +18,8 @@ import '../../fixes/collection/use_contains_key_fix.dart';
 import '../../fixes/collection/use_last_fix.dart';
 import '../../fixes/collection/use_where_or_null_fix.dart';
 import '../../early_exit_guard_utils.dart';
+import '../../fixes/collection/prefer_add_all_fix.dart';
+import '../../fixes/collection/use_null_aware_element_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/collection/use_contains_fix.dart';
 import '../../fixes/collection/replace_unnecessary_collection_wrapper_fix.dart';
@@ -2340,6 +2342,12 @@ class PreferAddAllRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        PreferAddAllFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'prefer_add_all',
     '[prefer_add_all] Looping with forEach or for-in to call add() one element at a time is verbose and slower than addAll(), which can pre-allocate capacity and copy elements in bulk. This pattern also obscures the intent of batch insertion. {v4}',
@@ -3576,6 +3584,12 @@ class PreferNullAwareElementsRule extends SaropaLintRule {
 
   @override
   bool get usesTypeResolution => true;
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseNullAwareElementFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'prefer_null_aware_elements',

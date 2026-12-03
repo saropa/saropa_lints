@@ -18,9 +18,15 @@ import 'package:test/test.dart';
 /// reframe them as actionable warnings, but they share metadata: every
 /// rule is `errorSeverity: ERROR`, `RuleType.bug`, `LintImpact.medium`,
 /// and ships without an auto-fix (the right repair depends on author
-/// intent, not a mechanical rewrite). The shared-metadata group below
-/// pins those invariants for the whole file.
+/// intent, not a mechanical rewrite) except the two misplaced-annotation
+/// rules, where deleting the annotation is mechanical.
 void main() {
+  // Rules whose repair is removing an annotation, so they carry a quick fix.
+  const rulesWithAnnotationFix = <String>{
+    'invalid_literal_annotation',
+    'invalid_non_virtual_annotation',
+  };
+
   const ruleNames = <String>{
     'duplicate_constructor_declarations',
     'conflicting_constructor_and_static_member',
@@ -56,25 +62,30 @@ void main() {
       );
     }
 
-    test('each rule: bug, medium impact, no patterns, no auto-fix', () {
-      final rules = <SaropaLintRule>[
-        DuplicateConstructorRule(),
-        ConflictingConstructorAndStaticMemberRule(),
-        FieldInitializerRedirectingConstructorRule(),
-        InvalidSuperFormalParameterLocationRule(),
-        IllegalConcreteEnumMemberRule(),
-        InvalidLiteralAnnotationRule(),
-        InvalidNonVirtualAnnotationRule(),
-        AbstractFieldInitializerRule(),
-        UndefinedEnumConstructorRule(),
-      ];
-      for (final r in rules) {
-        expect(r.impact, LintImpact.warning, reason: r.code.lowerCaseName);
-        expect(r.ruleType, RuleType.bug, reason: r.code.lowerCaseName);
-        expect(r.requiredPatterns, isNull, reason: r.code.lowerCaseName);
-        expect(r.fixGenerators, isEmpty, reason: r.code.lowerCaseName);
-      }
-    });
+    test(
+      'each rule: bug, medium impact, no patterns, fixes where mechanical',
+      () {
+        final rules = <SaropaLintRule>[
+          DuplicateConstructorRule(),
+          ConflictingConstructorAndStaticMemberRule(),
+          FieldInitializerRedirectingConstructorRule(),
+          InvalidSuperFormalParameterLocationRule(),
+          IllegalConcreteEnumMemberRule(),
+          InvalidLiteralAnnotationRule(),
+          InvalidNonVirtualAnnotationRule(),
+          AbstractFieldInitializerRule(),
+          UndefinedEnumConstructorRule(),
+        ];
+        for (final r in rules) {
+          expect(r.impact, LintImpact.warning, reason: r.code.lowerCaseName);
+          expect(r.ruleType, RuleType.bug, reason: r.code.lowerCaseName);
+          expect(r.requiredPatterns, isNull, reason: r.code.lowerCaseName);
+          final name = r.code.lowerCaseName;
+          final fixCount = rulesWithAnnotationFix.contains(name) ? 1 : 0;
+          expect(r.fixGenerators, hasLength(fixCount), reason: name);
+        }
+      },
+    );
 
     test(
       'native-shape violations: analyzer ERROR severity (matches SDK compile errors)',
@@ -111,14 +122,15 @@ void main() {
   });
 
   group('rulesWithFixes and registration', () {
-    test(
-      'compile_time_syntax rules have no auto-fixes registered (shape-only)',
-      () {
-        for (final n in ruleNames) {
-          expect(rulesWithFixes.contains(n), isFalse, reason: n);
-        }
-      },
-    );
+    test('only the misplaced-annotation rules register auto-fixes', () {
+      // rulesWithFixes fills during registration, so ask each rule.
+      for (final rule in getRulesFromRegistry(ruleNames)) {
+        final n = rule.code.lowerCaseName;
+        final hasFix = rule.fixGenerators.isNotEmpty;
+        expect(hasFix, rulesWithAnnotationFix.contains(n), reason: n);
+        if (!hasFix) expect(rulesWithFixes.contains(n), isFalse, reason: n);
+      }
+    });
   });
 
   group('Compile-time syntax rules - Rule Instantiation', () {

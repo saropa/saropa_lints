@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/config/replace_delete_event_is_directory_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 // =============================================================================
@@ -47,8 +48,8 @@ bool _isFileSystemDeleteEventFromDartIo(DartType? type) {
 /// `FileSystemEntity`, `FileSystemCreateEvent`, user-defined classes) is not
 /// flagged.
 ///
-/// **Quick fix:** none — the caller must decide whether to remove the
-/// condition or restructure the logic.
+/// **Quick fix available:** replaces the read with `false` when the receiver is
+/// a local or parameter; restructuring the condition is left to the caller.
 ///
 /// **BAD:**
 /// ```dart
@@ -68,6 +69,13 @@ bool _isFileSystemDeleteEventFromDartIo(DartType? type) {
 class AvoidDeprecatedFileSystemDeleteEventIsDirectoryRule
     extends SaropaLintRule {
   AvoidDeprecatedFileSystemDeleteEventIsDirectoryRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ReplaceDeleteEventIsDirectoryFix(context: context),
+  ];
 
   @override
   LintImpact get impact => LintImpact.info;

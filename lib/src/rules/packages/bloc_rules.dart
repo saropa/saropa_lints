@@ -10,6 +10,7 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../../fixes/packages/bloc/use_context_read_watch_fix.dart';
 import '../../fixes/packages/bloc/remove_bloc_event_in_constructor_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../target_matcher_utils.dart';
@@ -5334,6 +5335,13 @@ class PreferBlocExtensionsRule extends SaropaLintRule {
       reporter.atNode(node.methodName, code);
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseContextReadWatchFix(context: context),
+  ];
 }
 
 /// Flags the `mapEventToState` override, removed in bloc 8.0.0.

@@ -10,6 +10,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/testing_best_practices/use_specific_matcher_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/testing_best_practices/suggest_test_description_fix.dart';
 import '../../fixes/testing_best_practices/wrap_with_material_app_fix.dart';
@@ -1690,6 +1691,13 @@ class PreferMatcherOverEqualsRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseSpecificMatcherFix(context: context),
+  ];
 }
 
 /// Warns when widget tests don't wrap with MaterialApp/Scaffold.

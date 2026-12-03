@@ -7,6 +7,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import '../../comment_utils.dart';
 import '../../fixes/stylistic/capitalize_comment_fix.dart';
 import '../../fixes/stylistic/prefer_wildcard_for_unused_param_fix.dart';
+import '../../fixes/core/rename_catch_parameter_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 /// Warns when a getter name starts with 'get'.
@@ -1545,6 +1546,12 @@ class PreferCorrectErrorNameRule extends SaropaLintRule {
 
   @override
   RuleCost get cost => RuleCost.medium;
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RenameCatchParameterFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'prefer_correct_error_name',

@@ -31,6 +31,7 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/architecture/remove_invalid_meta_annotation_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 // ---------------------------------------------------------------------------
@@ -538,6 +539,12 @@ class InvalidLiteralAnnotationRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RemoveInvalidLiteralAnnotationFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'invalid_literal_annotation',
     '[invalid_literal_annotation] The package:meta `literal` annotation is only meaningful on const constructors. Applying it elsewhere is invalid. {v1}',
@@ -586,6 +593,12 @@ class InvalidNonVirtualAnnotationRule extends SaropaLintRule {
 
   @override
   bool get usesTypeResolution => true;
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RemoveInvalidNonVirtualAnnotationFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'invalid_non_virtual_annotation',

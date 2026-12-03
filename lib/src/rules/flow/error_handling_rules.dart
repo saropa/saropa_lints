@@ -12,6 +12,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 
+import '../../fixes/error_handling/add_on_object_to_bare_catch_fix.dart';
 import '../../analyzer_metadata_compat_utils.dart';
 import '../../catch_body_logging_utils.dart';
 import '../../async_context_utils.dart' show isMapRemoveCall;
@@ -1549,6 +1550,13 @@ class _UiErrorDisplayVisitor extends RecursiveAstVisitor<void> {
 /// **Quick fix available:** Adds `on Object` before bare catch.
 class AvoidCatchAllRule extends SaropaLintRule {
   AvoidCatchAllRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddOnObjectToBareCatchFix(context: context),
+  ];
 
   /// Significant issue. Address when count exceeds 10.
   @override

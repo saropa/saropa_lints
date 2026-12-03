@@ -12,6 +12,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/packages/provider/add_provider_type_argument_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/packages/provider/remove_listen_false_fix.dart';
 
@@ -1776,6 +1777,13 @@ class RequireProviderGenericTypeRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddProviderTypeArgumentFix(context: context),
+  ];
 }
 
 /// Warns when Provider.of or context.read/watch is used in initState.

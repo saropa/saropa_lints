@@ -93,11 +93,17 @@ void main() {
       },
     );
 
+    // The fix annotates the handler; its edits are covered by
+    // test/scan/quick_fix_batch1_misc_test.dart.
+    test('AwesomeNotificationsMissingPragmaAnnotationRule has one fix', () {
+      final rule = AwesomeNotificationsMissingPragmaAnnotationRule();
+      expect(rule.fixGenerators, hasLength(1));
+    });
+
     test('Rules without quick fixes have empty fixGenerators', () {
       final rulesWithoutFixes = [
         AwesomeNotificationsNonStaticListenerRule(),
         AwesomeNotificationsHandlerWrongParameterTypeRule(),
-        AwesomeNotificationsMissingPragmaAnnotationRule(),
         AwesomeNotificationsUndeclaredChannelKeyRule(),
         AwesomeNotificationsCreateWithoutPermissionCheckRule(),
         AwesomeNotificationsListenersBeforeDisplayRule(),

@@ -6,6 +6,7 @@ import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/source_range.dart';
 
+import '../../fixes/config/prefer_pan_axis_fix.dart';
 import '../../fixes/config/prefer_dropdown_menu_item_button_opacity_animation_field_fix.dart';
 import '../../fixes/config/replace_asset_manifest_json_fix.dart';
 import '../../fixes/type/remove_null_assertion_fix.dart';
@@ -1118,6 +1119,13 @@ class PreferContextMenuBuilderRule extends SaropaLintRule {
 class PreferPanAxisRule extends SaropaLintRule {
   PreferPanAxisRule() : super(code: _code);
 
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        PreferPanAxisFix(context: context),
+  ];
+
   @override
   LintImpact get impact => LintImpact.warning;
 
@@ -1171,9 +1179,6 @@ class PreferPanAxisRule extends SaropaLintRule {
       }
     });
   }
-
-  // No auto-fix: the value transformation (bool → PanAxis enum) requires
-  // context-dependent replacement that is not safe to automate.
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

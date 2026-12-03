@@ -7,6 +7,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/async/specify_future_value_type_fix.dart';
 import '../../early_exit_guard_utils.dart';
 import '../../async_context_utils.dart'
     show awaitConfinedToExitingBranches, containsAwait, isMapRemoveCall;
@@ -1188,6 +1189,13 @@ class PreferCorrectStreamReturnTypeRule extends SaropaLintRule {
 /// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v5
 class PreferSpecifyingFutureValueTypeRule extends SaropaLintRule {
   PreferSpecifyingFutureValueTypeRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        SpecifyFutureValueTypeFix(context: context),
+  ];
 
   /// Significant issue. Address when count exceeds 10.
   @override

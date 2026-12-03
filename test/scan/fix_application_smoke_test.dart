@@ -25,6 +25,39 @@
 /// Uses `// LINT` markers and `example/` fixtures per CONTRIBUTING.md.
 library;
 
+import 'dart:io';
+
+import 'package:saropa_lints/src/fixes/architecture/remove_invalid_meta_annotation_fix.dart';
+import 'package:saropa_lints/src/fixes/async/specify_future_value_type_fix.dart';
+import 'package:saropa_lints/src/fixes/collection/prefer_add_all_fix.dart';
+import 'package:saropa_lints/src/fixes/collection/use_null_aware_element_fix.dart';
+import 'package:saropa_lints/src/fixes/config/flutter_sdk_interop_migration_fixes.dart';
+import 'package:saropa_lints/src/fixes/config/prefer_pan_axis_fix.dart';
+import 'package:saropa_lints/src/fixes/config/replace_always_throws_with_never_fix.dart';
+import 'package:saropa_lints/src/fixes/config/replace_delete_event_is_directory_fix.dart';
+import 'package:saropa_lints/src/fixes/config/replace_network_interface_list_supported_fix.dart';
+import 'package:saropa_lints/src/fixes/control_flow/unwrap_else_after_exit_fix.dart';
+import 'package:saropa_lints/src/fixes/core/rename_catch_parameter_fix.dart';
+import 'package:saropa_lints/src/fixes/error_handling/add_on_object_to_bare_catch_fix.dart';
+import 'package:saropa_lints/src/fixes/freezed/add_freezed_private_constructor_fix.dart';
+import 'package:saropa_lints/src/fixes/packages/bloc/use_context_read_watch_fix.dart';
+import 'package:saropa_lints/src/fixes/packages/package_specific/add_awesome_entry_point_pragma_fix.dart';
+import 'package:saropa_lints/src/fixes/packages/provider/add_provider_type_argument_fix.dart';
+import 'package:saropa_lints/src/fixes/performance/add_static_to_const_field_fix.dart';
+import 'package:saropa_lints/src/fixes/stylistic/add_override_to_redeclaration_fix.dart';
+import 'package:saropa_lints/src/fixes/stylistic/concatenation_to_interpolation_fix.dart';
+import 'package:saropa_lints/src/fixes/stylistic/use_truncating_division_fix.dart';
+import 'package:saropa_lints/src/fixes/testing_best_practices/use_specific_matcher_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_layout/replace_border_all_with_from_border_side_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_layout/replace_container_with_transform_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_layout/shorten_edge_insets_constructor_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_lifecycle/comment_out_state_override_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_lifecycle/insert_state_super_call_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_lifecycle/unwrap_lifecycle_set_state_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_patterns/add_const_to_widget_literal_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_patterns/rename_unused_callback_parameter_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_patterns/unwrap_childonly_container_fix.dart';
+import 'package:saropa_lints/src/fixes/widget_patterns/use_media_query_aspect_method_fix.dart';
 import 'package:saropa_lints/src/fixes/common/delete_node_fix.dart';
 import 'package:saropa_lints/src/fixes/config/prefer_publish_to_none_fix.dart';
 import 'package:saropa_lints/src/fixes/error_handling/add_debug_print_in_catch_fix.dart';
@@ -165,6 +198,165 @@ void main() {
       // test/rules/ui/require_rtl_layout_support_fix_test.dart.
       expect(RequireRtlLayoutSupportFix, isNotNull);
     });
+  });
+
+  // Fix class to (file under lib/src/fixes/, fix id). Producers cannot be built
+  // without an analyzer context, so id and priority are pinned in the source;
+  // the class keys make a rename or move a compile error.
+  const quickFixes = <Type, (String, String)>{
+    RemoveInvalidLiteralAnnotationFix: (
+      'architecture/remove_invalid_meta_annotation_fix',
+      'saropa.fix.removeInvalidLiteralAnnotation',
+    ),
+    RemoveInvalidNonVirtualAnnotationFix: (
+      'architecture/remove_invalid_meta_annotation_fix',
+      'saropa.fix.removeInvalidNonVirtualAnnotation',
+    ),
+    SpecifyFutureValueTypeFix: (
+      'async/specify_future_value_type_fix',
+      'saropa.fix.specifyFutureValueType',
+    ),
+    PreferAddAllFix: (
+      'collection/prefer_add_all_fix',
+      'saropa.fix.preferAddAll',
+    ),
+    UseNullAwareElementFix: (
+      'collection/use_null_aware_element_fix',
+      'saropa.fix.useNullAwareElement',
+    ),
+    UseTypeSyncForLinkCheckFix: (
+      'config/flutter_sdk_interop_migration_fixes',
+      'saropa.fix.useTypeSyncForLinkCheck',
+    ),
+    RemoveLegacyJsBooleanToDartFix: (
+      'config/flutter_sdk_interop_migration_fixes',
+      'saropa.fix.removeLegacyJsBooleanToDart',
+    ),
+    UnwrapToJsStringArgumentFix: (
+      'config/flutter_sdk_interop_migration_fixes',
+      'saropa.fix.unwrapToJsStringArgument',
+    ),
+    UnwrapToJsIntArgumentFix: (
+      'config/flutter_sdk_interop_migration_fixes',
+      'saropa.fix.unwrapToJsIntArgument',
+    ),
+    PreferPanAxisFix: (
+      'config/prefer_pan_axis_fix',
+      'saropa.fix.preferPanAxis',
+    ),
+    ReplaceAlwaysThrowsWithNeverFix: (
+      'config/replace_always_throws_with_never_fix',
+      'saropa.fix.replaceAlwaysThrowsWithNever',
+    ),
+    ReplaceDeleteEventIsDirectoryFix: (
+      'config/replace_delete_event_is_directory_fix',
+      'saropa.fix.replaceDeleteEventIsDirectory',
+    ),
+    ReplaceNetworkInterfaceListSupportedFix: (
+      'config/replace_network_interface_list_supported_fix',
+      'saropa.fix.replaceNetworkInterfaceListSupported',
+    ),
+    UnwrapElseAfterExitFix: (
+      'control_flow/unwrap_else_after_exit_fix',
+      'saropa.fix.unwrapElseAfterExit',
+    ),
+    RenameCatchParameterFix: (
+      'core/rename_catch_parameter_fix',
+      'saropa.fix.renameCatchParameter',
+    ),
+    AddOnObjectToBareCatchFix: (
+      'error_handling/add_on_object_to_bare_catch_fix',
+      'saropa.fix.addOnObjectToBareCatch',
+    ),
+    AddFreezedPrivateConstructorFix: (
+      'freezed/add_freezed_private_constructor_fix',
+      'saropa.fix.addFreezedPrivateConstructor',
+    ),
+    UseContextReadWatchFix: (
+      'packages/bloc/use_context_read_watch_fix',
+      'saropa.fix.useContextReadWatch',
+    ),
+    AddAwesomeEntryPointPragmaFix: (
+      'packages/package_specific/add_awesome_entry_point_pragma_fix',
+      'saropa.fix.addAwesomeEntryPointPragma',
+    ),
+    AddProviderTypeArgumentFix: (
+      'packages/provider/add_provider_type_argument_fix',
+      'saropa.fix.addProviderTypeArgument',
+    ),
+    AddStaticToConstFieldFix: (
+      'performance/add_static_to_const_field_fix',
+      'saropa.fix.addStaticToConstField',
+    ),
+    AddOverrideToRedeclarationFix: (
+      'stylistic/add_override_to_redeclaration_fix',
+      'saropa.fix.addOverrideToRedeclaration',
+    ),
+    ConcatenationToInterpolationFix: (
+      'stylistic/concatenation_to_interpolation_fix',
+      'saropa.fix.concatenationToInterpolation',
+    ),
+    UseTruncatingDivisionFix: (
+      'stylistic/use_truncating_division_fix',
+      'saropa.fix.useTruncatingDivision',
+    ),
+    UseSpecificMatcherFix: (
+      'testing_best_practices/use_specific_matcher_fix',
+      'saropa.fix.useSpecificMatcher',
+    ),
+    ReplaceBorderAllWithFromBorderSideFix: (
+      'widget_layout/replace_border_all_with_from_border_side_fix',
+      'saropa.fix.replaceBorderAllWithFromBorderSide',
+    ),
+    ReplaceContainerWithTransformFix: (
+      'widget_layout/replace_container_with_transform_fix',
+      'saropa.fix.replaceContainerWithTransform',
+    ),
+    ShortenEdgeInsetsConstructorFix: (
+      'widget_layout/shorten_edge_insets_constructor_fix',
+      'saropa.fix.shortenEdgeInsetsConstructor',
+    ),
+    CommentOutStateOverrideFix: (
+      'widget_lifecycle/comment_out_state_override_fix',
+      'saropa.fix.commentOutStateOverride',
+    ),
+    InsertSuperInitStateCallFix: (
+      'widget_lifecycle/insert_state_super_call_fix',
+      'saropa.fix.insertSuperInitStateCall',
+    ),
+    InsertSuperDisposeCallFix: (
+      'widget_lifecycle/insert_state_super_call_fix',
+      'saropa.fix.insertSuperDisposeCall',
+    ),
+    UnwrapLifecycleSetStateFix: (
+      'widget_lifecycle/unwrap_lifecycle_set_state_fix',
+      'saropa.fix.unwrapLifecycleSetState',
+    ),
+    AddConstToWidgetLiteralFix: (
+      'widget_patterns/add_const_to_widget_literal_fix',
+      'saropa.fix.addConstToWidgetLiteral',
+    ),
+    RenameUnusedCallbackParameterFix: (
+      'widget_patterns/rename_unused_callback_parameter_fix',
+      'saropa.fix.renameUnusedCallbackParameter',
+    ),
+    UnwrapChildOnlyContainerFix: (
+      'widget_patterns/unwrap_childonly_container_fix',
+      'saropa.fix.unwrapChildOnlyContainer',
+    ),
+    UseMediaQueryAspectMethodFix: (
+      'widget_patterns/use_media_query_aspect_method_fix',
+      'saropa.fix.useMediaQueryAspectMethod',
+    ),
+  };
+
+  group('Quick fix structural smoke', () {
+    for (final MapEntry(key: type, value: (file, id)) in quickFixes.entries) {
+      test('$type keeps its id at priority 50', () {
+        final source = File('lib/src/fixes/$file.dart').readAsStringSync();
+        expect(source, matches(RegExp("'${RegExp.escape(id)}',\\s+50,")));
+      });
+    }
   });
 
   group('Plan §10 D — applicability default', () {

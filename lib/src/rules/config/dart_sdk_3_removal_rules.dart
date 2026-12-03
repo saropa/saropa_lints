@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/source/source_range.dart';
 
+import '../../fixes/config/replace_network_interface_list_supported_fix.dart';
 import '../../saropa_lint_rule.dart';
 
 // =============================================================================
@@ -1093,8 +1094,7 @@ class AvoidRemovedDartDeveloperMetricsRule extends SaropaLintRule {
 /// noise and async work for no benefit. **Detection:** [PropertyAccess] on
 /// `listSupported` where the target resolves to SDK `NetworkInterface` from
 /// `dart:io`. **False-positive guard:** a user-defined `NetworkInterface` type
-/// is not flagged. **Quick fix:** none — call sites may be `await`ed or passed
-/// as `Future`; replacements differ.
+/// is not flagged. **Quick fix:** replaces the boolean getter with `true`.
 class AvoidDeprecatedNetworkInterfaceListSupportedRule extends SaropaLintRule {
   AvoidDeprecatedNetworkInterfaceListSupportedRule() : super(code: _code);
 
@@ -1114,6 +1114,12 @@ class AvoidDeprecatedNetworkInterfaceListSupportedRule extends SaropaLintRule {
 
   @override
   Set<String>? get requiredPatterns => const <String>{'listSupported'};
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        ReplaceNetworkInterfaceListSupportedFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'avoid_deprecated_network_interface_list_supported',

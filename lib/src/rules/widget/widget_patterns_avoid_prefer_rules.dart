@@ -14,6 +14,10 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/widget_patterns/rename_unused_callback_parameter_fix.dart';
+import '../../fixes/widget_patterns/use_media_query_aspect_method_fix.dart';
+import '../../fixes/widget_patterns/add_const_to_widget_literal_fix.dart';
+import '../../fixes/widget_patterns/unwrap_childonly_container_fix.dart';
 import '../../catch_body_logging_utils.dart';
 import '../core/compound_performance_patterns.dart';
 import '../../saropa_lint_rule.dart';
@@ -1559,6 +1563,13 @@ class AvoidUnusedCallbackParametersRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RenameUnusedCallbackParameterFix(context: context),
+  ];
 }
 
 class _IdentifierCollector extends RecursiveAstVisitor<void> {
@@ -2380,6 +2391,13 @@ class AvoidMediaQueryInBuildRule extends SaropaLintRule {
       }
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseMediaQueryAspectMethodFix(context: context),
+  ];
 }
 
 /// Future rule: prefer-sliver-list-delegate
@@ -5466,6 +5484,13 @@ class AvoidUnnecessaryContainersRule extends SaropaLintRule {
       reporter.atNode(node);
     });
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapChildOnlyContainerFix(context: context),
+  ];
 }
 
 /// Warns when a non-const collection literal is passed to an @immutable constructor.
@@ -5580,6 +5605,13 @@ class PreferConstLiteralsToCreateImmutablesRule extends SaropaLintRule {
     }
     return false;
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddConstToWidgetLiteralFix(context: context),
+  ];
 }
 
 // =============================================================================

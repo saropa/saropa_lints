@@ -68,12 +68,17 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.14.2] — Unreleased
 
-Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-2)
+Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. Dozens more findings gain quick fixes, and three rules that stayed silent on real code now report, so new warnings can appear. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-2)
 
 ### Added
 
 - Quick fix: `require_rtl_layout_support` now rewrites `TextAlign.left`/`right` to `start`/`end` and physical `Alignment` values to `AlignmentDirectional` (adding `.resolve(Directionality.of(context))` where an `Alignment` is required), so right-to-left layouts can be corrected in one step; `EdgeInsets.fromLTRB` gets no fix.
 - Language server: findings now offer "Ignore rule for this line" and "Ignore rule for this file" actions, so they can be suppressed without typing the comment by hand.
+- Quick fixes (widgets): `require_super_init_state_call`, `require_super_dispose_call`, `avoid_unnecessary_overrides_in_state`, `avoid_set_state_in_dispose`, `avoid_unnecessary_setstate`, `avoid_unnecessary_containers_resolved`, `prefer_const_literals_to_create_immutables_widget_scoped`, `avoid_mediaquery_in_build`, `avoid_unused_callback_parameters`, `avoid_border_all`, `prefer_correct_edge_insets_constructor`, `prefer_transform_over_container` and `prefer_static_const_widgets` can now be applied in one step, and no edit is offered where it is not safe.
+- Quick fixes (Dart style and correctness): `prefer_add_all`, `prefer_null_aware_elements`, `invalid_literal_annotation`, `invalid_non_virtual_annotation`, `prefer_correct_error_name`, `avoid_unnecessary_else_after_control_flow`, `avoid_catch_all`, `prefer_specifying_future_value_type`, `use_truncating_division_strict`, `annotate_inherited_member_redeclaration`, `prefer_interpolation_to_compose` and `avoid_missing_interpolation` gain fixes; no action required.
+- Quick fixes (packages and tests): `require_freezed_private_constructor`, `awesome_notifications_missing_pragma_annotation`, `prefer_bloc_extensions`, `require_provider_generic_type`, `prefer_matcher_over_equals` and `avoid_focused_tests` gain fixes; no action required.
+- Quick fixes (SDK migration): `avoid_deprecated_network_interface_list_supported`, `avoid_deprecated_file_system_delete_event_is_directory`, `prefer_never_over_always_throws`, `prefer_pan_axis`, `prefer_type_sync_over_is_link_sync`, `avoid_legacy_jsboolean_return_assumptions`, `prefer_int_for_jsarray_with_length` and `prefer_string_for_typeof_equals` gain fixes; no action required.
+- The `prefer_type_sync_over_is_link_sync` fix intentionally changes the result on Windows, where the old call always returned false and the replacement detects links; check any code that relied on the old answer.
 
 ### Changed
 
@@ -84,6 +89,9 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 - `require_field_dispose` no longer reports `MenuController` or `OverlayPortalController` fields, which have no `dispose()` method to call; no action required.
 - `prefer_single_container` no longer reports widget pairs that one `Container` cannot reproduce (such as `Align` wrapping `SizedBox`), and highlights only the outer widget name; no action required.
 - Language server: quick fixes no longer go missing on Windows for files reported by the startup workspace scan; no action required.
+- `awesome_notifications_missing_pragma_annotation` and `awesome_notifications_non_static_listener` never reported anything and now do, so expect new warnings; annotate static handlers and make instance handlers static or top-level.
+- `avoid_border_all` now reports in type-resolved analysis, where it previously stayed silent, so expect new findings; apply the quick fix or suppress the rule.
+- The `avoid_redundant_else` quick fix no longer deletes the code inside the `else`; it keeps that code after the `if` and offers no edit where moving it is unsafe.
 
 ---
 

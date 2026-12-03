@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../../fixes/control_flow/unwrap_else_after_exit_fix.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/control_flow/collapse_nested_if_fix.dart';
 import '../../fixes/control_flow/comment_out_unnecessary_continue_fix.dart';
@@ -3106,4 +3107,11 @@ class AvoidUnnecessaryElseAfterControlFlowRule extends SaropaLintRule {
 
     return false;
   }
+
+  // Offers the quick fix; the producer itself declines unsafe shapes.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapElseAfterExitFix(context: context),
+  ];
 }

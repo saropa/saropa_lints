@@ -10,6 +10,9 @@ import 'package:meta/meta.dart';
 import '../../async_context_utils.dart';
 import '../../fixes/remove_empty_set_state_fix.dart';
 import '../../fixes/widget_lifecycle/wrap_set_state_in_mounted_check_fix.dart';
+import '../../fixes/widget_lifecycle/insert_state_super_call_fix.dart';
+import '../../fixes/widget_lifecycle/comment_out_state_override_fix.dart';
+import '../../fixes/widget_lifecycle/unwrap_lifecycle_set_state_fix.dart';
 import '../../saropa_lint_rule.dart';
 import 'state_lifecycle_dispose_scan.dart';
 
@@ -804,6 +807,12 @@ class AvoidUnnecessarySetStateRule extends SaropaLintRule {
 
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapLifecycleSetStateFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'avoid_unnecessary_setstate',
@@ -3639,6 +3648,12 @@ class AvoidUnnecessaryOverridesInStateRule extends SaropaLintRule {
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        CommentOutStateOverrideFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'avoid_unnecessary_overrides_in_state',
     '[avoid_unnecessary_overrides_in_state] Override only calls super with no additional logic. State class has unnecessary overrides. This violates the widget lifecycle, risking setState-after-dispose errors or silent state corruption. {v4}',
@@ -4470,6 +4485,12 @@ class RequireSuperDisposeCallRule extends SaropaLintRule {
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        InsertSuperDisposeCallFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'require_super_dispose_call',
     '[require_super_dispose_call] Missing super.dispose() prevents parent '
@@ -4554,6 +4575,12 @@ class RequireSuperInitStateCallRule extends SaropaLintRule {
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
 
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        InsertSuperInitStateCallFix(context: context),
+  ];
+
   static const LintCode _code = LintCode(
     'require_super_init_state_call',
     '[require_super_init_state_call] Missing super.initState() skips parent '
@@ -4635,6 +4662,12 @@ class AvoidSetStateInDisposeRule extends SaropaLintRule {
 
   @override
   Set<FileType>? get applicableFileTypes => {FileType.widget};
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UnwrapLifecycleSetStateFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'avoid_set_state_in_dispose',

@@ -13,6 +13,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../fixes/performance/add_static_to_const_field_fix.dart';
 import '../../async_context_utils.dart';
 import '../../fixes/performance/prefer_const_widgets_fix.dart';
 import '../../fixes/performance/replace_sync_file_io_fix.dart';
@@ -3294,6 +3295,13 @@ class _StreamListenVisitor extends RecursiveAstVisitor<void> {
 /// ```
 class PreferStaticConstWidgetsRule extends SaropaLintRule {
   PreferStaticConstWidgetsRule() : super(code: _code);
+
+  // The producer declines any shape it cannot rewrite safely.
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        AddStaticToConstFieldFix(context: context),
+  ];
 
   /// Significant issue. Address when count exceeds 10.
   @override
