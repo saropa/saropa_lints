@@ -262,3 +262,19 @@ mixin _PanelHelper on State<StatefulWidget> {
   // expect_lint: prefer_static_method
   String formatBad(Object context) => context.toString();
 }
+
+// GOOD: `name` comes from the SDK's Enum extension and needs `this`.
+enum _GoodStaticKind {
+  one;
+
+  String label() => name;
+}
+
+// GOOD: an extension member called on the implicit `this`.
+class _GoodStaticContact {
+  String letters() => avatarLetters();
+}
+
+extension _GoodStaticContactX on _GoodStaticContact {
+  String avatarLetters() => 'A';
+}

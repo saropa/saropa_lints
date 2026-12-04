@@ -73,6 +73,8 @@ class _PerfVisitor extends RecursiveAstVisitor<void> {
   /// and we stop at the first match) so a widget under two costly parents counts
   /// once, at its most severe weight.
   void _match(AstNode node, String widgetName) {
+    // Same exemption as the lint rule, so the score and diagnostics agree.
+    if (widgetName == 'ClipPath' && isTransientRevealClip(node)) return;
     for (final CompoundPerfPattern pattern in kCompoundPerfPatterns) {
       if (pattern.widget != widgetName) continue;
       if (enclosingWidgetOfType(node, pattern.parents) != null) {

@@ -126,3 +126,8 @@ void _good56() async {
     return response.map((e) => Item.fromJson(e)).toList();
   }
 }
+
+// GOOD (not reproducible here, the example package has no Drift dependency):
+// a method whose only `.get()` calls are on Drift `Selectable` queries is a
+// local database read. Covered by
+// test/rules/caller_and_cache_false_positive_test.dart.

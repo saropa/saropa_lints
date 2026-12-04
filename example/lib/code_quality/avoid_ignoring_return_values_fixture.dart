@@ -135,3 +135,12 @@ void _badDiscardedParse() {
   // expect_lint: avoid_ignoring_return_values
   int.parse('1');
 }
+
+class _ObserverBinding {
+  bool removeObserver(Object observer) => true;
+}
+
+// GOOD: teardown discards removeObserver's "was registered" flag.
+void _goodRemoveObserver(_ObserverBinding binding, Object observer) {
+  binding.removeObserver(observer);
+}

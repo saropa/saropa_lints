@@ -251,3 +251,17 @@ bool _goodAndLength(String first) =>
 // expect_lint: avoid_string_substring
 bool _badAndWrongReceiver(String first, String other) =>
     other.startsWith('c') && first.substring(1) == 'x';
+
+// GOOD: an ISO 8601 timestamp is always at least 10 characters.
+String _goodIsoDayBucket(DateTime at) => at.toIso8601String().substring(0, 10);
+
+// GOOD: the preceding where() proves every element has 3 characters.
+Iterable<String> _goodWhereLength(List<String> words) => words
+    .where((String w) => w.length >= 3)
+    .map((String w) => w.substring(0, 3));
+
+// BAD: the filter proves 2 characters, the slice needs 3.
+Iterable<String> _badWhereTooShort(List<String> words) => words
+    .where((String w) => w.length >= 2)
+    // expect_lint: avoid_string_substring
+    .map((String w) => w.substring(0, 3));

@@ -449,7 +449,13 @@ class AvoidForwardSlashPathAssumptionRule extends SaropaLintRule {
 
 /// Detects file path comparisons that don't account for case insensitivity.
 ///
-/// Since: v4.9.20 | Updated: v17.10.0 | Rule version: v4
+/// Since: v4.9.20 | Updated: v17.16.0 | Rule version: v5
+///
+/// Ignored because exact equality is the intent: change detection in
+/// `didUpdateWidget`, comparing a value with the field that then caches it,
+/// identity checks between items of one collection, comparisons with a string
+/// that has no letters (`'/'`), and two `Uri.path` values whose host is also
+/// inspected (web addresses).
 ///
 /// Comparisons against a constant whose value is a MIME type are ignored.
 ///
@@ -505,7 +511,7 @@ class AvoidCaseSensitivePathComparisonRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'avoid_case_sensitive_path_comparison',
     '[avoid_case_sensitive_path_comparison] File path compared without '
-        'case normalization. Windows filesystem is case-insensitive. {v4}',
+        'case normalization. Windows filesystem is case-insensitive. {v5}',
     correctionMessage:
         'Use .toLowerCase() on both sides or path.equals() from the '
         "'path' package for case-insensitive comparison.",
@@ -577,6 +583,17 @@ class AvoidCaseSensitivePathComparisonRule extends SaropaLintRule {
         return;
       }
 
+      // A constant with no cased characters (`'/'`, `''`) cannot differ by
+      // case, so normalizing either side would change nothing.
+      if (_isCaselessConstant(node.leftOperand) ||
+          _isCaselessConstant(node.rightOperand)) {
+        return;
+      }
+
+      // Exact-equality intents that are not file system lookups: "did this
+      // value change", "is this the same list item", and web address paths.
+      if (_isExactIdentityComparison(node)) return;
+
       // Check if .toLowerCase() is already applied
       if (leftSource.contains('.toLowerCase()') ||
           rightSource.contains('.toLowerCase()') ||
@@ -587,6 +604,177 @@ class AvoidCaseSensitivePathComparisonRule extends SaropaLintRule {
 
       reporter.atNode(node);
     });
+  }
+
+  /// True when [expr] is a constant string that upper- and lower-casing leave
+  /// unchanged.
+  bool _isCaselessConstant(Expression expr) {
+    final String? value = _constantStringValue(expr.unParenthesized);
+    return value != null && value.toLowerCase() == value.toUpperCase();
+  }
+
+  /// True when [node] compares values for identity rather than looking up a
+  /// file system entry, in either operand order.
+  bool _isExactIdentityComparison(BinaryExpression node) {
+    final Expression left = node.leftOperand.unParenthesized;
+    final Expression right = node.rightOperand.unParenthesized;
+    return _isOldWidgetChangeCheck(node, left, right) ||
+        _isOldWidgetChangeCheck(node, right, left) ||
+        _isCachedValueCheck(node, left, right) ||
+        _isCachedValueCheck(node, right, left) ||
+        _isSameCollectionCheck(left, right) ||
+        _isSameCollectionCheck(right, left) ||
+        _isWebUriPathPair(node, left, right);
+  }
+
+  /// `oldWidget.x != widget.x` inside `didUpdateWidget`: both sides are the
+  /// same property before and after a rebuild, so any difference (including
+  /// case only) is a real change. The old-widget name is read from the
+  /// parameter list, and the property names must match.
+  bool _isOldWidgetChangeCheck(
+    BinaryExpression node,
+    Expression oldSide,
+    Expression newSide,
+  ) {
+    final MethodDeclaration? method = node
+        .thisOrAncestorOfType<MethodDeclaration>();
+    if (method == null || method.name.lexeme != 'didUpdateWidget') return false;
+    final NodeList<FormalParameter>? params = method.parameters?.parameters;
+    if (params == null || params.isEmpty) return false;
+    final String? oldName = params.first.name?.lexeme;
+    final ({Expression target, String property})? before = _asPropertyAccess(
+      oldSide,
+    );
+    final ({Expression target, String property})? after = _asPropertyAccess(
+      newSide,
+    );
+    if (oldName == null || before == null || after == null) return false;
+    return before.property == after.property &&
+        before.target.toSource() == oldName &&
+        after.target.toSource() == 'widget';
+  }
+
+  /// `value == _lastValue` followed by `_lastValue = value` in the same body:
+  /// the field only remembers what was seen last, so this detects a repeat of
+  /// the very same string. Without that later write it stays reportable.
+  bool _isCachedValueCheck(
+    BinaryExpression node,
+    Expression value,
+    Expression cache,
+  ) {
+    if (value is! SimpleIdentifier || cache is! SimpleIdentifier) return false;
+    if (!cache.name.startsWith('_')) return false;
+    final FunctionBody? body = node.thisOrAncestorOfType<FunctionBody>();
+    if (body == null) return false;
+    final _CacheWriteFinder finder = _CacheWriteFinder(
+      cache.name,
+      value.name,
+      node.end,
+    );
+    body.accept(finder);
+    return finder.found;
+  }
+
+  /// Collection members that hand back one of the collection's own items.
+  static const Set<String> _itemGetters = <String>{
+    'first',
+    'last',
+    'single',
+    'firstOrNull',
+    'lastOrNull',
+    'singleOrNull',
+  };
+
+  /// Method forms of [_itemGetters].
+  static const Set<String> _itemMethods = <String>{
+    'elementAt',
+    'firstWhere',
+    'firstWhereOrNull',
+    'lastWhere',
+    'lastWhereOrNull',
+    'singleWhere',
+    'singleWhereOrNull',
+  };
+
+  /// `items.map((name) => name == items.first)`: both strings come out of the
+  /// same collection, so their casing is the collection's own.
+  bool _isSameCollectionCheck(Expression item, Expression other) {
+    if (item is! SimpleIdentifier) return false;
+    final String? collection = _iteratedCollection(item);
+    return collection != null && _itemSourceCollection(other) == collection;
+  }
+
+  /// Source of the collection whose callback declares [item] as a parameter,
+  /// or null when [item] is not such a parameter.
+  String? _iteratedCollection(SimpleIdentifier item) {
+    AstNode? current = item.parent;
+    while (current != null) {
+      if (current is FunctionExpression &&
+          (current.parameters?.parameters.any(
+                (FormalParameter p) => p.name?.lexeme == item.name,
+              ) ??
+              false)) {
+        final AstNode? call = current.parent?.parent;
+        return call is MethodInvocation ? call.realTarget?.toSource() : null;
+      }
+      current = current.parent;
+    }
+    return null;
+  }
+
+  /// Source of the collection [expr] was taken out of (`c.first`, `c[0]`,
+  /// `c.firstWhere(...)`, or a `final` local initialized that way).
+  String? _itemSourceCollection(Expression expr) {
+    if (expr is IndexExpression) return expr.realTarget.toSource();
+    if (expr is MethodInvocation) {
+      return _itemMethods.contains(expr.methodName.name)
+          ? expr.realTarget?.toSource()
+          : null;
+    }
+    final ({Expression target, String property})? access = _asPropertyAccess(
+      expr,
+    );
+    if (access != null && _itemGetters.contains(access.property)) {
+      return access.target.toSource();
+    }
+    if (expr is! SimpleIdentifier) return null;
+    final Element? element = expr.element;
+    if (element == null) return null;
+    final Expression? initializer = _findLocalDeclaration(
+      expr,
+      element,
+      expr.offset,
+    )?.initializer;
+    return initializer == null ? null : _itemSourceCollection(initializer);
+  }
+
+  /// `probe.path == uri.path` where the same body also reads `.host` of one of
+  /// those Uris: matching host plus path is web address routing. A file `Uri`
+  /// has no host to match, so `File(...).uri.path` keeps linting.
+  bool _isWebUriPathPair(
+    BinaryExpression node,
+    Expression left,
+    Expression right,
+  ) {
+    final ({Expression target, String property})? a = _asPropertyAccess(left);
+    final ({Expression target, String property})? b = _asPropertyAccess(right);
+    if (a == null || b == null) return false;
+    if (a.property != 'path' || b.property != 'path') return false;
+    final Expression first = a.target;
+    final Expression second = b.target;
+    if (first is! SimpleIdentifier || second is! SimpleIdentifier) return false;
+    if (!_isDartCoreUriType(first.staticType) ||
+        !_isDartCoreUriType(second.staticType)) {
+      return false;
+    }
+    final FunctionBody? body = node.thisOrAncestorOfType<FunctionBody>();
+    if (body == null) return false;
+    final _HostReadFinder finder = _HostReadFinder(<String>{
+      first.name,
+      second.name,
+    });
+    body.accept(finder);
+    return finder.found;
   }
 
   /// Detects the standard Dart root-detection idiom where a Directory's
@@ -958,6 +1146,46 @@ class AvoidCaseSensitivePathComparisonRule extends SaropaLintRule {
 
     final String iterableSource = parts.iterable.toSource().toLowerCase();
     return iterableSource.contains('import') || iterableSource.contains('uri');
+  }
+}
+
+/// Finds `cacheName = valueName` after [afterOffset], the write that turns an
+/// equality test into a "same as last time" check.
+class _CacheWriteFinder extends RecursiveAstVisitor<void> {
+  _CacheWriteFinder(this.cacheName, this.valueName, this.afterOffset);
+
+  final String cacheName;
+  final String valueName;
+  final int afterOffset;
+  bool found = false;
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    // Only a plain copy of the compared value counts; `+=` or another source
+    // would not make the field a memory of that value.
+    if (node.offset >= afterOffset &&
+        node.operator.lexeme == '=' &&
+        node.leftHandSide.toSource() == cacheName &&
+        node.rightHandSide.toSource() == valueName) {
+      found = true;
+    }
+    super.visitAssignmentExpression(node);
+  }
+}
+
+/// Finds a `.host` read on any of the named `Uri` variables.
+class _HostReadFinder extends RecursiveAstVisitor<void> {
+  _HostReadFinder(this.names);
+
+  final Set<String> names;
+  bool found = false;
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    if (node.identifier.name == 'host' && names.contains(node.prefix.name)) {
+      found = true;
+    }
+    super.visitPrefixedIdentifier(node);
   }
 }
 

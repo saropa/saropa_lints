@@ -62,6 +62,15 @@ void _bareIgnore() {
   print(1);
 }
 
+// GOOD: the ignore carries a same-line rationale, so no lint (the finding was
+// also once reported on the line BELOW a bare ignore; see
+// test/scan/ignore_comment_rule_location_test.dart for the line pin).
+// ignore: dead_code -- kept for the fixture
+void _documentedIgnore() {
+  return;
+  print(1);
+}
+
 // ========== abi_specific_integer_invalid ==========
 @AbiSpecificIntegerMapping({Abi.windowsX64: Int8()})
 final class _BadAbiInteger extends AbiSpecificInteger {

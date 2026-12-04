@@ -11,6 +11,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../guarded_caller_utils.dart';
 import '../../local_binding_utils.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/json_datetime/add_null_aware_access_fix.dart';
@@ -21,7 +22,10 @@ import '../../fixes/json_datetime/use_try_parse_fix.dart';
 
 /// Warns when jsonDecode is used without try-catch.
 ///
-/// Since: v1.7.9 | Updated: v4.13.0 | Rule version: v2
+/// Since: v1.7.9 | Updated: v17.15.1 | Rule version: v3
+///
+/// A decode inside a private or local function is not reported when every
+/// caller chain in the same library handles the error with a try-catch.
 ///
 /// jsonDecode throws FormatException on malformed JSON. Without
 /// error handling, this crashes the app.
@@ -59,7 +63,7 @@ class RequireJsonDecodeTryCatchRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_json_decode_try_catch',
-    '[require_json_decode_try_catch] jsonDecode throws on malformed JSON. Unhandled exceptions can crash the app, cause silent data loss, and make debugging difficult. This is a common source of runtime errors in networked and user-input scenarios. {v2}',
+    '[require_json_decode_try_catch] jsonDecode throws on malformed JSON. Unhandled exceptions can crash the app, cause silent data loss, and make debugging difficult. This is a common source of runtime errors in networked and user-input scenarios. {v3}',
     correctionMessage:
         'Wrap jsonDecode in try-catch for FormatException. Provide user feedback and log errors for diagnostics. Audit all JSON parsing for error handling and add tests for malformed input.',
     severity: DiagnosticSeverity.WARNING,
@@ -73,8 +77,9 @@ class RequireJsonDecodeTryCatchRule extends SaropaLintRule {
     context.addMethodInvocation((MethodInvocation node) {
       if (node.methodName.name != 'jsonDecode') return;
 
-      // Check if inside try-catch
-      if (!_isInsideTryCatch(node)) {
+      // Check if inside try-catch, here or in every caller of a private
+      // decoder (the ancestor walk alone reported guarded helpers).
+      if (!_isHandled(node)) {
         reporter.atNode(node);
       }
     });
@@ -85,10 +90,18 @@ class RequireJsonDecodeTryCatchRule extends SaropaLintRule {
       final String source = node.function.toSource();
       if (source != 'jsonDecode') return;
 
-      if (!_isInsideTryCatch(node)) {
+      if (!_isHandled(node)) {
         reporter.atNode(node);
       }
     });
+  }
+
+  /// Whether the decode at [node] is covered by a local `try`, or by the
+  /// callers of the private function it sits in.
+  bool _isHandled(AstNode node) {
+    if (_isInsideTryCatch(node)) return true;
+    final FunctionBody? body = node.thisOrAncestorOfType<FunctionBody>();
+    return body != null && hasOnlyGuardedCallers(body);
   }
 
   bool _isInsideTryCatch(AstNode node) {

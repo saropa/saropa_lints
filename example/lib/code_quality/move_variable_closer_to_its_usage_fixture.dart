@@ -325,3 +325,24 @@ Future<Set<String>> _snapshotBeforeAwaitedLoop(List<String> items) async {
   _step();
   return _loadSnap().difference(before);
 }
+
+class _FocusNodeLike {
+  bool get hasFocus => true;
+  void requestFocus() {}
+}
+
+class _GoodReadBeforeSetState {
+  final _FocusNodeLike node = _FocusNodeLike();
+  void setState(void Function() change) => change();
+  void _expand() {}
+  void _log() {}
+
+  // GOOD: focus must be read before setState rebuilds the tree.
+  void toggle() {
+    final bool hadFocus = node.hasFocus;
+    setState(_expand);
+    _log();
+    _log();
+    if (hadFocus) node.requestFocus();
+  }
+}

@@ -307,3 +307,18 @@ class OkViewportFractionVariable extends StatelessWidget {
     );
   }
 }
+
+int visibleBlocks({required double availableWidth}) => availableWidth ~/ 80;
+
+// GOOD: the screen width feeds an int calculation, not the size of a child.
+class OkNamedWidthCalculation extends StatelessWidget {
+  const OkNamedWidthCalculation({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final int blocks = visibleBlocks(
+      availableWidth: MediaQuery.sizeOf(context).width,
+    );
+    return Text('$blocks');
+  }
+}

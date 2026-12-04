@@ -142,3 +142,18 @@ void _good13() {
     style: TextStyle(fontSize: 14 * MediaQuery.textScaleFactorOf(context)),
   );
 }
+
+// Local stand-in: the mocks have no TextScaler, and the rule needs a resolved
+// `TextScaler.scale` call to trace the size back to.
+class TextScaler {
+  const TextScaler();
+  static const TextScaler noScaling = TextScaler();
+  double scale(double size) => size;
+}
+
+// GOOD (FP regression): the size already includes the user text scale, so
+// scaling is pinned to avoid applying it twice.
+void _goodPreScaled(TextScaler scaler) {
+  final px = scaler.scale(14);
+  Text('a', style: TextStyle(fontSize: px), textScaler: TextScaler.noScaling);
+}

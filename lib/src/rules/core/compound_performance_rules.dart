@@ -82,6 +82,8 @@ abstract class _CompoundPerformanceRule extends SaropaLintRule {
     String widgetName,
   ) {
     if (!costlyWidgets.contains(widgetName)) return;
+    // The animated clip is the effect itself and goes away when it ends.
+    if (widgetName == 'ClipPath' && isTransientRevealClip(node)) return;
     if (enclosingWidgetOfType(node, problematicParents) != null) {
       reporter.atNode(node);
     }
@@ -299,7 +301,11 @@ class AvoidImageFilterInScrollableRule extends _CompoundPerformanceRule {
 
 /// Flags `ClipPath` re-rasterized every frame inside `AnimatedBuilder`.
 ///
-/// Since: v5.x | Rule version: v1
+/// Since: v5.x | Rule version: v2
+///
+/// A reveal transition is not reported: the clipper reads the animation's
+/// value and the clip is removed once the animation completes
+/// (see [isTransientRevealClip]).
 ///
 /// `ClipPath` is an arbitrary-path clip that rasterizes its subtree. Inside an
 /// `AnimatedBuilder` the clip is recomputed and re-rasterized every frame.
@@ -326,7 +332,7 @@ class AvoidClipPathInAnimatedBuilderRule extends _CompoundPerformanceRule {
         'every animation frame, an expensive operation that commonly drops '
         'frames during transitions. Clip once outside the animated builder, or '
         'prefer ClipRRect/BoxDecoration for simple rounded shapes, so the clip '
-        'is not recalculated each tick. {v1}',
+        'is not recalculated each tick. {v2}',
     correctionMessage:
         'Move the ClipPath outside the AnimatedBuilder, or use '
         'ClipRRect/BoxDecoration for simple shapes.',

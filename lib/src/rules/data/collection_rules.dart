@@ -8,6 +8,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:meta/meta.dart';
 
+import '../../guard_proof_utils.dart';
 import '../../fixes/collection/add_const_to_list_item_fix.dart';
 import '../../fixes/collection/add_for_loop_increment_comment_fix.dart';
 import '../../fixes/collection/remove_duplicate_collection_element_fix.dart';
@@ -387,7 +388,7 @@ class AvoidUnnecessaryCollectionsRule extends SaropaLintRule {
 
 /// Warns when using .first or .last on potentially empty collections.
 ///
-/// Since: v0.1.8 | Updated: v4.13.0 | Rule version: v9
+/// Since: v0.1.8 | Updated: v17.15.1 | Rule version: v11
 ///
 /// Alias: no_unsafe_first_last, prefer_first_or_null
 ///
@@ -409,6 +410,10 @@ class AvoidUnnecessaryCollectionsRule extends SaropaLintRule {
 /// // or
 /// final item = items.length > 1 ? items.last : fallback;
 /// ```
+///
+/// `.first`/`.last` are also accepted on a fixed literal (including through
+/// `.map`) and after an unconditional `add` with nothing in between that can
+/// remove elements.
 ///
 /// For a list that is non-empty by an API contract the rule cannot see, put
 /// `// non-empty: <reason>` on the same line or the line above (the reason
@@ -434,7 +439,7 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_unsafe_collection_methods',
-    '[avoid_unsafe_collection_methods] Calling .first, .last, or .single on an empty collection throws a StateError at runtime, crashing the app. This is especially dangerous when the collection comes from an API response, database query, or user input where emptiness cannot be guaranteed at compile time. {v10}',
+    '[avoid_unsafe_collection_methods] Calling .first, .last, or .single on an empty collection throws a StateError at runtime, crashing the app. This is especially dangerous when the collection comes from an API response, database query, or user input where emptiness cannot be guaranteed at compile time. {v11}',
     correctionMessage:
         'Use .firstOrNull, .lastOrNull, or .singleOrNull from package:collection, or guard with an isEmpty check before accessing. If the list is non-empty by API contract, add `// non-empty: <reason>` on the same line or the line above.',
     severity: DiagnosticSeverity.WARNING,
@@ -483,6 +488,9 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
           return;
         }
 
+        // A fixed literal source or a preceding `add` proves first/last.
+        if (_isProvenFirstOrLast(node, node.realTarget, propertyName)) return;
+
         // Check if collection is a callback parameter guaranteed non-empty
         if (_isNonEmptyCallbackParam(node.realTarget)) return;
 
@@ -523,6 +531,9 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
           return;
         }
 
+        // A preceding `add` on the same collection proves first/last.
+        if (_isProvenFirstOrLast(node, node.prefix, propertyName)) return;
+
         // Check if collection is a callback parameter guaranteed non-empty
         if (_isNonEmptyCallbackParam(node.prefix)) return;
 
@@ -552,10 +563,32 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
     final AvoidUnsafeCollectionMethodsRule rule =
         AvoidUnsafeCollectionMethodsRule();
     if (rule._isGuaranteedNonEmpty(target)) return true;
+    // Recover the accessed member so the test path matches the report path.
+    final String property = node is PrefixedIdentifier
+        ? node.identifier.name
+        : node is PropertyAccess
+        ? node.propertyName.name
+        : '';
+    if (_isProvenFirstOrLast(node, target, property)) return true;
     if (name == null) return false;
     return rule._isGuardedAccess(node, name) ||
         _isCollectionGuardedByEarlyReturn(node, name) ||
         _isGuardedByEnclosingLoop(node, name);
+  }
+
+  /// True when `.first`/`.last` is safe because the source is a fixed literal
+  /// or was just added to. Both prove "at least one element" only, so `.single`
+  /// (which also throws on two) is never exempted here.
+  static bool _isProvenFirstOrLast(
+    AstNode node,
+    Expression target,
+    String property,
+  ) {
+    if (property != 'first' && property != 'last') return false;
+    if (isStaticallyNonEmptyIterable(target)) return true;
+    final String? name = _collectionNameOf(target);
+    return name != null &&
+        isNonEmptyByPrecedingAdd(node, normalizeGuardTarget(target));
   }
 
   /// Checks if an expression is guaranteed to be non-empty.
@@ -870,6 +903,22 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
 
   /// Checks for inverted guard (isEmpty check in condition, access in else).
   bool _isInvertedGuardCondition(Expression condition, String collectionName) {
+    // The false branch of `a || b` is reached only when both are false, so one
+    // emptiness operand is enough (`s == null || s.isEmpty ? null : s.first`).
+    if (condition is BinaryExpression &&
+        condition.operator.type == TokenType.BAR_BAR) {
+      return _isInvertedGuardCondition(condition.leftOperand, collectionName) ||
+          _isInvertedGuardCondition(condition.rightOperand, collectionName);
+    }
+    // `s?.isEmpty ?? true` is false only when `s?.isEmpty` itself was false.
+    if (condition is BinaryExpression &&
+        condition.operator.type == TokenType.QUESTION_QUESTION) {
+      final Expression fallback = condition.rightOperand;
+      return fallback is BooleanLiteral &&
+          fallback.value &&
+          _isInvertedGuardCondition(condition.leftOperand, collectionName);
+    }
+
     // Handle: list.isEmpty -> access in else is safe
     if (condition is PrefixedIdentifier) {
       if (condition.prefix.name == collectionName &&
@@ -1116,6 +1165,16 @@ bool _isCollectionGuardedByWrapper(AstNode node, String collectionName) {
 
 // Exit detection uses shared containsEarlyExit from early_exit_guard_utils
 
+/// True for getter names that are true when EMPTY (`isEmpty`,
+/// `isListNullOrEmpty`). `isNotEmpty` / `isNeitherNullNorEmpty` also contain
+/// "Empty" but mean the opposite; treating them as emptiness silenced an
+/// access guarded by `if (x.isNotEmpty) return;`.
+bool _namesEmptiness(String getter) =>
+    getter.contains('Empty') &&
+    !getter.contains('NotEmpty') &&
+    !getter.contains('NorEmpty') &&
+    !getter.startsWith('isNot');
+
 /// Checks if [condition] is an emptiness or length check for [name].
 bool _isEmptinessCheck(Expression condition, String name) {
   // A: decompose `||` — `x == null || x.isEmpty` (or `... || x.length < 2`)
@@ -1147,12 +1206,12 @@ bool _isEmptinessCheck(Expression condition, String name) {
   // A getter whose name contains Empty on the collection proves emptiness.
   if (condition is PrefixedIdentifier &&
       _stripNullOps(condition.prefix.name) == bareName &&
-      condition.identifier.name.contains('Empty')) {
+      _namesEmptiness(condition.identifier.name)) {
     return true;
   }
   if (condition is PropertyAccess &&
       _stripNullOps(condition.target?.toSource() ?? '') == bareName &&
-      condition.propertyName.name.contains('Empty')) {
+      _namesEmptiness(condition.propertyName.name)) {
     return true;
   }
 
@@ -1189,34 +1248,9 @@ bool _isEmptinessCheck(Expression condition, String name) {
   return false;
 }
 
-/// True when every element of a collection literal is a plain expression —
-/// no [SpreadElement], [IfElement], or [ForElement] — so the literal's
-/// element count is fixed at compile time and cannot resolve to zero.
-///
-/// This guards [AvoidUnsafeReduceRule] against two failure directions:
-///   - A `SpreadElement` (`...otherList`) can spread zero elements at
-///     runtime even though the literal itself has one syntactic entry
-///     (`[...otherList]` has length 1 in the AST but 0+ at runtime).
-///   - An `IfElement` (`[if (cond) x]`) or `ForElement`
-///     (`[for (v in xs) v]`) can likewise contribute zero elements.
-/// Only when every element is a plain value/key-value pair is the runtime
-/// element count guaranteed to equal the syntactic element count (which is
-/// checked separately via `elements.isNotEmpty`).
-bool _isStaticallyNonEmptyLiteral(List<CollectionElement> elements) {
-  if (elements.isEmpty) return false;
-  for (final CollectionElement element in elements) {
-    if (element is SpreadElement ||
-        element is IfElement ||
-        element is ForElement) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /// Warns when reduce() is called on a potentially empty collection.
 ///
-/// Since: v0.1.8 | Updated: v4.13.0 | Rule version: v6
+/// Since: v0.1.8 | Updated: v17.15.1 | Rule version: v8
 ///
 /// Alias: no_unsafe_reduce, prefer_fold
 ///
@@ -1255,7 +1289,7 @@ class AvoidUnsafeReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_unsafe_reduce',
-    '[avoid_unsafe_reduce] Calling reduce() on an empty collection throws a StateError at runtime, crashing the app. Unlike fold(), reduce() has no initial value and requires at least one element to operate. {v7}',
+    '[avoid_unsafe_reduce] Calling reduce() on an empty collection throws a StateError at runtime, crashing the app. Unlike fold(), reduce() has no initial value and requires at least one element to operate. {v8}',
     correctionMessage:
         'Replace reduce() with fold() and provide an initial value, or guard the call with an isEmpty check first.',
     severity: DiagnosticSeverity.WARNING,
@@ -1273,23 +1307,10 @@ class AvoidUnsafeReduceRule extends SaropaLintRule {
       final Expression? target = node.realTarget;
       if (target == null) return;
 
-      // Non-empty literal collections can never throw StateError — the
-      // element count is known at compile time, UNLESS the literal contains
-      // a spread (`...list`), conditional (`if (c) x`), or loop
-      // (`for (x in xs) x`) element. Those can still produce zero elements
-      // at runtime even though the literal syntactically has entries, so
-      // `_isStaticallyNonEmptyLiteral` requires every element to be a plain
-      // (unconditional, non-spread) expression before treating the literal
-      // as provably non-empty.
-      if (target is ListLiteral &&
-          _isStaticallyNonEmptyLiteral(target.elements)) {
-        return;
-      }
-      if (target is SetOrMapLiteral &&
-          target.isSet &&
-          _isStaticallyNonEmptyLiteral(target.elements)) {
-        return;
-      }
+      // A fixed-size literal, also through length-preserving calls such as
+      // `.map`, can never throw. Spread/`if`/`for` elements and filtering
+      // calls such as `where` can yield nothing, so they stay reported.
+      if (isStaticallyNonEmptyIterable(target)) return;
 
       final DartType? targetType = target.staticType;
       if (targetType == null) return;

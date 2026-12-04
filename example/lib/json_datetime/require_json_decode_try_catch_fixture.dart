@@ -18,3 +18,24 @@
 // }
 
 void main() {}
+
+String jsonDecode(String source) => source;
+
+class _Decoder {
+  // GOOD: the only caller wraps this private decoder in try-catch.
+  static Object _guarded(String s) => jsonDecode(s);
+
+  static Object? safe(String s) {
+    try {
+      return _guarded(s);
+    } on Object {
+      return null;
+    }
+  }
+
+  // BAD: the only caller has no error handling.
+  // expect_lint: require_json_decode_try_catch
+  static Object _unguarded(String s) => jsonDecode(s);
+
+  static Object unsafe(String s) => _unguarded(s);
+}

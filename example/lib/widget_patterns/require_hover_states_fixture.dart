@@ -126,3 +126,8 @@ void _good1418() {
     child: MyButton(isHovered: _isHovered),
   );
 }
+
+// GOOD (FP regression): an empty onTap only absorbs taps; nothing to hover.
+void _goodTapAbsorber() {
+  GestureDetector(onTap: () {}, child: MyWidget());
+}

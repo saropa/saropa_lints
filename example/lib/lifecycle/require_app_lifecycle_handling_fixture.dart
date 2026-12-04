@@ -206,3 +206,30 @@ class _bad463d__MixedTrackedAndUntrackedState extends State<MyWidget> {
     super.dispose();
   }
 }
+
+// GOOD: the outer subscription is canceled in dispose(), the inner ones in
+// the stream controller's onCancel.
+class _good463e__OnCancelState extends State<MyWidget> {
+  StreamSubscription<int>? _outer;
+
+  void initState() {
+    super.initState();
+    _outer = _merge().listen((_) => refresh());
+  }
+
+  Stream<int> _merge() => Stream<int>.multi((controller) {
+    final subscriptions = <StreamSubscription<int>>[];
+    subscriptions.add(someStream.listen(controller.add));
+    controller.onCancel = () {
+      for (final sub in subscriptions) {
+        sub.cancel();
+      }
+    };
+  });
+
+  @override
+  void dispose() {
+    _outer?.cancel();
+    super.dispose();
+  }
+}

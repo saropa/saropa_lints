@@ -18,3 +18,12 @@ Widget _bad(dynamic controller, dynamic clipper, Widget child) =>
 // GOOD: clip once outside the builder (or use ClipRRect for simple shapes).
 Widget _good(dynamic clipper, Widget child) =>
     ClipPath(clipper: clipper, child: child);
+
+// GOOD: a reveal transition. The clipper follows the animation value and the
+// clip is removed on completion.
+Widget _goodReveal(dynamic animation, Widget child) => AnimatedBuilder(
+  animation: animation,
+  builder: (context, _) => animation.isCompleted
+      ? child
+      : ClipPath(clipper: _Reveal(animation.value), child: child),
+);

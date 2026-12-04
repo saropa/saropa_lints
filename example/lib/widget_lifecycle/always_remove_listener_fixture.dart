@@ -144,3 +144,44 @@ class _NullAwarePairingState extends State<StatefulWidget> {
     super.dispose();
   }
 }
+
+// GOOD: listener added by cascade onto a field, removed by cascade.
+class _CascadePairingState extends State<StatefulWidget> {
+  late ValueNotifier<int> _notifier;
+  void _onTick() {}
+
+  @override
+  void initState() {
+    super.initState();
+    _notifier = ValueNotifier<int>(0)..addListener(_onTick);
+  }
+
+  @override
+  void dispose() {
+    _notifier
+      ..removeListener(_onTick)
+      ..dispose();
+    super.dispose();
+  }
+}
+
+// GOOD: listener added on a local that was handed to the field dispose uses.
+class _AliasPairingState extends State<StatefulWidget> {
+  final ValueNotifier<int> access = ValueNotifier<int>(0);
+  ValueNotifier<int>? _held;
+  void _onTick() {}
+
+  @override
+  void initState() {
+    super.initState();
+    final ValueNotifier<int> local = access;
+    _held = local;
+    local.addListener(_onTick);
+  }
+
+  @override
+  void dispose() {
+    _held?.removeListener(_onTick);
+    super.dispose();
+  }
+}

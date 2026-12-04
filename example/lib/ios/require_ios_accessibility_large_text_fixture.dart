@@ -218,3 +218,13 @@ void _badTextPainterNoScaler() {
 void _badTextNoScaling() {
   Text('Hello', style: TextStyle(fontSize: 14), textScaler: TextScaler.noScaling);
 }
+
+// GOOD (FP regression): a painter that states noScaling keeps a glyph inside
+// fixed painted geometry on purpose.
+void _goodTextPainterExplicitNoScaling() {
+  final painter = TextPainter(
+    text: TextSpan(text: '*', style: TextStyle(fontSize: 11)),
+    textScaler: TextScaler.noScaling,
+    textDirection: TextDirection.ltr,
+  );
+}

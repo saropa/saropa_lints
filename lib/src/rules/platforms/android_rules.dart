@@ -373,13 +373,19 @@ class AvoidAndroidTaskAffinityDefaultRule extends SaropaLintRule {
 
 /// Warns when Flutter app may show double splash on Android 12+.
 ///
-/// Since: v4.2.0 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.2.0 | Updated: v17.16.0 | Rule version: v3
 ///
 /// Alias: android_splash, splash_screen_api_31
 ///
 /// Android 12+ enforces a system splash screen. Without customization via
 /// themes, the app may show both system splash and Flutter splash, causing
 /// a jarring double-splash experience.
+///
+/// Nothing is reported when the project already configures the system splash:
+/// a day `values-v31` (or later) resource folder under
+/// `android/app/src/main/res` whose `styles.xml` or `themes.xml` sets
+/// `android:windowSplashScreenBackground` or
+/// `android:windowSplashScreenAnimatedIcon`.
 ///
 /// **BAD:**
 /// ```dart
@@ -414,7 +420,7 @@ class RequireAndroid12SplashRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'require_android_12_splash',
     '[require_android_12_splash] Flutter splash screen widget detected. '
-        'Android 12+ shows system splash first, causing potential double-splash. {v2}',
+        'Android 12+ shows system splash first, causing potential double-splash. {v3}',
     correctionMessage:
         'Configure Android 12 splash in styles.xml or use flutter_native_splash.',
     severity: DiagnosticSeverity.INFO,
@@ -440,9 +446,49 @@ class RequireAndroid12SplashRule extends SaropaLintRule {
           superclass.contains('State') ||
           superclass == 'StatelessWidget' ||
           superclass == 'StatefulWidget') {
+        // Read project resources only after the cheap name checks pass: a
+        // configured system splash makes the Flutter splash intentional.
+        if (_hasAndroid12SplashStyles(context.filePath)) return;
         reporter.atNode(node);
       }
     });
+  }
+
+  /// Day-theme resource folder for API 31+, e.g. `values-v31`, `values-v35`.
+  static final RegExp _valuesApiFolder = RegExp(r'[\\/]values-v(\d+)$');
+
+  /// A splash style item inside a theme.
+  static final RegExp _splashItem = RegExp(
+    r'name\s*=\s*"android:windowSplashScreen(Background|AnimatedIcon)"',
+  );
+
+  /// True when the project owning [filePath] styles the Android 12 splash.
+  /// Not cached: it runs only for splash-named widgets, and a cache would keep
+  /// reporting after the user adds the styles.
+  static bool _hasAndroid12SplashStyles(String filePath) {
+    final String? root = AndroidManifestChecker.projectRootFor(filePath);
+    if (root == null) return false;
+    try {
+      final Directory res = Directory('$root/android/app/src/main/res');
+      if (!res.existsSync()) return false;
+      for (final FileSystemEntity folder in res.listSync()) {
+        final RegExpMatch? match = _valuesApiFolder.firstMatch(folder.path);
+        if (match == null || int.parse(match.group(1)!) < 31) continue;
+        for (final String name in const <String>['styles.xml', 'themes.xml']) {
+          final File file = File('${folder.path}/$name');
+          if (!file.existsSync()) continue;
+          // A commented-out item configures nothing.
+          final String xml = AndroidManifestChecker.stripXmlComments(
+            file.readAsStringSync(),
+          );
+          if (_splashItem.hasMatch(xml)) return true;
+        }
+      }
+    } on FileSystemException {
+      // Unreadable resources cannot prove configuration: keep reporting.
+      return false;
+    }
+    return false;
   }
 }
 

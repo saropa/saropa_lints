@@ -140,3 +140,8 @@ void _good22() {
     ),
   );
 }
+
+// GOOD (FP regression): an empty onTap only absorbs taps; nothing to focus.
+void _goodTapAbsorber() {
+  GestureDetector(onTap: () {}, child: MyWidget());
+}

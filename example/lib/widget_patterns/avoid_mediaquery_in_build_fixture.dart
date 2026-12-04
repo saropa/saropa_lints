@@ -122,3 +122,12 @@ void _good1392() {
     itemBuilder: (context, index) => ListTile(),
   );
 }
+
+String describeMedia(MediaQueryData data) => '$data';
+
+// GOOD: the helper needs the whole MediaQueryData.
+String _goodWholeData(BuildContext c) => describeMedia(MediaQuery.of(c));
+
+// BAD: only one property is needed.
+// expect_lint: avoid_mediaquery_in_build
+Object _badSingleAspect(BuildContext c) => MediaQuery.of(c).size;

@@ -2328,25 +2328,22 @@ class AvoidFormWithoutKeyRule extends SaropaLintRule {
   }
 }
 
-/// Future rule: avoid-listview-without-item-extent
+/// Warns when `MediaQuery.of(context)` is used where an aspect accessor fits.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v7
 ///
-/// Warns when ListView doesn't specify itemExtent for better performance.
+/// A call handed to a `MediaQueryData` parameter is not reported: the receiver
+/// needs the whole object.
 ///
 /// Example of **bad** code:
 /// ```dart
-/// ListView.builder(
-///   itemBuilder: (context, index) => ListTile(...),
-/// )
+/// final width = MediaQuery.of(context).size.width;
 /// ```
 ///
 /// Example of **good** code:
 /// ```dart
-/// ListView.builder(
-///   itemExtent: 72.0,
-///   itemBuilder: (context, index) => ListTile(...),
-/// )
+/// final width = MediaQuery.sizeOf(context).width;
+/// describe(MediaQuery.of(context)); // describe(MediaQueryData data)
 /// ```
 class AvoidMediaQueryInBuildRule extends SaropaLintRule {
   AvoidMediaQueryInBuildRule() : super(code: _code);
@@ -2371,7 +2368,7 @@ class AvoidMediaQueryInBuildRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_mediaquery_in_build',
-    '[avoid_mediaquery_in_build] MediaQuery.of(context) subscribes to all MediaQueryData changes (size, padding, orientation, brightness, text scaling), causing unnecessary rebuilds when only one property is needed. Specific accessors like sizeOf or paddingOf subscribe to only the relevant property, significantly reducing rebuild frequency. {v6}',
+    '[avoid_mediaquery_in_build] MediaQuery.of(context) subscribes to all MediaQueryData changes (size, padding, orientation, brightness, text scaling), causing unnecessary rebuilds when only one property is needed. Specific accessors like sizeOf or paddingOf subscribe to only the relevant property, significantly reducing rebuild frequency. {v7}',
     correctionMessage:
         'Replace MediaQuery.of(context).size with MediaQuery.sizeOf(context), .padding with MediaQuery.paddingOf(context), etc. These targeted methods were added in Flutter 3.10.',
     severity: DiagnosticSeverity.INFO,
@@ -2386,10 +2383,21 @@ class AvoidMediaQueryInBuildRule extends SaropaLintRule {
       final Expression? target = node.target;
       if (target is SimpleIdentifier &&
           target.name == 'MediaQuery' &&
-          node.methodName.name == 'of') {
+          node.methodName.name == 'of' &&
+          !_isPassedAsWholeData(node)) {
         reporter.atNode(node);
       }
     });
+  }
+
+  /// True when [node] is handed to a parameter declared as `MediaQueryData`.
+  ///
+  /// Why: the receiver asks for the whole object, so no single-aspect accessor
+  /// can replace the call. Resolved parameter types only; an untyped or
+  /// unresolved parameter still reports.
+  static bool _isPassedAsWholeData(MethodInvocation node) {
+    final DartType? type = node.correspondingParameter?.type;
+    return type is InterfaceType && type.element.name == 'MediaQueryData';
   }
 
   // Offers the quick fix; the producer itself declines unsafe shapes.
@@ -4119,7 +4127,7 @@ class AvoidDoubleTapSubmitRule extends SaropaLintRule {
 
 /// Warns when buttons on web don't have mouse cursor configured.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v6
+/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v7
 ///
 /// On web platforms, buttons should show appropriate cursors to
 /// indicate interactivity.
@@ -4163,7 +4171,7 @@ class PreferCursorForButtonsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_cursor_for_buttons',
-    '[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v6}',
+    '[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v7}',
     correctionMessage:
         'Add mouseCursor: SystemMouseCursors.click to GestureDetector or InkWell widgets that act as buttons. Built-in Material buttons handle this automatically.',
     severity: DiagnosticSeverity.INFO,
@@ -4209,6 +4217,10 @@ class PreferCursorForButtonsRule extends SaropaLintRule {
       // FP fix: marker tap targets on a touch map (and widgets under a
       // Semantics(button: true) wrapper) show no pointer cursor by design.
       if (isMarkerOrSemanticButtonTapTarget(node)) return;
+
+      // FP fix: an empty `onTap` only absorbs taps; a click cursor would
+      // advertise an action that does not exist.
+      if (isTapAbsorberOnly(node.argumentList)) return;
 
       if (hasOnTap && !hasMouseCursor) {
         reporter.atNode(node.constructorName, code);
@@ -5585,6 +5597,11 @@ class PreferConstLiteralsToCreateImmutablesRule extends SaropaLintRule {
         return false;
       }
       if (e is Expression && !_isConstExpression(e)) {
+        return false;
+      }
+      // `?value` is only const when the value is; without this check a list of
+      // null-aware locals was told to add a `const` that cannot compile.
+      if (e is NullAwareElement && !_isConstExpression(e.value)) {
         return false;
       }
       if (e is MapLiteralEntry) {

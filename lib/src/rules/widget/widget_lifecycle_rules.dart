@@ -2513,10 +2513,12 @@ class _OrderedSetStateScanner extends RecursiveAstVisitor<void> {
 
 /// Warns when a listener is added but never removed.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
+/// Since: v1.7.2 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Listeners that are not removed can cause memory leaks and unexpected
-/// behavior after the widget is disposed.
+/// behavior after the widget is disposed. An add and a remove match when they
+/// reach the same listenable, including through a cascade assigned to a field
+/// or a local variable handed to a field.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -2562,7 +2564,7 @@ class AlwaysRemoveListenerRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'always_remove_listener',
-    '[always_remove_listener] Listener added via addListener() but no matching removeListener() call found in dispose(). Orphaned listeners retain references to the widget, preventing garbage collection and causing memory leaks that accumulate as users navigate between screens. {v3}',
+    '[always_remove_listener] Listener added via addListener() but no matching removeListener() call found in dispose(). Orphaned listeners retain references to the widget, preventing garbage collection and causing memory leaks that accumulate as users navigate between screens. {v4}',
     correctionMessage:
         'Call removeListener() in the dispose() method for every addListener() call to release references and prevent memory leaks.',
     severity: DiagnosticSeverity.WARNING,
@@ -2602,9 +2604,18 @@ class AlwaysRemoveListenerRule extends SaropaLintRule {
       // Find all addListener calls in initState
       final List<_ListenerInfo> addedListeners = <_ListenerInfo>[];
       final FunctionBody initBody = initStateMethod.body;
+      // Aliases are collected per body: the same local name in initState and
+      // dispose can be bound to two unrelated listenables.
+      final _ListenerAliases initAliases = _ListenerAliases.of(initBody);
       initBody.visitChildren(
-        _AddListenerFinder((String target, String callback, AstNode srcNode) {
-          addedListeners.add(_ListenerInfo(target, callback, srcNode));
+        _AddListenerFinder((
+          Set<String> targets,
+          String callback,
+          AstNode srcNode,
+        ) {
+          addedListeners.add(
+            _ListenerInfo(initAliases.expand(targets), callback, srcNode),
+          );
         }),
       );
 
@@ -2614,18 +2625,25 @@ class AlwaysRemoveListenerRule extends SaropaLintRule {
       final List<_ListenerInfo> removedListeners = <_ListenerInfo>[];
       final FunctionBody? disposeBody = disposeMethod?.body;
       if (disposeBody != null) {
+        final _ListenerAliases disposeAliases = _ListenerAliases.of(
+          disposeBody,
+        );
         disposeBody.visitChildren(
           _RemoveListenerFinder((String target, String callback) {
-            removedListeners.add(_ListenerInfo(target, callback, null));
+            removedListeners.add(
+              _ListenerInfo(disposeAliases.expand({target}), callback, null),
+            );
           }),
         );
       }
 
       // Check if each added listener has a corresponding remove
       for (final _ListenerInfo added in addedListeners) {
+        // One shared name is enough: every entry of a set refers to the same
+        // listenable (cascade holder or local/field alias).
         final bool hasRemove = removedListeners.any(
           (_ListenerInfo removed) =>
-              removed.target == added.target &&
+              removed.targets.any(added.targets.contains) &&
               removed.callback == added.callback,
         );
         if (!hasRemove && added.node != null) {
@@ -2656,29 +2674,165 @@ String _normalizeListenerToken(String raw) {
 }
 
 class _ListenerInfo {
-  _ListenerInfo(this.target, this.callback, this.node);
-  final String target;
+  _ListenerInfo(this.targets, this.callback, this.node);
+
+  /// Every name under which the listenable of this call is reachable.
+  final Set<String> targets;
   final String callback;
   final AstNode? node;
 }
 
+/// Receiver text with the spellings that do not change identity removed:
+/// a `this.` qualifier and a trailing `!` / `?`.
+String _normalizeListenerTarget(String raw) {
+  final String token = _normalizeListenerToken(raw);
+  return token.startsWith('this.') ? token.substring(5) : token;
+}
+
+/// The name of [node] when it is a plain variable or property read, else null.
+///
+/// Why: only a read hands over the SAME object. A call or constructor creates
+/// a value, so `final a = build()` must not alias `a` to anything.
+String? _listenerAliasName(Expression node) {
+  if (node is ParenthesizedExpression) {
+    return _listenerAliasName(node.expression);
+  }
+  if (node is PostfixExpression && node.operator.type == TokenType.BANG) {
+    return _listenerAliasName(node.operand);
+  }
+  final bool isRead =
+      node is SimpleIdentifier ||
+      node is PrefixedIdentifier ||
+      (node is PropertyAccess && !node.isCascaded);
+  return isRead ? _normalizeListenerTarget(node.toSource()) : null;
+}
+
+/// Local-variable aliases inside one lifecycle method.
+///
+/// Why: `final a = access; _held = a; a.addListener(cb);` registers on the
+/// object that `dispose` reaches as `_held`. Comparing receiver text alone
+/// reported that listener as never removed.
+class _ListenerAliases extends RecursiveAstVisitor<void> {
+  _ListenerAliases._();
+
+  factory _ListenerAliases.of(FunctionBody body) {
+    final _ListenerAliases aliases = _ListenerAliases._();
+    body.accept(aliases);
+    return aliases;
+  }
+
+  final Set<String> _locals = <String>{};
+
+  /// Number of plain `=` writes per left-hand name.
+  final Map<String, int> _writes = <String, int>{};
+
+  /// `final local = source;`
+  final List<(String, String)> _declared = <(String, String)>[];
+
+  /// `target = source;`
+  final List<(String, String)> _assigned = <(String, String)>[];
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final String name = node.name.lexeme;
+    _locals.add(name);
+    final Expression? init = node.initializer;
+    if (init != null) {
+      // A cascade initializer evaluates to its target, which the add finder
+      // already pairs with this local.
+      final String? source = _listenerAliasName(init);
+      if (source != null) _declared.add((name, source));
+    }
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    if (node.operator.type == TokenType.EQ) {
+      final String target = _normalizeListenerTarget(
+        node.leftHandSide.toSource(),
+      );
+      _writes[target] = (_writes[target] ?? 0) + 1;
+      final String? source = _listenerAliasName(node.rightHandSide);
+      if (source != null) _assigned.add((target, source));
+    }
+    super.visitAssignmentExpression(node);
+  }
+
+  /// [seeds] plus every name linked to them, with body-local names dropped
+  /// when a longer-lived name is available.
+  Set<String> expand(Set<String> seeds) {
+    final List<(String, String)> links = <(String, String)>[
+      // A local that is written again no longer names its initial value.
+      for (final (String local, String source) in _declared)
+        if (!_writes.containsKey(local)) (local, source),
+      // Only hand-offs of a stable local count, into a name written once;
+      // otherwise the field may hold a different object by the time of dispose.
+      for (final (String target, String source) in _assigned)
+        if (_locals.contains(source) &&
+            !_writes.containsKey(source) &&
+            _writes[target] == 1)
+          (target, source),
+    ];
+    final Set<String> names = <String>{...seeds};
+    bool grew = true;
+    while (grew) {
+      grew = false;
+      for (final (String a, String b) in links) {
+        if (names.contains(a) == names.contains(b)) continue;
+        names
+          ..add(a)
+          ..add(b);
+        grew = true;
+      }
+    }
+    // A local cannot be what the other method refers to; keep the original
+    // text only when nothing outlives this body (existing textual matching).
+    final Set<String> lasting = names.difference(_locals);
+    return lasting.isEmpty ? seeds : lasting;
+  }
+}
+
 class _AddListenerFinder extends RecursiveAstVisitor<void> {
   _AddListenerFinder(this.onFound);
-  final void Function(String target, String callback, AstNode node) onFound;
+  final void Function(Set<String> targets, String callback, AstNode node)
+  onFound;
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
     if (node.methodName.name == 'addListener') {
-      final String target = _normalizeListenerToken(
+      final String target = _normalizeListenerTarget(
         node.realTarget?.toSource() ?? '',
       );
       final NodeList<Argument> args = node.argumentList.arguments;
       if (args.isNotEmpty) {
         final String callback = _normalizeListenerToken(args.first.toSource());
-        onFound(target, callback, node);
+        final String? holder = _cascadeHolder(node);
+        onFound(<String>{target, ?holder}, callback, node);
       }
     }
     super.visitMethodInvocation(node);
+  }
+
+  /// The variable receiving the cascade that [node] is a section of.
+  ///
+  /// Why: in `_c = AnimationController(...)..addListener(cb)` the receiver text
+  /// is the constructor call, while dispose can only reach it as `_c`.
+  String? _cascadeHolder(MethodInvocation node) {
+    if (!node.isCascaded) return null;
+    AstNode? current = node.thisOrAncestorOfType<CascadeExpression>();
+    if (current == null) return null;
+    while (current?.parent is ParenthesizedExpression) {
+      current = current?.parent;
+    }
+    final AstNode? parent = current?.parent;
+    if (parent is VariableDeclaration && parent.initializer == current) {
+      return parent.name.lexeme;
+    }
+    if (parent is AssignmentExpression && parent.rightHandSide == current) {
+      return _normalizeListenerTarget(parent.leftHandSide.toSource());
+    }
+    return null;
   }
 }
 
@@ -2689,7 +2843,8 @@ class _RemoveListenerFinder extends RecursiveAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     if (node.methodName.name == 'removeListener') {
-      final String target = _normalizeListenerToken(
+      // `realTarget` already yields the cascade target for `x..removeListener`.
+      final String target = _normalizeListenerTarget(
         node.realTarget?.toSource() ?? '',
       );
       final NodeList<Argument> args = node.argumentList.arguments;

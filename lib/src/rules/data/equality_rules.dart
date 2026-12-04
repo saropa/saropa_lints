@@ -393,7 +393,7 @@ class AvoidUnnecessaryCompareToRule extends SaropaLintRule {
 
 /// Warns when the same argument value is passed multiple times.
 ///
-/// Since: v0.1.4 | Updated: v17.14.0 | Rule version: v5
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v6
 ///
 /// Two equal arguments that bind to the lower and upper bound of an ordered
 /// range (`start`/`end`, `low`/`high`, `lo`/`hi`, `from`/`to`, `min`/`max`,
@@ -437,7 +437,7 @@ class NoEqualArgumentsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'no_equal_arguments',
-    '[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v5}',
+    '[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v6}',
     correctionMessage:
         'Verify whether duplicate arguments are intentional, and replace with the intended distinct values.',
     severity: DiagnosticSeverity.WARNING,
@@ -590,6 +590,9 @@ class NoEqualArgumentsRule extends SaropaLintRule {
     'fromLTRB', // RelativeRect/Rect.fromLTRB        — point anchor: l==r, t==b
     'Size', // Size(w, h)                        — square: w==h
     'Offset', // Offset(dx, dy)                    — diagonal: dx==dy
+    // Alignment(x, y) with x==y names a point on the diagonal.
+    'Alignment',
+    'AlignmentDirectional',
     'scaleByDouble', // Matrix4..scaleByDouble(sx, sy, sz, sw)
     'diagonal3Values', // Matrix4.diagonal3Values(x, y, z)
   };

@@ -121,3 +121,26 @@ void _good1283() {
     colorBlendMode: BlendMode.modulate,
   );
 }
+
+// GOOD: padding inside a tap target enlarges the hit area.
+class _TapTargetPadding extends StatelessWidget {
+  const _TapTargetPadding(this.padding);
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () {},
+    child: Padding(padding: padding, child: Text('a')),
+  );
+}
+
+// BAD: the field spaces the widget from the outside.
+class _OuterPadding extends StatelessWidget {
+  // expect_lint: avoid_misnamed_padding
+  final EdgeInsets padding;
+  const _OuterPadding(this.padding);
+
+  @override
+  Widget build(BuildContext context) =>
+      Padding(padding: padding, child: Text('a'));
+}

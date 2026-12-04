@@ -168,3 +168,33 @@ void _acceptedMissOptionalGroup() {
     print(maybe);
   }
 }
+
+// GOOD: the early return proves x is non-null afterwards.
+void _goodEarlyReturn(String? x) {
+  if (x == null) return;
+  print(x!);
+}
+
+// GOOD: `?? true` exits for null.
+void _goodNullOrEmptyExit(String? x) {
+  if (x?.isEmpty ?? true) return;
+  print(x!);
+}
+
+// GOOD: `?? false` is only true for non-null.
+void _goodNotEmptyPositive(String? x) {
+  if (x?.isNotEmpty ?? false) print(x!);
+}
+
+// GOOD: inside `a ?? b!`, a is null, so the condition proves b.
+void _goodFallbackOperand(int? a, int? b) {
+  if (a != null || b != null) print(a ?? b!);
+}
+
+// BAD: x is reassigned after the guard.
+void _badReassigned(String? x, String? y) {
+  if (x == null) return;
+  x = y;
+  // expect_lint: avoid_null_assertion
+  print(x!);
+}

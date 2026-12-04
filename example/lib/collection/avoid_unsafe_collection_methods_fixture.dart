@@ -152,3 +152,21 @@ Object _badNonEmptyMarkerNoReason(List<Object> rs) =>
     rs.first;
 
 void main() {}
+
+// GOOD: the add above guarantees at least one element.
+void _goodLastAfterAdd(List<int> values) {
+  values.add(1);
+  print(values.last);
+}
+
+// GOOD: the else branch runs only when the list is neither null nor empty.
+int? _goodNullOrEmptyTernary(List<int>? values) =>
+    values == null || values.isEmpty ? null : values.first;
+
+// BAD: the add is undone before the read.
+void _badLastAfterClear(List<int> values) {
+  values.add(1);
+  values.clear();
+  // expect_lint: avoid_unsafe_collection_methods
+  print(values.last);
+}

@@ -28,4 +28,11 @@ Widget goodConstContextPropagation() => const Padding(
   child: Column(children: [Text('a')]),
 );
 
+// GOOD: a null-aware element over a variable cannot be const.
+Widget goodNullAware(Widget? x) => Column(children: [?x]);
+
+// BAD: a null-aware element over a const value can be.
+// expect_lint: prefer_const_literals_to_create_immutables_widget_scoped
+Widget badNullAware() => Column(children: [?const Text('a')]);
+
 void main() {}

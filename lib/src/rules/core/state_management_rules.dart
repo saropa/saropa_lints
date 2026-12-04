@@ -19,7 +19,7 @@ import '../../target_matcher_utils.dart';
 
 /// Warns when ChangeNotifier subclass doesn't call notifyListeners.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v5
+/// Since: v0.1.4 | Updated: v17.16.0 | Rule version: v6
 ///
 /// ChangeNotifier without notify calls won't update listeners.
 ///
@@ -43,6 +43,12 @@ import '../../target_matcher_utils.dart';
 ///   }
 /// }
 /// ```
+///
+/// Not counted as unannounced state changes: anything in `dispose()`, writes
+/// to `Timer`/`Ticker`/`StreamSubscription` handles, `??=` memoization in a
+/// method that returns the value, private fields no public getter or
+/// value-returning method (or other code in the file) can read, and methods
+/// that call a sibling method which notifies.
 class RequireNotifyListenersRule extends SaropaLintRule {
   RequireNotifyListenersRule() : super(code: _code);
 
@@ -64,7 +70,7 @@ class RequireNotifyListenersRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_notify_listeners',
-    '[require_notify_listeners] ChangeNotifier method modifies state properties but does not call notifyListeners(). Widgets listening to this notifier will not rebuild to reflect the updated state, displaying stale data to the user. This creates silent data synchronization bugs that are difficult to diagnose because the state appears correct in debug tools. {v5}',
+    '[require_notify_listeners] ChangeNotifier method modifies state properties but does not call notifyListeners(). Widgets listening to this notifier will not rebuild to reflect the updated state, displaying stale data to the user. This creates silent data synchronization bugs that are difficult to diagnose because the state appears correct in debug tools. {v6}',
     correctionMessage:
         'Add notifyListeners() as the last statement in every method that modifies observable state properties to trigger dependent widget rebuilds.',
     severity: DiagnosticSeverity.WARNING,
@@ -83,10 +89,12 @@ class RequireNotifyListenersRule extends SaropaLintRule {
       final String superName = extendsClause.superclass.name.lexeme;
       if (superName != 'ChangeNotifier') return;
 
-      // Check each method that modifies state
+      // Class-wide facts (who notifies, what listeners can observe) are
+      // computed once, then each method is judged against them.
+      final _NotifierClassFacts facts = _NotifierClassFacts(node);
       for (final ClassMember member in node.bodyMembers) {
         if (member is MethodDeclaration) {
-          _checkMethod(member, reporter);
+          _checkMethod(member, facts, reporter);
         }
       }
     });
@@ -94,52 +102,201 @@ class RequireNotifyListenersRule extends SaropaLintRule {
 
   void _checkMethod(
     MethodDeclaration method,
+    _NotifierClassFacts facts,
     SaropaDiagnosticReporter reporter,
   ) {
     // Skip getters and constructors
     if (method.isGetter || method.isStatic) return;
+    // Notifying during or after dispose() throws: there are no listeners left.
+    if (method.name.lexeme == 'dispose') return;
+    // Covers direct calls and delegation to a sibling that notifies.
+    if (facts.notifies(method)) return;
 
     bool hasStateModification = false;
-    bool hasNotifyListeners = false;
+    // A value-returning method may memoize with `??=`: the caller receives the
+    // value directly, and notifying from such an accessor would loop builds.
+    final bool returnsValue = !_NotifierClassFacts.isVoid(method);
 
     method.body.visitChildren(
       _StateModificationVisitor(
-        onModification: () => hasStateModification = true,
-        onNotify: () => hasNotifyListeners = true,
+        onModification: (String field, bool isIfNull) {
+          if (isIfNull && returnsValue) return;
+          if (facts.isListenerState(field)) hasStateModification = true;
+        },
       ),
     );
 
-    if (hasStateModification && !hasNotifyListeners) {
+    if (hasStateModification) {
       reporter.atNode(method);
     }
   }
 }
 
-class _StateModificationVisitor extends RecursiveAstVisitor<void> {
-  _StateModificationVisitor({
-    required this.onModification,
-    required this.onNotify,
-  });
+/// Facts about one `ChangeNotifier` subclass shared by all its methods.
+class _NotifierClassFacts {
+  _NotifierClassFacts(this.node) {
+    for (final ClassMember member in node.bodyMembers) {
+      if (member is MethodDeclaration && !member.isStatic) {
+        // A getter and setter may share a name; keep both bodies.
+        (_methods[member.name.lexeme] ??= <MethodDeclaration>[]).add(member);
+      } else if (member is FieldDeclaration) {
+        final TypeAnnotation? type = member.fields.type;
+        if (type is NamedType && _handleTypes.contains(type.name.lexeme)) {
+          for (final VariableDeclaration v in member.fields.variables) {
+            _handles.add(v.name.lexeme);
+          }
+        }
+      }
+    }
+    _findNotifyingMethods();
+    _findObservableNames();
+  }
 
-  final void Function() onModification;
-  final void Function() onNotify;
+  final ClassDeclaration node;
+
+  /// Resource handles: starting or stopping one is not data a widget renders.
+  static const Set<String> _handleTypes = <String>{
+    'Timer',
+    'Ticker',
+    'StreamSubscription',
+  };
+
+  final Map<String, List<MethodDeclaration>> _methods =
+      <String, List<MethodDeclaration>>{};
+  final Set<String> _handles = <String>{};
+  final Set<MethodDeclaration> _notifying = <MethodDeclaration>{};
+  final Set<String> _notifyingNames = <String>{'notifyListeners'};
+  final Set<String> _observable = <String>{};
+
+  /// True when [method] notifies, directly or by delegation.
+  bool notifies(MethodDeclaration method) => _notifying.contains(method);
+
+  /// True when writing [field] changes something a listener could read.
+  bool isListenerState(String field) =>
+      !_handles.contains(field) && _observable.contains(field);
+
+  /// True for setters and `void`, `Future<void>`, `FutureOr<void>` return
+  /// types. An omitted type is treated as value-returning, the cautious choice
+  /// for observability.
+  static bool isVoid(MethodDeclaration method) {
+    if (method.isSetter) return true;
+    final String? type = method.returnType?.toSource();
+    return type == 'void' || type == 'Future<void>' || type == 'FutureOr<void>';
+  }
+
+  /// Grows [_notifying] until no method calls a newly added one.
+  void _findNotifyingMethods() {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (final MapEntry<String, List<MethodDeclaration>> entry
+          in _methods.entries) {
+        for (final MethodDeclaration method in entry.value) {
+          if (_notifying.contains(method)) continue;
+          final _SiblingCallFinder finder = _SiblingCallFinder(_notifyingNames);
+          method.body.accept(finder);
+          if (!finder.found) continue;
+          _notifying.add(method);
+          // A setter's name is never invoked as a method, so not propagated.
+          if (!method.isSetter) _notifyingNames.add(entry.key);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  /// Collects every name readable from outside: reads in public getters and
+  /// value-returning methods, followed through private members, plus any use
+  /// elsewhere in the compilation unit.
+  void _findObservableNames() {
+    final _ReadNameCollector reads = _ReadNameCollector(_observable);
+    for (final ClassMember member in node.bodyMembers) {
+      if (member is MethodDeclaration &&
+          !member.name.lexeme.startsWith('_') &&
+          (member.isGetter || !isVoid(member))) {
+        member.body.accept(reads);
+      } else if (member is FieldDeclaration) {
+        // `late final label = '$_count';` exposes `_count` through a field.
+        member.accept(reads);
+      }
+    }
+    final AstNode root = node.root;
+    if (root is CompilationUnit) {
+      for (final CompilationUnitMember other in root.declarations) {
+        if (other != node) other.accept(reads);
+      }
+    }
+    // Follow private getters and helpers that the public readers go through.
+    final Set<String> followed = <String>{};
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (final String name in _observable.toList()) {
+        if (!name.startsWith('_') || !followed.add(name)) continue;
+        for (final MethodDeclaration m
+            in _methods[name] ?? const <MethodDeclaration>[]) {
+          m.body.accept(reads);
+          changed = true;
+        }
+      }
+    }
+  }
+}
+
+/// Detects a call on this object to any method in [names].
+class _SiblingCallFinder extends RecursiveAstVisitor<void> {
+  _SiblingCallFinder(this.names);
+
+  final Set<String> names;
+  bool found = false;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final Expression? target = node.realTarget;
+    // `other.refresh()` is another object's method, except that any
+    // `notifyListeners` call counts, as it did before delegation support.
+    if (node.methodName.name == 'notifyListeners' ||
+        ((target == null || target is ThisExpression) &&
+            names.contains(node.methodName.name))) {
+      found = true;
+    }
+    super.visitMethodInvocation(node);
+  }
+}
+
+/// Adds every identifier that is read (not merely overwritten) to [names].
+class _ReadNameCollector extends RecursiveAstVisitor<void> {
+  _ReadNameCollector(this.names);
+
+  final Set<String> names;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final AstNode? parent = node.parent;
+    // The target of a plain `=` is a write only.
+    if (parent is AssignmentExpression &&
+        parent.leftHandSide == node &&
+        parent.operator.lexeme == '=') {
+      return;
+    }
+    names.add(node.name);
+  }
+}
+
+class _StateModificationVisitor extends RecursiveAstVisitor<void> {
+  _StateModificationVisitor({required this.onModification});
+
+  /// Receives the assigned field name and whether the operator is `??=`.
+  final void Function(String field, bool isIfNull) onModification;
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
     // Check if assigning to a private field (state)
     final Expression left = node.leftHandSide;
     if (left is SimpleIdentifier && left.name.startsWith('_')) {
-      onModification();
+      onModification(left.name, node.operator.lexeme == '??=');
     }
     super.visitAssignmentExpression(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'notifyListeners') {
-      onNotify();
-    }
-    super.visitMethodInvocation(node);
   }
 }
 

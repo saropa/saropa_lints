@@ -117,6 +117,13 @@ final _badAlignmentRight = Alignment.bottomRight;
 // expect_lint: require_rtl_layout_support
 final _badTextAlign = TextAlign.left;
 
+// GOOD (FP regression): equal left and right insets mirror onto themselves.
+final _goodSymmetricInsets = EdgeInsets.fromLTRB(8, 0, 8, 4);
+
+// BAD: left and right differ, so the inset must flip under RTL.
+// expect_lint: require_rtl_layout_support
+final _badInsets = EdgeInsets.fromLTRB(8, 0, 4, 0);
+
 // ============================================================================
 // GOOD: directional equivalents
 // ============================================================================

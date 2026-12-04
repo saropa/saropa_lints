@@ -6,7 +6,7 @@
 // expect_lint: prefer_late_final
 class _BadPreferLateFinal {
   late int value; // Assigned once — should be late final
-  void init() {
+  void initState() {
     value = 42;
   }
 }
@@ -77,4 +77,16 @@ class _GoodPreferLateFinalMultiCallAndTearOff {
   }
 
   void scheduleCallback(void Function() callback) => callback();
+}
+
+// GOOD: one assignment site, but paint() runs repeatedly.
+class _GoodPreferLateFinalRepeatedMethod {
+  late int bar;
+  int? _size;
+  void paint(int size) {
+    if (size != _size) {
+      _size = size;
+      bar = size;
+    }
+  }
 }

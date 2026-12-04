@@ -379,6 +379,42 @@ void badRelativeFileConstant(String value) {
   if (value == _reportFolder) {}
 }
 
+// --- GOOD: exact equality is the intent, no file system lookup. ---
+
+class _PathWidget {
+  String filePath = '';
+}
+
+class _PathState {
+  _PathWidget widget = _PathWidget();
+  String? _lastPath;
+
+  /// Change detection between the old and new widget.
+  void didUpdateWidget(_PathWidget oldWidget) {
+    // LINT_NOT: avoid_case_sensitive_path_comparison
+    if (oldWidget.filePath != widget.filePath) {}
+  }
+
+  /// The field only remembers the last value seen.
+  void preload(String assetPath) {
+    // LINT_NOT: avoid_case_sensitive_path_comparison
+    if (assetPath == _lastPath) return;
+    _lastPath = assetPath;
+  }
+}
+
+/// Both strings come out of the same collection.
+List<bool> goodSameCollection(List<String> fileList) => fileList
+    // LINT_NOT: avoid_case_sensitive_path_comparison
+    .map((String fileName) => fileName == fileList.first)
+    .toList();
+
+/// A URL path compared with a string that has no letters.
+bool goodUrlRoot(Uri u) {
+  // LINT_NOT: avoid_case_sensitive_path_comparison
+  return u.path == '/';
+}
+
 // --- Total count assertion: exactly 14 BAD sites should fire ---
 // LINT_COUNT: avoid_case_sensitive_path_comparison 14
 

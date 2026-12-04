@@ -126,3 +126,8 @@ void _good1417() {
     child: Text('Click me'),
   );
 }
+
+// GOOD (FP regression): an empty onTap only absorbs taps; nothing to click.
+void _goodTapAbsorber() {
+  GestureDetector(onTap: () {}, child: MyWidget());
+}

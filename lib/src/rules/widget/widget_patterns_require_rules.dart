@@ -13,6 +13,8 @@ import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+// InterfaceType: widget-type checks in require_long_press_callback.
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/source_range.dart';
 
 import '../../android_manifest_utils.dart';
@@ -539,7 +541,7 @@ class RequireHoverStatesRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_hover_states',
-    '[require_hover_states] Interactive widget on web/desktop without hover feedback feels unresponsive to mouse users. Hover states are a fundamental interaction pattern on these platforms, signaling clickability and providing visual confirmation that the cursor is over the target. Missing hover states make the app feel like a mobile port rather than a native desktop experience. {v6}',
+    '[require_hover_states] Interactive widget on web/desktop without hover feedback feels unresponsive to mouse users. Hover states are a fundamental interaction pattern on these platforms, signaling clickability and providing visual confirmation that the cursor is over the target. Missing hover states make the app feel like a mobile port rather than a native desktop experience. {v7}',
     correctionMessage:
         'Add onHover callback to change visual state (e.g. elevation, background color, or border) when the mouse enters the widget. Material widgets like ElevatedButton handle this automatically.',
     severity: DiagnosticSeverity.INFO,
@@ -577,6 +579,10 @@ class RequireHoverStatesRule extends SaropaLintRule {
       // FP fix: marker tap targets on a touch map (and widgets under a
       // Semantics(button: true) wrapper) have no hover chrome by design.
       if (isMarkerOrSemanticButtonTapTarget(node)) return;
+
+      // FP fix: an empty `onTap` only absorbs taps; hover feedback would
+      // advertise a click that does nothing.
+      if (isTapAbsorberOnly(node.argumentList)) return;
 
       if (hasOnTap && !hasHoverHandling) {
         reporter.atNode(node.constructorName, code);
@@ -1064,29 +1070,27 @@ class RequireDragFeedbackRule extends SaropaLintRule {
   }
 }
 
-/// Warns when GestureDetector widgets are nested, causing gesture conflicts.
+/// Warns when a tappable list item has `onTap` but no `onLongPress`.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v6
+/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v4
 ///
-/// Nested GestureDetectors can cause unexpected behavior as gestures
-/// compete with each other.
+/// A list item is recognized by the camelCase words of the widgets built in
+/// `child:` (`ListTile`, `Card`, `Item`). Toast and snackbar widgets, and
+/// everything inside them, are transient messages rather than list items.
 ///
 /// **BAD:**
 /// ```dart
 /// GestureDetector(
-///   onTap: handleOuterTap,
-///   child: GestureDetector(
-///     onTap: handleInnerTap, // Conflicts with outer!
-///     child: Content(),
-///   ),
+///   onTap: openItem,
+///   child: ListTile(),
 /// )
 /// ```
 ///
 /// **GOOD:**
 /// ```dart
 /// GestureDetector(
-///   onTap: handleTap,
-///   child: Content(),
+///   onTap: dismiss,
+///   child: const ToastCard(),
 /// )
 /// ```
 class RequireLongPressCallbackRule extends SaropaLintRule {
@@ -1094,7 +1098,7 @@ class RequireLongPressCallbackRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_long_press_callback',
-    '[require_long_press_callback] Interactive list item without onLongPress misses a standard mobile interaction pattern for secondary actions. Users expect long-press to reveal context menus, selection mode, or additional options. Omitting this leaves no discoverable path to bulk actions like delete, share, or move. {v3}',
+    '[require_long_press_callback] Interactive list item without onLongPress misses a standard mobile interaction pattern for secondary actions. Users expect long-press to reveal context menus, selection mode, or additional options. Omitting this leaves no discoverable path to bulk actions like delete, share, or move. {v4}',
     correctionMessage:
         'Add onLongPress callback to show a context menu (showMenu), enter selection mode, or trigger a bottom sheet with secondary actions for the item.',
     severity: DiagnosticSeverity.INFO,
@@ -1125,16 +1129,89 @@ class RequireLongPressCallbackRule extends SaropaLintRule {
         // Check if child is a list-like item
         for (final Argument arg in node.argumentList.arguments) {
           if (arg is NamedArgument && arg.name.lexeme == 'child') {
-            final String childSource = arg.argumentExpression.toSource();
-            if (childSource.contains('ListTile') ||
-                childSource.contains('Card') ||
-                childSource.contains('Item')) {
+            if (_ListItemChildFinder.matches(arg.argumentExpression)) {
               reporter.atNode(node.constructorName, code);
             }
           }
         }
       }
     });
+  }
+}
+
+/// Looks for a list-item widget among the widgets built by a `child:` value.
+///
+/// Why an AST walk: matching the source text for "Card" or "Item" reported a
+/// tap-to-dismiss `ToastCard`, and also hit unrelated strings and arguments.
+class _ListItemChildFinder extends RecursiveAstVisitor<void> {
+  bool _found = false;
+
+  static final RegExp _camelWord = RegExp(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+');
+
+  static const Set<String> _itemWords = <String>{
+    'card',
+    'cards',
+    'item',
+    'items',
+  };
+
+  /// True when [child] is, or builds, a list-item widget.
+  static bool matches(Expression child) {
+    final _ListItemChildFinder finder = _ListItemChildFinder();
+    // A widget held in a variable shows its kind only through its type.
+    final DartType? type = child.staticType;
+    if (child is Identifier && type is InterfaceType) {
+      finder._classify(type.element.name ?? '');
+    }
+    child.accept(finder);
+    return finder._found;
+  }
+
+  /// Records a match for [name]; returns false when [name] is a transient
+  /// message, whose subtree must not be searched either.
+  bool _classify(String name) {
+    final List<String> words = <String>[
+      for (final Match m in _camelWord.allMatches(name))
+        m.group(0)!.toLowerCase(),
+    ];
+    // `SnackBar` splits in two words, `Snackbar` stays one.
+    if (words.any((w) => w == 'toast' || w == 'snackbar' || w == 'snack')) {
+      return false;
+    }
+    final bool isListTile = <int>[
+      for (int i = 1; i < words.length; i++)
+        if (words[i - 1] == 'list' && words[i] == 'tile') i,
+    ].isNotEmpty;
+    if (isListTile || words.any(_itemWords.contains)) _found = true;
+    return true;
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (_classify(node.constructorName.type.name.lexeme)) {
+      super.visitInstanceCreationExpression(node);
+    }
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final String name = widgetCallName(node) ?? node.methodName.name;
+    // Only calls that build something: an unresolved constructor (capitalized)
+    // or a helper returning a widget. `selectItem()` builds no list item.
+    final bool builds =
+        name.startsWith(RegExp('_*[A-Z]')) || _isWidgetType(node.staticType);
+    if (!builds || _classify(name)) super.visitMethodInvocation(node);
+  }
+
+  static bool _isWidgetType(DartType? type) {
+    for (
+      InterfaceType? t = type is InterfaceType ? type : null;
+      t != null;
+      t = t.superclass
+    ) {
+      if (t.element.name == 'Widget') return true;
+    }
+    return false;
   }
 }
 

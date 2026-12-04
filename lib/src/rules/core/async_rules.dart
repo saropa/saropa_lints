@@ -9,6 +9,7 @@ import 'package:analyzer/dart/element/type.dart';
 
 import '../../fixes/async/specify_future_value_type_fix.dart';
 import '../../early_exit_guard_utils.dart';
+import '../../cached_future_utils.dart';
 import '../../async_context_utils.dart'
     show awaitConfinedToExitingBranches, containsAwait, isMapRemoveCall;
 import '../../saropa_lint_rule.dart';
@@ -4925,7 +4926,11 @@ class _StreamAccessVisitor extends RecursiveAstVisitor<void> {
 
 /// Warns when Future is created inside build() method.
 ///
-/// Since: v4.1.4 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.1.4 | Updated: v17.15.1 | Rule version: v4
+///
+/// A call to a same-file, non-`async` method is not reported when every value
+/// it returns is cached: a field reassigned only under a `== null` test, a
+/// `??=` expression, or `storedMap.putIfAbsent(...)`.
 ///
 /// Creating futures in build() can cause repeated async calls on every rebuild.
 /// Create futures in initState() and store the result.
@@ -4972,7 +4977,7 @@ class AvoidFutureInBuildRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'avoid_future_in_build',
     '[avoid_future_in_build] Creating Future in build() causes repeated '
-        'async calls on every rebuild. {v3}',
+        'async calls on every rebuild. {v4}',
     correctionMessage:
         'Create the Future in initState() and store it in a field.',
     severity: DiagnosticSeverity.WARNING,
@@ -5017,7 +5022,10 @@ class _FutureCreationVisitor extends RecursiveAstVisitor<void> {
     final parent = node.parent;
     if (parent is NamedArgument &&
         parent.name.lexeme == 'future' &&
-        _isInsideFutureBuilder(parent)) {
+        _isInsideFutureBuilder(parent) &&
+        // A same-file method proven to hand back a cached Future starts no
+        // new work on rebuild, so reporting it was a false positive.
+        !returnsCachedFuture(node)) {
       onFutureCreated(node);
     }
     super.visitMethodInvocation(node);

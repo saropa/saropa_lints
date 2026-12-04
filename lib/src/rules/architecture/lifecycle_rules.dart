@@ -269,7 +269,10 @@ class RequireResumeStateRefreshRule extends SaropaLintRule {
 
 /// Warns when didUpdateWidget doesn't compare oldWidget.
 ///
-/// Since: v2.3.10 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.3.10 | Updated: v17.16.0 | Rule version: v4
+///
+/// Comparing a `widget.` property with a mutable State field that caches it
+/// also counts as a change check.
 ///
 /// Alias: did_update_widget_compare, compare_old_widget
 ///
@@ -316,7 +319,7 @@ class RequireDidUpdateWidgetCheckRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_did_update_widget_check',
-    '[require_did_update_widget_check] didUpdateWidget triggers updates without checking if properties changed, causing unnecessary rebuilds. didUpdateWidget receives the old widget for comparison. Without comparing oldWidget to widget, you might trigger unnecessary updates. {v3}',
+    '[require_did_update_widget_check] didUpdateWidget triggers updates without checking if properties changed, causing unnecessary rebuilds. didUpdateWidget receives the old widget for comparison. Without comparing oldWidget to widget, you might trigger unnecessary updates. {v4}',
     correctionMessage:
         'Compare properties using operators (oldWidget.x != widget.x) or functions (listEquals, setEquals, mapEquals) before updating state.',
     severity: DiagnosticSeverity.INFO,
@@ -359,10 +362,92 @@ class RequireDidUpdateWidgetCheckRule extends SaropaLintRule {
         '',
       );
 
-      if (!bodyWithoutSuper.contains(paramName)) {
+      if (!bodyWithoutSuper.contains(paramName) &&
+          !_comparesWidgetToCache(node)) {
         reporter.atNode(node);
       }
     });
+  }
+
+  /// True when [method] compares a `widget.` property with a mutable instance
+  /// field of its class. A State that caches the value it last used detects
+  /// changes that way without ever reading the old widget.
+  static bool _comparesWidgetToCache(MethodDeclaration method) {
+    final ClassDeclaration? owner = method
+        .thisOrAncestorOfType<ClassDeclaration>();
+    if (owner == null) return false;
+    // Only a reassignable instance field can be a cache; comparing with a
+    // constant or static value says nothing about whether the widget changed.
+    final Set<String> caches = <String>{
+      for (final ClassMember member in owner.bodyMembers)
+        if (member is FieldDeclaration &&
+            !member.isStatic &&
+            !member.fields.isFinal &&
+            !member.fields.isConst)
+          for (final VariableDeclaration v in member.fields.variables)
+            v.name.lexeme,
+    };
+    if (caches.isEmpty) return false;
+    final _WidgetCacheComparisonFinder finder = _WidgetCacheComparisonFinder(
+      caches,
+    );
+    method.body.accept(finder);
+    return finder.found;
+  }
+}
+
+/// Finds `widget.x != _cached` (or `identical`/`listEquals`/`setEquals`/
+/// `mapEquals` over the same two shapes).
+class _WidgetCacheComparisonFinder extends RecursiveAstVisitor<void> {
+  _WidgetCacheComparisonFinder(this.caches);
+
+  /// Names of the fields that may serve as a cache.
+  final Set<String> caches;
+  bool found = false;
+
+  static const Set<String> _equalityFunctions = <String>{
+    'identical',
+    'listEquals',
+    'setEquals',
+    'mapEquals',
+  };
+
+  static bool _isWidgetProperty(AstNode expr) {
+    if (expr is PrefixedIdentifier) return expr.prefix.name == 'widget';
+    return expr is PropertyAccess && expr.target?.toSource() == 'widget';
+  }
+
+  bool _isCache(AstNode expr) {
+    if (expr is SimpleIdentifier) return caches.contains(expr.name);
+    return expr is PropertyAccess &&
+        expr.target is ThisExpression &&
+        caches.contains(expr.propertyName.name);
+  }
+
+  /// Records a comparison between a widget property and a cache, either order.
+  void _compare(AstNode a, AstNode b) {
+    if ((_isWidgetProperty(a) && _isCache(b)) ||
+        (_isWidgetProperty(b) && _isCache(a))) {
+      found = true;
+    }
+  }
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    final String op = node.operator.lexeme;
+    if (op == '==' || op == '!=') {
+      _compare(node.leftOperand, node.rightOperand);
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final NodeList<Argument> args = node.argumentList.arguments;
+    if (_equalityFunctions.contains(node.methodName.name) && args.length == 2) {
+      _compare(args[0], args[1]);
+    }
+    super.visitMethodInvocation(node);
   }
 }
 
@@ -575,7 +660,7 @@ String? _assignmentTargetFieldName(AssignmentExpression node) =>
 
 /// Warns when State subclasses use Timer or stream subscriptions without
 ///
-/// Since: v2.4.0 | Updated: v14.5.10 | Rule version: v5
+/// Since: v2.4.0 | Updated: v17.16.0 | Rule version: v6
 ///
 /// lifecycle handling.
 ///
@@ -596,6 +681,8 @@ String? _assignmentTargetFieldName(AssignmentExpression node) =>
 /// - AppLifecycleListener: onStateChange
 /// - dispose(): `<field>?.cancel()` / `<field>?.close()` on the field the
 ///   Timer/subscription was assigned to
+/// - `StreamController.onCancel`: cancels the subscription (or list of
+///   subscriptions) held for that controller
 ///
 /// **Bad:**
 /// ```dart
@@ -666,7 +753,7 @@ class RequireAppLifecycleHandlingRule extends SaropaLintRule {
         'without lifecycle handling or a matching dispose() cancellation. '
         'Stop background work when app is inactive to save battery, or '
         'cancel/close it in dispose() if it is a foreground-only ticker. '
-        '{v5}',
+        '{v6}',
     correctionMessage:
         'Implement WidgetsBindingObserver and pause/resume in '
         'didChangeAppLifecycleState, use AppLifecycleListener, or cancel/'
@@ -800,7 +887,9 @@ class RequireAppLifecycleHandlingRule extends SaropaLintRule {
       }
     }
     if (visitor.hasUnattributedWork) return false;
-    if (visitor.fieldNames.isEmpty) return false;
+    // Nothing provably cleaned up at all: neither a field to check below nor a
+    // subscription already canceled by a stream controller's `onCancel`.
+    if (visitor.fieldNames.isEmpty && !visitor.hasOnCancelWork) return false;
 
     final FunctionBody disposeBody = disposeMethod.body;
     return visitor.fieldNames.every(
@@ -826,9 +915,20 @@ class _BackgroundWorkVisitor extends RecursiveAstVisitor<void> {
   final Set<String> fieldNames = <String>{};
   bool hasUnattributedWork = false;
 
+  /// True when a subscription is canceled by a `StreamController.onCancel`.
+  bool hasOnCancelWork = false;
+
   void _recordIfBackgroundWork(Expression node) {
     if (!_isBackgroundWorkExpression(node)) return;
     final AstNode? parent = node.parent;
+    // Checked before field attribution: an inner subscription held in a local
+    // would otherwise be treated as a field that dispose() fails to cancel.
+    if (node is MethodInvocation &&
+        node.methodName.name == 'listen' &&
+        _isCanceledByOnCancel(node)) {
+      hasOnCancelWork = true;
+      return;
+    }
     if (parent is AssignmentExpression && parent.rightHandSide == node) {
       final String? fieldName = _assignmentTargetFieldName(parent);
       if (fieldName != null) {
@@ -843,6 +943,64 @@ class _BackgroundWorkVisitor extends RecursiveAstVisitor<void> {
     }
     hasUnattributedWork = true;
   }
+
+  /// True when the subscription made by [listen] is stored (`sub = ...` or
+  /// `subs.add(...)`) and an `onCancel` callback in an enclosing function body
+  /// cancels that same variable or iterates that same list to cancel it.
+  static bool _isCanceledByOnCancel(MethodInvocation listen) {
+    final AstNode? parent = listen.parent;
+    String? single;
+    String? list;
+    if (parent is AssignmentExpression && parent.rightHandSide == listen) {
+      single = _assignmentTargetFieldName(parent);
+    } else if (parent is VariableDeclaration && parent.initializer == listen) {
+      single = parent.name.lexeme;
+    } else if (parent is ArgumentList) {
+      final AstNode? add = parent.parent;
+      if (add is MethodInvocation && add.methodName.name == 'add') {
+        list = add.realTarget?.toSource();
+      }
+    }
+    if (single == null && list == null) return false;
+    AstNode? current = listen.parent;
+    while (current != null) {
+      if (current is FunctionBody) {
+        final _OnCancelFinder finder = _OnCancelFinder();
+        current.accept(finder);
+        for (final AstNode callback in finder.callbacks) {
+          if (_callbackCancels(callback, single: single, list: list)) {
+            return true;
+          }
+        }
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// Whether [callback]'s source cancels [single], or loops over [list] and
+  /// cancels the loop variable.
+  static bool _callbackCancels(
+    AstNode callback, {
+    String? single,
+    String? list,
+  }) {
+    final String source = callback.toSource();
+    if (single != null) return _cancels(source, single);
+    if (list == null) return false;
+    final String name = RegExp.escape(list);
+    final RegExpMatch? loop = RegExp(
+      '(?:(\\w+)\\s+in\\s+$name\\b)|'
+      '(?:\\b$name\\.forEach\\(\\(\\s*(?:[\\w<>?]+\\s+)?(\\w+))',
+    ).firstMatch(source);
+    final String? item = loop?.group(1) ?? loop?.group(2);
+    return item != null && _cancels(source, item);
+  }
+
+  /// Whether [source] calls `cancel()` on the variable [name].
+  static bool _cancels(String source, String name) => RegExp(
+    '(?<![\\w.])${RegExp.escape(name)}\\s*[?!]?\\.\\s*cancel\\s*\\(',
+  ).hasMatch(source);
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
@@ -868,6 +1026,30 @@ class _BackgroundWorkVisitor extends RecursiveAstVisitor<void> {
       }
     }
     return false;
+  }
+}
+
+/// Collects stream-controller cancel callbacks: `x.onCancel = ...` assignments
+/// and `onCancel:` constructor arguments.
+class _OnCancelFinder extends RecursiveAstVisitor<void> {
+  final List<AstNode> callbacks = <AstNode>[];
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    final Expression left = node.leftHandSide;
+    final String? property = switch (left) {
+      PrefixedIdentifier() => left.identifier.name,
+      PropertyAccess() => left.propertyName.name,
+      _ => null,
+    };
+    if (property == 'onCancel') callbacks.add(node.rightHandSide);
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitNamedArgument(NamedArgument node) {
+    if (node.name.lexeme == 'onCancel') callbacks.add(node);
+    super.visitNamedArgument(node);
   }
 }
 

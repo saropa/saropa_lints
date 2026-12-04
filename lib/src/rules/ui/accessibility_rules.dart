@@ -10,8 +10,10 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../early_exit_guard_utils.dart';
 import '../../element_identifier_utils.dart';
 import '../../flutter_widget_utils.dart';
 import '../../saropa_lint_rule.dart';
@@ -698,7 +700,7 @@ class RequireTextScaleFactorAwarenessRule extends SaropaLintRule {
 
 /// Warns when GestureDetector is used without keyboard accessibility.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v7
 ///
 /// Touch gestures like tap, long press, etc. need keyboard equivalents
 /// for users who cannot use touch input.
@@ -748,7 +750,7 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_gesture_only_interactions',
-    '[avoid_gesture_only_interactions] GestureDetector is used without providing keyboard or accessibility support, making the interaction inaccessible to users with motor disabilities or those relying on switch control. This excludes users who cannot use touch input and fails to meet accessibility standards for interactive elements. {v6}',
+    '[avoid_gesture_only_interactions] GestureDetector is used without providing keyboard or accessibility support, making the interaction inaccessible to users with motor disabilities or those relying on switch control. This excludes users who cannot use touch input and fails to meet accessibility standards for interactive elements. {v7}',
     correctionMessage:
         'Wrap GestureDetector with Focus and provide onKeyEvent handlers, or use InkWell, ElevatedButton, or other accessible widgets that support keyboard and assistive technologies. Audit your codebase for GestureDetector usage and refactor to ensure all interactions are accessible. See Flutter accessibility documentation for guidance.',
     severity: DiagnosticSeverity.WARNING,
@@ -762,6 +764,10 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
     context.addInstanceCreationExpression((InstanceCreationExpression node) {
       final String? constructorName = node.constructorName.type.element?.name;
       if (constructorName != 'GestureDetector') return;
+
+      // FP fix: a detector whose callbacks are all empty only swallows
+      // pointer events; there is no action for a keyboard user to reach.
+      if (isTapAbsorberOnly(node.argumentList)) return;
 
       // Check if inside a Focus, FocusableActionDetector, or Shortcuts widget
       AstNode? current = node.parent;
@@ -785,8 +791,12 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
       // exposes the action to assistive tech (the GestureDetector is then only
       // a pointer hit-box, often wrapped in ExcludeSemantics), and an opaque
       // SizedBox/ColoredBox hit region has no visible child to focus.
+      // The Semantics may also wrap a local that holds the detector, which a
+      // parent-chain walk alone cannot see.
       if (!hasKeyboardSupport &&
-          (_hasSemanticsActionAncestor(node) || _isInvisibleHitRegion(node))) {
+          (_hasSemanticsActionAncestor(node) ||
+              _isWrappedThroughLocals(node, _hasSemanticsActionAncestor) ||
+              _isInvisibleHitRegion(node))) {
         return;
       }
 
@@ -844,7 +854,12 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
   /// not describe each generated row), and after
   /// [_maxSemanticsAncestorLayers] intervening widgets, so a Semantics that
   /// wraps a whole page cannot excuse every detector inside it.
-  static bool _hasSemanticsActionAncestor(AstNode start) {
+  static bool _hasSemanticsActionAncestor(
+    AstNode start, {
+    // Which `Semantics` actions count; narrowed by callers that must match a
+    // specific gesture.
+    Set<String> actions = const <String>{'onTap', 'onLongPress'},
+  }) {
     AstNode? current = start.parent;
     int layers = 0;
     while (current != null) {
@@ -855,7 +870,7 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
         if (layers > _maxSemanticsAncestorLayers) return false;
         final String? name = current.constructorName.type.element?.name;
         if (name == 'Semantics') {
-          if (_declaresRealAction(current)) return true;
+          if (_declaresRealAction(current, actions)) return true;
         } else if (name != null && _pageBoundaryWidgets.contains(name)) {
           return false;
         }
@@ -866,16 +881,18 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
     return false;
   }
 
-  /// True when [semantics] passes a non-null `onTap`/`onLongPress`.
+  /// True when [semantics] passes a non-null callback named in [actions].
   /// WHY: `onTap: null` is the explicit "no action" spelling (often behind a
   /// disabled-state ternary's literal branch) and exposes nothing to
   /// assistive tech, so it must not count as the accessible action.
-  static bool _declaresRealAction(InstanceCreationExpression semantics) {
+  static bool _declaresRealAction(
+    InstanceCreationExpression semantics,
+    Set<String> actions,
+  ) {
     for (final Argument arg in semantics.argumentList.arguments) {
       if (arg is! NamedArgument) continue;
       final String name = arg.name.lexeme;
-      if ((name == 'onTap' || name == 'onLongPress') &&
-          arg.argumentExpression is! NullLiteral) {
+      if (actions.contains(name) && arg.argumentExpression is! NullLiteral) {
         return true;
       }
     }
@@ -900,6 +917,71 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
       }
     }
     return opaque && boxChild;
+  }
+}
+
+/// True when the widget built by [value] is stored in a local variable and
+/// every read of that local is accepted by [wraps], either directly or after
+/// flowing on into further locals.
+///
+/// Why: widget code often builds a detector into `final detector = ...` and
+/// returns `Semantics(child: detector)`. The wrapper is then not a syntactic
+/// ancestor of the detector, so both semantics rules reported it. Requiring
+/// EVERY read to be wrapped keeps the report when any path shows the bare
+/// widget.
+bool _isWrappedThroughLocals(
+  AstNode value,
+  bool Function(AstNode read) wraps, [
+  // Locals on the current path; stops `a = wrap(b); b = wrap(a)` recursion.
+  Set<Element>? path,
+]) {
+  final VariableDeclaration? local = _localHolding(value);
+  final Element? element = local?.declaredFragment?.element;
+  // No element (unresolved run) or not stored in a local: nothing to follow.
+  if (local == null || element == null) return false;
+  final Set<Element> seen = path ?? <Element>{};
+  if (!seen.add(element)) return false;
+  final _LocalReadCollector collector = _LocalReadCollector(element);
+  local.thisOrAncestorOfType<FunctionBody>()?.accept(collector);
+  final bool wrapped =
+      collector.reads.isNotEmpty &&
+      collector.reads.every(
+        (SimpleIdentifier read) =>
+            wraps(read) || _isWrappedThroughLocals(read, wraps, seen),
+      );
+  // Backtrack: two reads may legitimately flow into the same later local.
+  seen.remove(element);
+  return wrapped;
+}
+
+/// The local variable whose initializer contains [value], or null. The climb
+/// stays inside expressions: a closure or any other statement means the value
+/// is not simply being stored.
+VariableDeclaration? _localHolding(AstNode value) {
+  AstNode? current = value.parent;
+  while (current != null) {
+    if (current is VariableDeclaration) {
+      // Fields and top-level variables can be read from anywhere.
+      return current.parent?.parent is VariableDeclarationStatement
+          ? current
+          : null;
+    }
+    if (current is FunctionExpression || current is Statement) return null;
+    current = current.parent;
+  }
+  return null;
+}
+
+/// Collects the identifiers that refer to one local variable.
+class _LocalReadCollector extends RecursiveAstVisitor<void> {
+  _LocalReadCollector(this.element);
+
+  final Element element;
+  final List<SimpleIdentifier> reads = <SimpleIdentifier>[];
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element == element) reads.add(node);
   }
 }
 
@@ -1832,7 +1914,7 @@ class _InteractiveChildVisitor extends RecursiveAstVisitor<void> {
 
 /// Warns when text uses fixed pixel sizes that don't scale with system settings.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v2
+/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
 ///
 /// Text should scale with system font size settings for users with visual
 /// impairments. Avoid fixed pixel sizes and let text scale naturally.
@@ -1876,7 +1958,7 @@ class PreferScalableTextRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_scalable_text',
-    '[prefer_scalable_text] Text uses a fixed font size and does not respect user accessibility settings. This prevents users who rely on larger text for readability from accessing your content. All text should scale with the system text scale factor for accessibility compliance. {v2}',
+    '[prefer_scalable_text] Text uses a fixed font size and does not respect user accessibility settings. This prevents users who rely on larger text for readability from accessing your content. All text should scale with the system text scale factor for accessibility compliance. {v3}',
     correctionMessage:
         'Use Theme.of(context).textTheme for text styles, or apply MediaQuery.textScaleFactorOf(context) to scale text. Avoid hardcoded font sizes. Ensure your text widgets respond to user accessibility settings.',
     severity: DiagnosticSeverity.INFO,
@@ -1902,6 +1984,10 @@ class PreferScalableTextRule extends SaropaLintRule {
           continue;
         }
         if (_disablesScaling(arg.argumentExpression.toSource())) {
+          // FP fix: when the font size was already run through
+          // `TextScaler.scale`, pinning the scaler stops the user setting
+          // being applied twice; scaling is respected, not disabled.
+          if (_hasPreScaledFontSize(node)) return;
           reporter.atNode(arg);
           return;
         }
@@ -1919,11 +2005,93 @@ class PreferScalableTextRule extends SaropaLintRule {
 
   static bool _disablesScaling(String valueSource) =>
       _noScalingPattern.hasMatch(valueSource.trim());
+
+  /// True when [text]'s `style:` sets a `fontSize` (via `TextStyle(...)` or
+  /// `copyWith(...)`) that derives from a `TextScaler.scale` call.
+  static bool _hasPreScaledFontSize(InstanceCreationExpression text) {
+    for (final Argument arg in text.argumentList.arguments) {
+      if (arg is! NamedArgument || arg.name.lexeme != 'style') continue;
+      final Expression style = arg.argumentExpression;
+      final ArgumentList? args = widgetArguments(style);
+      if (args == null) return false;
+      return args.arguments.any(
+        (Argument a) =>
+            a is NamedArgument &&
+            a.name.lexeme == 'fontSize' &&
+            _derivesFromTextScaler(a.argumentExpression, 0),
+      );
+    }
+    return false;
+  }
+
+  /// Follows [value] back through arithmetic, branches, numeric methods and
+  /// `final` locals to a `TextScaler.scale` call. [depth] bounds the walk.
+  /// Parameters and fields are not traced: their origin is out of sight.
+  static bool _derivesFromTextScaler(Expression value, int depth) {
+    if (depth > 8) return false;
+    bool from(Expression e) => _derivesFromTextScaler(e, depth + 1);
+    if (value is ParenthesizedExpression) return from(value.expression);
+    if (value is BinaryExpression) {
+      // Dividing BY a scaled size cancels the user scale, so only the
+      // dividend of `/` carries it through.
+      if (value.operator.type == TokenType.SLASH) {
+        return from(value.leftOperand);
+      }
+      return from(value.leftOperand) || from(value.rightOperand);
+    }
+    if (value is ConditionalExpression) {
+      // Both branches must be scaled, else one path ignores the setting.
+      return from(value.thenExpression) && from(value.elseExpression);
+    }
+    if (value is MethodInvocation) {
+      final Expression? target = value.realTarget;
+      if (target == null) return false;
+      if (value.methodName.name == 'scale' &&
+          target.staticType?.element?.name == 'TextScaler') {
+        return true;
+      }
+      // `scaled.clamp(10, 30)`, `scaled.roundToDouble()`.
+      return from(target);
+    }
+    if (value is SimpleIdentifier) {
+      final Expression? initializer = _finalLocalInitializer(value);
+      return initializer != null && from(initializer);
+    }
+    return false;
+  }
+
+  /// The initializer of the `final`/`const` local that [read] refers to, or
+  /// null. Mutable locals are skipped: they may be reassigned unscaled.
+  static Expression? _finalLocalInitializer(SimpleIdentifier read) {
+    final Element? element = read.element;
+    if (element == null) return null;
+    final FunctionBody? body = read.thisOrAncestorOfType<FunctionBody>();
+    final _FinalLocalFinder finder = _FinalLocalFinder(element);
+    body?.accept(finder);
+    return finder.initializer;
+  }
+}
+
+/// Finds the initializer of one `final`/`const` variable declaration.
+class _FinalLocalFinder extends RecursiveAstVisitor<void> {
+  _FinalLocalFinder(this.element);
+
+  final Element element;
+  Expression? initializer;
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (node.declaredFragment?.element == element &&
+        (node.isFinal || node.isConst)) {
+      initializer = node.initializer;
+    }
+    super.visitVariableDeclaration(node);
+  }
 }
 
 /// Warns when custom tap targets lack Semantics with button: true.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v2
+/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
 ///
 /// GestureDetector and InkWell on non-button widgets are invisible to
 /// screen readers unless wrapped with Semantics indicating they're buttons.
@@ -1978,7 +2146,7 @@ class RequireButtonSemanticsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_button_semantics',
-    '[require_button_semantics] Custom interactive elements (e.g., GestureDetector, InkWell) are missing Semantics with button: true. Without proper semantics, assistive technologies cannot identify these child elements as buttons, making them inaccessible to screen reader users who rely on the widget tree for navigation. {v2}',
+    '[require_button_semantics] Custom interactive elements (e.g., GestureDetector, InkWell) are missing Semantics with button: true. Without proper semantics, assistive technologies cannot identify these child elements as buttons, making them inaccessible to screen reader users who rely on the widget tree for navigation. {v3}',
     correctionMessage:
         'Wrap custom tap targets in a Semantics parent (button: true, label: "...") or use built-in child elements like IconButton, TextButton, or ElevatedButton that provide correct accessibility roles and labels.',
     severity: DiagnosticSeverity.WARNING,
@@ -2007,29 +2175,69 @@ class RequireButtonSemanticsRule extends SaropaLintRule {
 
       if (!hasOnTap) return;
 
-      // Check if wrapped in Semantics
-      AstNode? current = node.parent;
-      while (current != null) {
-        if (current is InstanceCreationExpression) {
-          final String parentType = current.constructorName.type.name.lexeme;
-          if (parentType == 'Semantics') {
-            // Check for button: true
-            for (final Argument arg in current.argumentList.arguments) {
-              if (arg is NamedArgument && arg.name.lexeme == 'button') {
-                return; // Has Semantics with button property
-              }
-            }
-          }
-        }
-        // Stop at method boundaries
-        if (current is MethodDeclaration || current is FunctionDeclaration) {
-          break;
-        }
-        current = current.parent;
+      // FP fix: an empty `onTap` only absorbs taps, so announcing it as a
+      // button would promise screen reader users an action that is not there.
+      if (isTapAbsorberOnly(node.argumentList)) return;
+
+      // Check if wrapped in Semantics, directly or through a local variable.
+      if (_hasButtonSemanticsAncestor(node) ||
+          _isWrappedThroughLocals(node, _hasButtonSemanticsAncestor)) {
+        return;
       }
+
+      // FP fix: a long-press-only detector that removes itself from the
+      // semantics tree, under a Semantics that supplies the long press, is a
+      // pointer hit-box. It is not a button, so `button:` is not required.
+      if (_isExcludedLongPressHitBox(node)) return;
 
       reporter.atNode(node.constructorName, code);
     });
+  }
+
+  /// True when an ancestor of [start], up to the enclosing member, is a
+  /// `Semantics` that states the `button` property.
+  static bool _hasButtonSemanticsAncestor(AstNode start) {
+    AstNode? current = start.parent;
+    while (current != null) {
+      if (current is InstanceCreationExpression &&
+          current.constructorName.type.name.lexeme == 'Semantics') {
+        for (final Argument arg in current.argumentList.arguments) {
+          if (arg is NamedArgument && arg.name.lexeme == 'button') return true;
+        }
+      }
+      // Stop at method boundaries: ancestors beyond are unrelated code.
+      if (current is MethodDeclaration || current is FunctionDeclaration) {
+        break;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// True for `excludeFromSemantics: true` with `onLongPress` and no tap
+  /// handler, where an outer `Semantics(onLongPress:)` re-exposes the action.
+  /// All three are required: without the wrapper the exclusion hides the
+  /// action from assistive tech, which is worse than a missing role.
+  static bool _isExcludedLongPressHitBox(InstanceCreationExpression node) {
+    bool excluded = false;
+    for (final Argument arg in node.argumentList.arguments) {
+      if (arg is! NamedArgument) continue;
+      final String name = arg.name.lexeme;
+      // A tap handler makes this a button whatever else it declares.
+      if (name == 'onTap' || name == 'onPressed') return false;
+      if (name == 'excludeFromSemantics') {
+        final Expression value = arg.argumentExpression;
+        excluded = value is BooleanLiteral && value.value;
+      }
+    }
+    if (!excluded) return false;
+    bool exposesLongPress(AstNode start) =>
+        AvoidGestureOnlyInteractionsRule._hasSemanticsActionAncestor(
+          start,
+          actions: const <String>{'onLongPress'},
+        );
+    return exposesLongPress(node) ||
+        _isWrappedThroughLocals(node, exposesLongPress);
   }
 }
 
@@ -3160,7 +3368,7 @@ class PreferMergeSemanticsRule extends SaropaLintRule {
 
 /// Warns when interactive widget lacks visible focus styling.
 ///
-/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v4
+/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v5
 ///
 /// Keyboard users need visible focus indicators to know which element
 /// is currently focused. Use Focus widget with visual feedback.
@@ -3210,7 +3418,7 @@ class RequireFocusIndicatorRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_focus_indicator',
-    '[require_focus_indicator] GestureDetector or InkWell lacks visible focus indicator. Keyboard and assistive technology users cannot determine which element currently has focus, preventing effective navigation and interaction with your application. {v4}',
+    '[require_focus_indicator] GestureDetector or InkWell lacks visible focus indicator. Keyboard and assistive technology users cannot determine which element currently has focus, preventing effective navigation and interaction with your application. {v5}',
     correctionMessage:
         'Wrap the interactive widget in a Focus widget with a FocusNode, then show visual feedback (border, background color, or outline) when hasFocus is true to indicate keyboard focus state.',
     severity: DiagnosticSeverity.WARNING,
@@ -3242,6 +3450,9 @@ class RequireFocusIndicatorRule extends SaropaLintRule {
       }
 
       if (!hasTapHandler) return;
+
+      // FP fix: an empty `onTap` only absorbs taps; focusing it does nothing.
+      if (isTapAbsorberOnly(node.argumentList)) return;
 
       // Check if wrapped in Focus widget
       if (_hasFocusAncestor(node)) return;
@@ -3521,7 +3732,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v17.11.0 | Rule version: v3
+/// Since: v2.0.0 | Updated: v17.11.0 | Rule version: v4
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3563,7 +3774,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_motion_without_reduce',
-    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v3}',
+    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v4}',
     correctionMessage:
         'Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.',
     severity: DiagnosticSeverity.INFO,
@@ -3610,6 +3821,11 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
         }
       }
 
+      // FP fix: `if (reduceMotion) return child;` before the widget (or the
+      // same with `duration == Duration.zero`) means the animation is never
+      // built when motion is off, though its own arguments say nothing.
+      if (_followsNoMotionExit(node)) return;
+
       // Transition widgets are driven by a controller; if the enclosing
       // declaration reads the reduced-motion preference or settles the
       // controller through a helper, the motion is already handled.
@@ -3631,6 +3847,74 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
       reporter.atNode(node.constructorName, code);
     });
+  }
+
+  /// True when an earlier `if` in an enclosing block returns (or throws)
+  /// whenever motion is off, so [node] only runs when motion is allowed.
+  static bool _followsNoMotionExit(InstanceCreationExpression node) {
+    Expression? duration;
+    for (final Argument arg in node.argumentList.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'duration') {
+        duration = arg.argumentExpression;
+      }
+    }
+    return hasDominatingEarlyExitGuard(
+      node,
+      predicate: (Expression condition) =>
+          _isNoMotionCondition(condition, duration),
+      // The branch must END by leaving; a conditional `return` buried inside
+      // it would let execution fall through to the animation.
+      exitTest: endsWithEarlyExit,
+    );
+  }
+
+  /// True when [condition] being false guarantees motion is wanted: a
+  /// positive reduce-motion test, or `d == Duration.zero` for the same `d`
+  /// the widget animates with.
+  ///
+  /// Polarity matters: after `if (!reduceMotion) return x;` the remaining
+  /// code runs only when motion is reduced, and `reduceMotion && other` can
+  /// be false while motion is reduced. Neither is accepted.
+  static bool _isNoMotionCondition(Expression condition, Expression? duration) {
+    if (condition is ParenthesizedExpression) {
+      return _isNoMotionCondition(condition.expression, duration);
+    }
+    if (condition is BinaryExpression) {
+      final TokenType operator = condition.operator.type;
+      final Expression left = condition.leftOperand;
+      final Expression right = condition.rightOperand;
+      if (operator == TokenType.BAR_BAR) {
+        return _isNoMotionCondition(left, duration) ||
+            _isNoMotionCondition(right, duration);
+      }
+      // `maybeOf(context)?.disableAnimations ?? false`.
+      if (operator == TokenType.QUESTION_QUESTION) {
+        return _isNoMotionCondition(left, duration);
+      }
+      if (operator == TokenType.EQ_EQ && duration != null) {
+        return (_isDurationZero(right) && _isSameValue(left, duration)) ||
+            (_isDurationZero(left) && _isSameValue(right, duration));
+      }
+      return false;
+    }
+    // Only a name that reads as the preference itself.
+    final String? name = switch (condition) {
+      SimpleIdentifier() => condition.name,
+      PrefixedIdentifier() => condition.identifier.name,
+      PropertyAccess() => condition.propertyName.name,
+      MethodInvocation() => condition.methodName.name,
+      _ => null,
+    };
+    return name != null && reducedMotionPreferencePattern.hasMatch(name);
+  }
+
+  /// True when both expressions read the same variable or property
+  /// (`duration`, `widget.duration`). Calls and constructions are excluded:
+  /// two evaluations of them need not agree.
+  static bool _isSameValue(Expression a, Expression b) {
+    final bool isRead =
+        a is SimpleIdentifier || a is PrefixedIdentifier || a is PropertyAccess;
+    return isRead && a.toSource() == b.toSource();
   }
 
   /// True for `Duration.zero` in any spelling: bare, parenthesized, or with a

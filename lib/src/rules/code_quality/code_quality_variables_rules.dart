@@ -2531,7 +2531,7 @@ class MatchBaseClassDefaultValueRule extends SaropaLintRule {
 /// Warns when a variable is declared several unrelated statements before its
 /// first use and the declaration can move closer without changing semantics.
 ///
-/// Since: v0.1.4 | Updated: v14.5.10 | Rule version: v9
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v10
 ///
 /// Alias: move_variable_closer_to_usage
 ///
@@ -2635,7 +2635,7 @@ class MoveVariableCloserToUsageRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'move_variable_closer_to_its_usage',
-    '[move_variable_closer_to_its_usage] Variable declared far from its first use, with several unrelated statements in between. This forces readers to hold the variable in memory while reading irrelevant code, reducing comprehension and increasing the risk of accidental reuse or shadowing. {v9}',
+    '[move_variable_closer_to_its_usage] Variable declared far from its first use, with several unrelated statements in between. This forces readers to hold the variable in memory while reading irrelevant code, reducing comprehension and increasing the risk of accidental reuse or shadowing. {v10}',
     correctionMessage:
         'Move the variable declaration to just before its first usage. This narrows the scope, improves readability, and makes the data flow easier to follow.',
     severity: DiagnosticSeverity.INFO,
@@ -2792,6 +2792,17 @@ class MoveVariableCloserToUsageRule extends SaropaLintRule {
       return false;
     }
 
+    // A `setState` between declaration and use rebuilds the state the
+    // initializer read (e.g. `hasFocus` before the focused widget is swapped
+    // out), so the read must stay ahead of it.
+    if (decl.initializer != null &&
+        _readsMutableState(decl.initializer!) &&
+        statements
+            .sublist(declIndex + 1, useIndex)
+            .any(_statementCallsSetState)) {
+      return false;
+    }
+
     // The maximal contiguous run of declaration statements containing
     // [decl] — its "load group". Membership in this run, not merely being a
     // declaration anywhere in the block, is what a legitimate batch sibling
@@ -2863,6 +2874,16 @@ class MoveVariableCloserToUsageRule extends SaropaLintRule {
     final _StateReadFinder finder = _StateReadFinder();
     expression.accept(finder);
     return finder.found;
+  }
+
+  /// True when [statement] is itself a `setState(...)` call on this object. A
+  /// `setState` buried in a callback runs later and orders nothing here.
+  bool _statementCallsSetState(Statement statement) {
+    if (statement is! ExpressionStatement) return false;
+    final Expression e = statement.expression;
+    if (e is! MethodInvocation || e.methodName.name != 'setState') return false;
+    final Expression? target = e.target;
+    return target == null || target is ThisExpression;
   }
 
   bool _statementContainsAwait(Statement statement) {
@@ -3560,7 +3581,10 @@ class UseExistingVariableRule extends SaropaLintRule {
 
 /// Warns when a `late` field is assigned exactly once, suggesting `late final`.
 ///
-/// Since: v2.3.7 | Rule version: v3
+/// Since: v2.3.7 | Updated: v17.15.1 | Rule version: v4
+///
+/// Reported only when the single assignment is an inline initializer or sits in
+/// a constructor or `initState`: any other method may run again.
 ///
 /// A `late` field that is only ever assigned once is a candidate for
 /// `late final`, which catches accidental reassignment at compile time
@@ -3626,7 +3650,7 @@ class PreferLateFinalRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_late_final',
-    '[prefer_late_final] Late variable is never reassigned after its initial assignment, so it can be declared as late final for stronger immutability guarantees. {v3}',
+    '[prefer_late_final] Late variable is never reassigned after its initial assignment, so it can be declared as late final for stronger immutability guarantees. {v4}',
     correctionMessage:
         'Change late to late final so that any accidental reassignment is caught at compile time, preventing unintended state mutations.',
     severity: DiagnosticSeverity.INFO,
@@ -3680,12 +3704,24 @@ class PreferLateFinalRule extends SaropaLintRule {
       final Map<String, Set<String>> methodFieldAssignments =
           <String, Set<String>>{};
 
+      // Fields assigned somewhere that can run more than once. Counting
+      // assignment sites is not counting executions: one site in `paint()` or
+      // in a loop runs again and again, and `late final` would then throw
+      // LateInitializationError.
+      final Set<String> repeatable = <String>{};
+
       // Visit all methods to count assignments
       for (final ClassMember member in node.bodyMembers) {
         if (member is MethodDeclaration) {
           final _LateFinalAssignmentCounterVisitor visitor =
               _LateFinalAssignmentCounterVisitor(assignmentCounts);
           member.body.visitChildren(visitor);
+          // Only `initState` is guaranteed by the framework to run once.
+          repeatable.addAll(
+            member.name.lexeme == 'initState'
+                ? visitor.repeatedFields
+                : visitor.assignedFields,
+          );
 
           if (visitor.assignedFields.isNotEmpty) {
             methodFieldAssignments[member.name.lexeme] = visitor.assignedFields;
@@ -3693,9 +3729,11 @@ class PreferLateFinalRule extends SaropaLintRule {
         }
         if (member is ConstructorDeclaration) {
           if (member.body is BlockFunctionBody) {
-            member.body.visitChildren(
-              _LateFinalAssignmentCounterVisitor(assignmentCounts),
-            );
+            final _LateFinalAssignmentCounterVisitor visitor =
+                _LateFinalAssignmentCounterVisitor(assignmentCounts);
+            member.body.visitChildren(visitor);
+            // A loop or callback inside a constructor can still repeat.
+            repeatable.addAll(visitor.repeatedFields);
           }
           // Count initializer list assignments
           for (final ConstructorInitializer initializer
@@ -3720,7 +3758,7 @@ class PreferLateFinalRule extends SaropaLintRule {
       // Skip never-assigned fields (count == 0) - those are bugs, not candidates
       for (final _LateFinalFieldInfo field in lateFields) {
         final int count = assignmentCounts[field.name] ?? 0;
-        if (count == 1) {
+        if (count == 1 && !repeatable.contains(field.name)) {
           reporter.atNode(field.declaration, code);
         }
       }
@@ -3798,6 +3836,10 @@ class _LateFinalAssignmentCounterVisitor extends RecursiveAstVisitor<void> {
   /// Fields that were assigned in the visited scope.
   final Set<String> assignedFields = <String>{};
 
+  /// Fields assigned inside a loop or closure, which may execute many times
+  /// even when the enclosing member runs once.
+  final Set<String> repeatedFields = <String>{};
+
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
     final Expression left = node.leftHandSide;
@@ -3820,10 +3862,27 @@ class _LateFinalAssignmentCounterVisitor extends RecursiveAstVisitor<void> {
     if (fieldName != null && counts.containsKey(fieldName)) {
       counts[fieldName] = (counts[fieldName] ?? 0) + 1;
       assignedFields.add(fieldName);
+      if (_canRepeat(node)) repeatedFields.add(fieldName);
     }
 
     super.visitAssignmentExpression(node);
   }
+}
+
+/// True when a loop or closure sits between [node] and its class member.
+bool _canRepeat(AstNode node) {
+  AstNode? current = node.parent;
+  while (current != null && current is! ClassMember) {
+    if (current is ForStatement ||
+        current is ForElement ||
+        current is WhileStatement ||
+        current is DoStatement ||
+        current is FunctionExpression) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
 }
 
 /// Counts calls to specific methods within a class body.

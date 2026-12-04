@@ -18,3 +18,38 @@
 // }
 
 void main() {}
+
+class FutureBuilder {
+  const FutureBuilder({this.future});
+  final Future<int>? future;
+}
+
+class _CachedFutureWidget extends StatelessWidget {
+  static final Map<String, Future<int>> _cache = {};
+  Future<int>? _future;
+  String? _key;
+
+  Future<int> _load(String k) => _cache.putIfAbsent(k, () async => 1);
+
+  Future<int>? _keyed(String k) {
+    if (_future == null || k != _key) {
+      _key = k;
+      _future = Future<int>.delayed(Duration.zero, () => 1);
+    }
+    return _future;
+  }
+
+  Future<int>? _fresh() {
+    _future = Future<int>.delayed(Duration.zero, () => 1);
+    return _future;
+  }
+
+  Object build(Object context) => [
+    // GOOD: both targets hand back a cached Future.
+    FutureBuilder(future: _load('a')),
+    FutureBuilder(future: _keyed('a')),
+    // BAD: the field is overwritten on every call.
+    // expect_lint: avoid_future_in_build
+    FutureBuilder(future: _fresh()),
+  ];
+}

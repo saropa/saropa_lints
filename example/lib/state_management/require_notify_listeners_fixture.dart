@@ -109,8 +109,9 @@ import 'package:saropa_lints_example/flutter_mocks.dart';
 // expect_lint: require_notify_listeners
 class _bad1027_Counter extends ChangeNotifier {
   int _count = 0;
+  int get count => _count;
   void increment() {
-    _count++; // Missing notifyListeners();
+    _count = _count + 1; // Missing notifyListeners();
   }
 }
 
@@ -120,5 +121,20 @@ class _good1027_Counter extends ChangeNotifier {
   void increment() {
     _count++;
     notifyListeners();
+  }
+}
+
+// GOOD: lazy memoization, dispose, and state no listener can read.
+class _good1027b_Loader extends ChangeNotifier {
+  Future<int>? _load;
+  bool _isDisposed = false;
+
+  Future<int> load() => _load ??= Future<int>.value(1);
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _load = null;
+    super.dispose();
   }
 }

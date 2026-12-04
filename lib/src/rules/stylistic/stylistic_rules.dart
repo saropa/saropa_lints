@@ -5363,8 +5363,12 @@ class DuplicateIgnoreRule extends SaropaLintRule {
         final Set<String> seen = {};
         for (final String name in names) {
           if (!seen.add(name)) {
-            final int offset = lineInfo.getOffsetOfLine(i + 1);
-            reporter.atOffset(offset: offset, length: line.length);
+            // `LineInfo.getOffsetOfLine` is 0-based, matching the 0-based
+            // `i` from `split('\n')`. Passing `i + 1` reported the duplicate
+            // one line low and threw an ArgumentError on a last-line comment.
+            // trimRight drops a CRLF file's `\r` so the span stays on-line.
+            final int offset = lineInfo.getOffsetOfLine(i);
+            reporter.atOffset(offset: offset, length: line.trimRight().length);
             break;
           }
         }
@@ -5577,7 +5581,11 @@ class DocumentIgnoresRule extends SaropaLintRule {
       for (int i = 0; i < lines.length; i++) {
         final String line = lines[i];
         if (_bareIgnoreLine.hasMatch(line.trimRight())) {
-          final int offset = lineInfo.getOffsetOfLine(i + 1);
+          // `LineInfo.getOffsetOfLine` is 0-based, matching the 0-based `i`
+          // from `split('\n')`. Passing `i + 1` reported every bare ignore
+          // one line low (on the code it governs) and threw an ArgumentError
+          // when the bare ignore was the file's last line.
+          final int offset = lineInfo.getOffsetOfLine(i);
           reporter.atOffset(offset: offset, length: line.trimRight().length);
         }
       }

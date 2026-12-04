@@ -645,11 +645,22 @@ class IgnoreUtils {
     // Get the line number of the node's end
     final nodeEndLine = lineInfo.getLocation(node.end).lineNumber;
 
-    // Walk forward through tokens looking for trailing comments on same line
+    // Walk forward through tokens looking for trailing comments on same line.
+    //
+    // The walk is bounded by the LINE, not by a small token count. A trailing
+    // `// ignore:` hangs off the first token after it (usually the first
+    // token of the next line), so it is only reachable after every remaining
+    // token on the node's line has been passed. The old fixed cap of 10 tokens
+    // gave up early whenever the flagged node sat mid-line with more than 10
+    // tokens after it, e.g. the downstream
+    // `=> c ? DateTime(y, m, d).addDays((n ?? 1) - 1) : null; // ignore: ...`
+    // (expression body, so there is no containing Statement to fall back on)
+    // and the directive was silently not honored. [_checkTokenCommentsOnLine]
+    // stops the walk at the first token past the line; the cap below is only a
+    // guard against pathological single-line files (minified/generated code).
     Token? currentToken = node.endToken.next;
     int tokensChecked = 0;
-    const maxTokensToCheck =
-        10; // Increased limit to find trailing comments further away
+    const maxTokensToCheck = 2000;
 
     while (currentToken != null && tokensChecked < maxTokensToCheck) {
       // Check this token's precedingComments
@@ -662,6 +673,10 @@ class IgnoreUtils {
       );
       if (result == _CommentCheckResult.found) return true;
       if (result == _CommentCheckResult.pastLine) break;
+
+      // The EOF token links to itself, so without this stop a file whose last
+      // line holds the node (no trailing newline) would spin until the cap.
+      if (currentToken.isEof) break;
 
       currentToken = currentToken.next;
       tokensChecked++;
@@ -703,9 +718,14 @@ class IgnoreUtils {
 
     // After checking comments, if the token itself is past our target line, stop searching
     // Note: We check this AFTER examining comments because trailing comments on line N
-    // are often attached as precedingComments to the first token of line N+1
+    // are often attached as precedingComments to the first token of line N+1.
+    // That first token past line N is the LAST one that can hold a comment on
+    // line N (comments attach to the next token in the stream), so the walk
+    // ends there. The old `> targetLine + 1` let it keep walking the whole of
+    // line N+1, which was harmless only while the token cap was 10; with the
+    // line-bounded walk in [_hasTrailingIgnoreComment] it would be wasted work.
     final tokenLine = lineInfo.getLocation(token.offset).lineNumber;
-    if (tokenLine > targetLine + 1) {
+    if (tokenLine > targetLine) {
       return _CommentCheckResult.pastLine;
     }
 

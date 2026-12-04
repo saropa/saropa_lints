@@ -1586,7 +1586,7 @@ class RequireNumberFormatLocaleRule extends SaropaLintRule {
 
 /// Warns when dates are formatted manually instead of using DateFormat.
 ///
-/// Since: v2.3.9 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.3.9 | Updated: v4.13.0 | Rule version: v4
 ///
 /// Alias: no_manual_date_format, use_dateformat
 ///
@@ -1608,7 +1608,8 @@ class RequireNumberFormatLocaleRule extends SaropaLintRule {
 ///
 /// **Exempt:** Map keys, cache keys, and internal identifiers (e.g. names
 /// containing `key`, `cache`, `tag`, `hash`, `bucket`, `identifier`) are
-/// not flagged; only user-facing date formatting is in scope.
+/// not flagged, for interpolations and ISO-8601 slices alike; only
+/// user-facing date formatting is in scope.
 class AvoidManualDateFormattingRule extends SaropaLintRule {
   AvoidManualDateFormattingRule() : super(code: _code);
 
@@ -1629,7 +1630,7 @@ class AvoidManualDateFormattingRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_manual_date_formatting',
-    '[avoid_manual_date_formatting] Manual date formatting is error-prone, ignores locale, and can produce incorrect or confusing output for international users. This can break compliance, cause user confusion, and lead to support issues in global apps. {v3}',
+    '[avoid_manual_date_formatting] Manual date formatting is error-prone, ignores locale, and can produce incorrect or confusing output for international users. This can break compliance, cause user confusion, and lead to support issues in global apps. {v4}',
     correctionMessage:
         'Use DateFormat from intl: DateFormat.yMd(locale).format(date). Audit all date formatting for locale coverage and add tests for internationalization. Document formatting logic for maintainability.',
     severity: DiagnosticSeverity.WARNING,
@@ -1664,8 +1665,12 @@ class AvoidManualDateFormattingRule extends SaropaLintRule {
       if (node.methodName.name != 'substring') return;
 
       final target = node.target;
+      // FP fix: the key/bucket exemption applied only to interpolations, so
+      // a machine day bucket sliced from ISO-8601 was reported as display
+      // copy. Both detection shapes now share it.
       if (target is MethodInvocation &&
-          target.methodName.name == 'toIso8601String') {
+          target.methodName.name == 'toIso8601String' &&
+          !_isNonDisplayContext(node)) {
         reporter.atNode(node);
       }
     });
@@ -1729,7 +1734,7 @@ class AvoidManualDateFormattingRule extends SaropaLintRule {
 
   /// Returns true if the string is used in a non-display context such as
   /// a map key, cache key, or internal identifier.
-  static bool _isNonDisplayContext(StringInterpolation node) {
+  static bool _isNonDisplayContext(Expression node) {
     final parent = node.parent;
 
     // Used as a map subscript: map['${d.year}-${d.month}']
@@ -2860,7 +2865,7 @@ class AvoidHardcodedLocaleStringsRule extends SaropaLintRule {
 
 /// Warns when hardcoded left/right directional values are used in layouts.
 ///
-/// Since: v4.16.0 | Rule version: v1
+/// Since: v4.16.0 | Rule version: v2
 ///
 /// Alias: rtl_support, directional_layout, rtl_layout_awareness
 ///
@@ -2925,7 +2930,7 @@ class RequireRtlLayoutSupportRule extends SaropaLintRule {
         'languages such as Arabic, Hebrew, Persian, and Urdu, affecting over '
         '500 million users worldwide. Use directional equivalents (start/end) '
         'that automatically adapt to the text direction, ensuring your layout '
-        'works correctly in both LTR and RTL contexts. {v1}',
+        'works correctly in both LTR and RTL contexts. {v2}',
     correctionMessage:
         'Replace left/right with start/end equivalents: '
         'EdgeInsetsDirectional instead of EdgeInsets, '
@@ -2951,7 +2956,10 @@ class RequireRtlLayoutSupportRule extends SaropaLintRule {
     // Detect EdgeInsets.fromLTRB constructor
     context.addInstanceCreationExpression((InstanceCreationExpression node) {
       final String constructorSource = node.constructorName.toSource();
-      if (constructorSource == 'EdgeInsets.fromLTRB') {
+      // FP fix: equal left and right insets mirror onto themselves, so the
+      // result is identical under RTL and there is nothing to convert.
+      if (constructorSource == 'EdgeInsets.fromLTRB' &&
+          !_hasEqualHorizontalInsets(node.argumentList)) {
         reporter.atNode(node.constructorName, code);
       }
     });
@@ -2979,6 +2987,42 @@ class RequireRtlLayoutSupportRule extends SaropaLintRule {
       }
     });
   }
+
+  /// True when the `fromLTRB` left (1st) and right (3rd) arguments are
+  /// provably the same value.
+  static bool _hasEqualHorizontalInsets(ArgumentList args) {
+    final List<Argument> list = args.arguments.toList();
+    // Incomplete call: nothing to prove, so keep the report.
+    if (list.length != 4) return false;
+    return _isSameInset(list[0].argumentExpression, list[2].argumentExpression);
+  }
+
+  /// Numeric literals compare by value (`8` equals `8.0`); variable and
+  /// property reads, optionally negated, compare by source. Anything with a
+  /// call is rejected because two evaluations need not agree.
+  static bool _isSameInset(Expression left, Expression right) {
+    if (left is IntegerLiteral || left is DoubleLiteral) {
+      final num? value = _literalValue(left);
+      return value != null && value == _literalValue(right);
+    }
+    if (left is PrefixExpression && right is PrefixExpression) {
+      return left.operator.lexeme == '-' &&
+          right.operator.lexeme == '-' &&
+          _isSameInset(left.operand, right.operand);
+    }
+    final bool isRead =
+        left is SimpleIdentifier ||
+        left is PrefixedIdentifier ||
+        left is PropertyAccess && left.target is! MethodInvocation;
+    return isRead && left.toSource() == right.toSource();
+  }
+
+  /// Value of a numeric literal, or null for any other expression.
+  static num? _literalValue(Expression expr) => switch (expr) {
+    IntegerLiteral() => expr.value,
+    DoubleLiteral() => expr.value,
+    _ => null,
+  };
 
   // Recognize the physical-corner / physical-side enum-mapper pattern, e.g.
   // `AlignmentOption.topLeft => Alignment.topLeft`. When an enum's member name

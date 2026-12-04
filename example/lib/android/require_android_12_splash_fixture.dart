@@ -125,3 +125,9 @@ void _good831() {
   // <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash</item>
   // Then optionally show a minimal Flutter splash for initialization
 }
+
+// Also GOOD: any splash widget in a project whose
+// android/app/src/main/res/values-v31/styles.xml sets
+// android:windowSplashScreenBackground. This example project has no such
+// resources; that case is covered by
+// test/rules/code_quality/batch_fp_fixes_2026_12_04_test.dart.

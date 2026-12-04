@@ -76,6 +76,36 @@ bool isMarkerOrSemanticButtonTapTarget(AstNode node) {
   return false;
 }
 
+/// Callback parameter names: `on` followed by a capital (`onTap`,
+/// `onLongPress`), so `onboarding:` is not read as a callback.
+final RegExp _callbackArgName = RegExp(r'^on[A-Z]');
+
+/// True when every callback passed in [args] does nothing, and at least one
+/// of them is an empty function literal (`onTap: () {}`).
+///
+/// Why: such a detector only absorbs pointer events so they do not reach a
+/// parent (a dismissible sheet, a tappable card). It performs no action, so
+/// there is nothing to focus, label, hover or show a click cursor for. One
+/// real callback beside the empty one makes it interactive again.
+bool isTapAbsorberOnly(ArgumentList args) {
+  bool sawEmpty = false;
+  for (final Argument arg in args.arguments) {
+    if (arg is! NamedArgument) continue;
+    if (!_callbackArgName.hasMatch(arg.name.lexeme)) continue;
+    final Expression value = arg.argumentExpression;
+    // An explicit `onX: null` registers no handler at all.
+    if (value is NullLiteral) continue;
+    // Anything else (tear-off, variable, non-empty closure) may act.
+    if (value is! FunctionExpression) return false;
+    final FunctionBody body = value.body;
+    if (body is! BlockFunctionBody || body.block.statements.isNotEmpty) {
+      return false;
+    }
+    sawEmpty = true;
+  }
+  return sawEmpty;
+}
+
 /// True when [args] contains `<name>: true`.
 bool _hasTrueNamedArg(ArgumentList args, String name) {
   for (final Argument arg in args.arguments) {
@@ -130,6 +160,14 @@ const Set<String> _overlayOpeners = <String>{
   'showCupertinoModalPopup',
 };
 
+/// True when [call] opens an overlay: a framework opener or a project wrapper
+/// named like one.
+bool _isOverlayOpener(MethodInvocation call) {
+  final String method = call.methodName.name;
+  return _overlayOpeners.contains(method) ||
+      _overlayWrapperName.hasMatch(method);
+}
+
 /// True when [node] is built inside a dialog, popup, menu or bottom sheet.
 ///
 /// Why: a list of local toggles in a dialog has nothing to pull-to-refresh
@@ -143,8 +181,10 @@ bool isInsideTransientOverlay(AstNode node) {
     if (_leavesOverlayContext(current, child)) return false;
     final String? name = widgetCallName(current);
     if (name != null && _overlayWidgets.contains(name)) return true;
-    if (current is MethodInvocation &&
-        _overlayOpeners.contains(current.methodName.name)) {
+    // Project wrappers (`showDialogCommon`) count here too: recognizing them
+    // only for extracted widget classes reported a list written inline in a
+    // wrapper's `Builder` body.
+    if (current is MethodInvocation && _isOverlayOpener(current)) {
       return true;
     }
     if (current is MethodDeclaration || current is FunctionDeclaration) break;
@@ -310,12 +350,8 @@ bool _isOverlayContent(AstNode site) {
     if (_leavesOverlayContext(current, child)) return false;
     final String? name = widgetCallName(current);
     if (name != null && _overlayWidgets.contains(name)) return true;
-    if (current is MethodInvocation) {
-      final String method = current.methodName.name;
-      if (_overlayOpeners.contains(method) ||
-          _overlayWrapperName.hasMatch(method)) {
-        return true;
-      }
+    if (current is MethodInvocation && _isOverlayOpener(current)) {
+      return true;
     }
     if (current is MethodDeclaration || current is FunctionDeclaration) break;
     child = current;

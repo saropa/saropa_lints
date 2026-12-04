@@ -826,10 +826,12 @@ class _AutofocusVisitor extends RecursiveAstVisitor<void> {
 
 /// Warns when ListView/GridView doesn't have RefreshIndicator.
 ///
-/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.0.0 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Pull-to-refresh is a standard mobile UX pattern. Lists with
-/// dynamic content should support manual refresh.
+/// dynamic content should support manual refresh. A list inside a dialog or
+/// sheet, including one opened by a project wrapper such as
+/// `showDialogCommon`, is not reported.
 ///
 /// **BAD:**
 /// ```dart
@@ -867,7 +869,7 @@ class RequireRefreshIndicatorOnListsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_refresh_indicator_on_lists',
-    '[require_refresh_indicator_on_lists] ListView without RefreshIndicator. Users can\'t pull to refresh. Pull-to-refresh is a standard mobile UX pattern. Lists with dynamic content should support manual refresh. {v3}',
+    '[require_refresh_indicator_on_lists] ListView without RefreshIndicator. Users can\'t pull to refresh. Pull-to-refresh is a standard mobile UX pattern. Lists with dynamic content should support manual refresh. {v4}',
     correctionMessage:
         'Wrap with RefreshIndicator for pull-to-refresh support. Verify the change works correctly with existing tests and add coverage for the new behavior.',
     severity: DiagnosticSeverity.INFO,
@@ -935,11 +937,14 @@ class RequireRefreshIndicatorOnListsRule extends SaropaLintRule {
 
 /// Warns when shrinkWrap: true is used in scrollables (expensive operation).
 ///
-/// Since: v2.3.7 | Updated: v4.13.0 | Rule version: v5
+/// Since: v2.3.7 | Updated: v17.15.1 | Rule version: v6
 ///
 /// Using shrinkWrap: true forces the scrollable to calculate the size of all
 /// its children immediately, disabling virtualization and causing performance
 /// issues with large lists.
+///
+/// Not reported: `physics: NeverScrollableScrollPhysics`, and a literal
+/// `children:` list of at most five entries with no spread or `for`.
 ///
 /// **BAD:**
 /// ```dart
@@ -986,7 +991,7 @@ class AvoidShrinkWrapExpensiveRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_shrink_wrap_expensive',
-    '[avoid_shrink_wrap_expensive] shrinkWrap: true disables list virtualization, forcing Flutter to measure and lay out every item upfront instead of lazily building only visible items. For lists with many children, this causes slow initial rendering, high memory consumption, and jank during scrolling as the framework processes the entire list eagerly. {v5}',
+    '[avoid_shrink_wrap_expensive] shrinkWrap: true disables list virtualization, forcing Flutter to measure and lay out every item upfront instead of lazily building only visible items. For lists with many children, this causes slow initial rendering, high memory consumption, and jank during scrolling as the framework processes the entire list eagerly. {v6}',
     correctionMessage:
         'Use a fixed-height parent container, replace with CustomScrollView and Slivers, or reconsider the layout to avoid disabling list virtualization.',
     severity: DiagnosticSeverity.WARNING,
@@ -1021,8 +1026,42 @@ class AvoidShrinkWrapExpensiveRule extends SaropaLintRule {
       // for nested non-scrolling lists inside another scrollable
       if (_hasNeverScrollablePhysics(scrollableNode)) return;
 
+      // A handful of children written out in place costs the same to lay out
+      // eagerly or lazily, so there is no virtualization to lose.
+      if (_hasShortLiteralChildren(scrollableNode)) return;
+
       reporter.atNode(node);
     });
+  }
+
+  /// Most entries a literal `children:` list can hold and still be exempt.
+  static const int _maxFixedChildren = 5;
+
+  /// True when the scrollable's `children:` is a list literal whose length is
+  /// bounded by what is written: at most [_maxFixedChildren] entries, none of
+  /// them a spread or `for` that can expand to any number of widgets.
+  bool _hasShortLiteralChildren(AstNode scrollableNode) {
+    final ArgumentList? argList = widgetArguments(scrollableNode);
+    if (argList == null) return false;
+
+    for (final arg in argList.arguments) {
+      if (arg is! NamedArgument || arg.name.lexeme != 'children') continue;
+      final Expression children = arg.argumentExpression;
+      return children is ListLiteral &&
+          children.elements.length <= _maxFixedChildren &&
+          children.elements.every(_isSingleChild);
+    }
+    return false;
+  }
+
+  /// True when [element] contributes at most one widget.
+  static bool _isSingleChild(CollectionElement element) {
+    if (element is IfElement) {
+      final CollectionElement? otherwise = element.elseElement;
+      return _isSingleChild(element.thenElement) &&
+          (otherwise == null || _isSingleChild(otherwise));
+    }
+    return element is Expression || element is NullAwareElement;
   }
 
   /// Finds the scrollable widget containing this shrinkWrap argument.

@@ -200,3 +200,23 @@ extension _UngatedFadeView on Object {
       // expect_lint: avoid_motion_without_reduce
       FadeTransition(opacity: _opacity, child: child);
 }
+
+// GOOD (FP regression): early return under a reduce-motion test.
+Widget _goodEarlyReturn(Widget child) {
+  if (MotionPreferenceUtils.isMotionReduced(context)) return child;
+  return AnimatedContainer(duration: Duration(milliseconds: 300));
+}
+
+// GOOD (FP regression): zero duration passes the child straight through.
+Widget _goodZeroPassThrough(Duration duration, Widget child) {
+  if (duration == Duration.zero) return child;
+  return AnimatedContainer(duration: duration);
+}
+
+// BAD: the guard leaves only when motion is ALLOWED, so what follows animates
+// exactly when the user asked it not to.
+Widget _badInvertedGuard(Widget child) {
+  if (!MotionPreferenceUtils.isMotionReduced(context)) return child;
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedContainer(duration: Duration(milliseconds: 300));
+}

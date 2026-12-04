@@ -121,3 +121,14 @@ void _good1430() {
     child: ListTile(),
   );
 }
+
+// GOOD: a tap-to-dismiss toast is not a list item.
+void _goodToast() {
+  GestureDetector(onTap: () => dismiss(), child: ToastCard());
+}
+
+// BAD: a tappable card.
+// expect_lint: require_long_press_callback
+void _badCard() {
+  GestureDetector(onTap: () => selectItem(), child: Card());
+}

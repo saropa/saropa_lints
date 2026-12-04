@@ -2678,7 +2678,7 @@ class RequireIosBiometricFallbackRule extends SaropaLintRule {
 /// Flags `TextStyle(fontSize:)` when the value is a hardcoded numeric
 /// literal or const identifier — it won't respect iOS Dynamic Type.
 ///
-/// Since: v2.4.0 | Updated: v4.13.0 | Rule version: v2
+/// Since: v2.4.0 | Updated: v4.13.0 | Rule version: v3
 ///
 /// Non-const getters, method calls, and property accesses are exempt
 /// because they may apply Dynamic Type scaling internally (e.g. a
@@ -2711,7 +2711,7 @@ class RequireIosAccessibilityLargeTextRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'require_ios_accessibility_large_text',
     '[require_ios_accessibility_large_text] Hardcoded font size may not respect iOS Dynamic Type. '
-        'Use theme text styles for accessibility. {v2}',
+        'Use theme text styles for accessibility. {v3}',
     correctionMessage:
         'Use Theme.of(context).textTheme styles or apply '
         'MediaQuery.textScaleFactorOf(context).',
@@ -2789,11 +2789,15 @@ class RequireIosAccessibilityLargeTextRule extends SaropaLintRule {
         // constructors already resolve to the base widget name here.
         final String name = current.typeName;
         if (name == 'TextPainter') {
-          // TextPainter scales only when given a textScaler (not noScaling).
+          // TextPainter applies only the textScaler it is given.
           final Expression? scaler = current.getNamedParameterValue(
             'textScaler',
           );
-          return scaler != null && !_disablesScaling(scaler);
+          // Omitting it (the default) is the oversight this rule targets.
+          if (scaler == null) return false;
+          // FP fix: writing `TextScaler.noScaling` on a painter states that
+          // the glyph must keep its size to fit fixed painted geometry.
+          return _isExplicitNoScaling(scaler) || !_disablesScaling(scaler);
         }
         if (_ambientScalingConsumers.contains(name)) {
           // Ambient scaling applies unless the call opts out locally.
@@ -2803,6 +2807,14 @@ class RequireIosAccessibilityLargeTextRule extends SaropaLintRule {
       current = current.parent;
     }
     return false;
+  }
+
+  /// Whether [scaler] is literally `TextScaler.noScaling` (optionally behind
+  /// an import prefix). `linear(1)` is not treated as a stated opt-out.
+  static bool _isExplicitNoScaling(Expression scaler) {
+    final String source = scaler.toSource();
+    return source == 'TextScaler.noScaling' ||
+        source.endsWith('.TextScaler.noScaling');
   }
 
   /// Whether [consumer] passes a `textScaler:` that disables scaling or a

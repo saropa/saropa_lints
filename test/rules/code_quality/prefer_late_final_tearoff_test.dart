@@ -62,12 +62,13 @@ class Loader {
       expect(codes, isNot(contains('prefer_late_final')));
     });
 
-    test('still fires when the assigning method is never torn off', () async {
+    test('still fires when initState is the only assigning member', () async {
       final codes = await reportedRuleCodes(PreferLateFinalRule(), '''
 class Loader {
   late String value;
 
-  void load() {
+  // initState runs once, so this is the case `late final` is safe for.
+  void initState() {
     value = 'loaded';
   }
 }

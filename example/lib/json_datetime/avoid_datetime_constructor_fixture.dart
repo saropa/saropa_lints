@@ -164,3 +164,18 @@ DateTime? roundTripValidated(int? year, int? month, int? day) {
   if (date.year != year || date.month != month || date.day != day) return null;
   return date;
 }
+
+// OK — trailing ignore with a reason, far along the line in an expression
+// body. The suppression walk used to give up 10 tokens after the node, before
+// reaching the comment. Reduced from a downstream report.
+class _HolidayRange {
+  _HolidayRange(this.year, this.month, this.day, this.length, this.isRange);
+  final int year;
+  final int month;
+  final int day;
+  final int? length;
+  final bool isRange;
+
+  DateTime? endDate() =>
+      isRange ? DateTime(year, month, day).add(Duration(days: (length ?? 1) - 1)) : null; // ignore: saropa_lints/avoid_datetime_constructor -- curated dataset
+}

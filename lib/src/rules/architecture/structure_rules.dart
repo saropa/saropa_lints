@@ -2085,7 +2085,10 @@ class AvoidUnnecessaryReassignmentRule extends SaropaLintRule {
 
 /// Warns when an instance method doesn't use `this` and could be static.
 ///
-/// Since: v0.1.4 | Updated: v17.11.0 | Rule version: v5
+/// Since: v0.1.4 | Updated: v17.16.0 | Rule version: v6
+///
+/// A bare use of an extension instance member (including `Enum.name`) counts
+/// as using `this`.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -2112,7 +2115,7 @@ class PreferStaticMethodRule extends SaropaLintRule {
     'prefer_static_method',
     '[prefer_static_method] Method does not reference any instance members and could be static. '
         'Non-static methods that ignore instance state mislead readers into thinking the method '
-        'depends on object state, and they prevent calling the method without an instance. {v5}',
+        'depends on object state, and they prevent calling the method without an instance. {v6}',
     correctionMessage:
         'Mark the method as static to communicate that it operates independently '
         'of instance state and can be called without constructing the class.',
@@ -2298,6 +2301,9 @@ class PreferStaticMethodRule extends SaropaLintRule {
       final CompilationUnitMember declaration = pending.removeLast();
       if (!visited.add(declaration)) continue;
       _addDeclaredNames(declaration, names);
+      _addExtensionNames(declaration, unit, names);
+      // `name` and `index` come from the SDK's `Enum`, outside this unit.
+      if (declaration is EnumDeclaration) names.addAll(const {'name', 'index'});
       for (final NamedType type in _supertypesOf(declaration)) {
         final String typeName = type.name.lexeme;
         // Suffix match covers `State`, `ConsumerState` and project base
@@ -2325,6 +2331,25 @@ class PreferStaticMethodRule extends SaropaLintRule {
         }
       } else if (m is MethodDeclaration && !m.isStatic) {
         names.add(m.name.lexeme);
+      }
+    }
+  }
+
+  /// Adds instance members of same-file extensions on [declaration]'s type:
+  /// a bare call to one of them runs on the implicit `this`.
+  static void _addExtensionNames(
+    CompilationUnitMember declaration,
+    CompilationUnit unit,
+    Set<String> names,
+  ) {
+    final String? typeName = _declaredTypeName(declaration);
+    if (typeName == null) return;
+    for (final CompilationUnitMember other in unit.declarations) {
+      if (other is! ExtensionDeclaration) continue;
+      final TypeAnnotation? on = other.onClause?.extendedType;
+      if (on is! NamedType || on.name.lexeme != typeName) continue;
+      for (final ClassMember m in other.body.members) {
+        if (m is MethodDeclaration && !m.isStatic) names.add(m.name.lexeme);
       }
     }
   }
@@ -2614,9 +2639,13 @@ class _ThisUsageFinder extends RecursiveAstVisitor<void> {
         element = parent.writeElement;
       }
     }
+    // An extension instance member reached without a target (explicit targets
+    // returned above) can only apply to the implicit `this`. This also covers
+    // `Enum.name`, which the SDK declares in an extension on `Enum`.
     if (element is ExecutableElement &&
         !element.isStatic &&
-        element.enclosingElement is InterfaceElement) {
+        (element.enclosingElement is InterfaceElement ||
+            element.enclosingElement is ExtensionElement)) {
       onFound();
     }
     // FP fix: a bare read of a `final` field can resolve to the FieldElement

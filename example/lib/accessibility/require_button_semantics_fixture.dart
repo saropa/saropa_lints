@@ -135,3 +135,19 @@ void _good14() {
     tooltip: 'Add item',
   );
 }
+
+// GOOD (FP regression): an empty onTap only absorbs taps; nothing to announce.
+void _goodTapAbsorber() {
+  GestureDetector(onTap: () {}, child: MyWidget());
+}
+
+// GOOD (FP regression): excluded long-press hit box whose action is exposed
+// by the Semantics that wraps the local.
+Widget _goodLongPressThroughLocal() {
+  final detector = GestureDetector(
+    excludeFromSemantics: true,
+    onLongPress: () => doSomething(),
+    child: MyWidget(),
+  );
+  return Semantics(onLongPress: () => doSomething(), child: detector);
+}

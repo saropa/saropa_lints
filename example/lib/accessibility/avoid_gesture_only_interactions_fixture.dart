@@ -153,3 +153,19 @@ void _good4() {
     child: GestureDetector(onTap: () => doSomething(), child: MyWidget()),
   );
 }
+
+// GOOD (FP regression): an empty onTap only absorbs taps; nothing to reach by keyboard.
+void _goodTapAbsorber() {
+  GestureDetector(onTap: () {}, child: MyWidget());
+}
+
+// GOOD (FP regression): the detector is held in a local that is only ever
+// returned under a Semantics exposing the same long press.
+Widget _goodSemanticsThroughLocal() {
+  final detector = GestureDetector(
+    excludeFromSemantics: true,
+    onLongPress: () => doSomething(),
+    child: MyWidget(),
+  );
+  return Semantics(onLongPress: () => doSomething(), child: detector);
+}

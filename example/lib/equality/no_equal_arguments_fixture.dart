@@ -148,3 +148,10 @@ void _badIdentifier(int value) {
 class _FakeWidget {
   void scale(double x, double y) {}
 }
+
+class AlignmentDirectional {
+  const AlignmentDirectional(double start, double y);
+}
+
+// GOOD: equal components name a point on the diagonal.
+Object _goodDiagonalAlignment(double d) => AlignmentDirectional(d, d);

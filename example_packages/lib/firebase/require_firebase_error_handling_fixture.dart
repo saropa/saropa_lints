@@ -56,3 +56,22 @@ class _PermissionPolicy {
     return await _request();
   }
 }
+
+class _AnrPolicy {
+  // GOOD: the try sits two private helpers up the only call chain.
+  static Future<void> _record() async {
+    await FirebaseCrashlytics.instance.log('x');
+  }
+
+  static Future<void> _reportFresh() async {
+    await _record();
+  }
+
+  static Future<void> report() async {
+    try {
+      await _reportFresh();
+    } on Object catch (e) {
+      return;
+    }
+  }
+}

@@ -133,3 +133,19 @@ void setUserRole(String role) {
   }
   user.role = role;
 }
+
+const int _actionCount = 2;
+
+List<String> _buildActions() => <String>['a', 'b'];
+
+// GOOD: the length is fixed by the list literal in this file.
+void _goodFixedActionCount() {
+  final List<String> actions = _buildActions();
+  assert(actions.length == _actionCount, 'action count changed');
+}
+
+// BAD: the caller controls the length of a parameter.
+void _badParameterCount(List<String> actions) {
+  // expect_lint: avoid_assert_in_production
+  assert(actions.length == _actionCount);
+}

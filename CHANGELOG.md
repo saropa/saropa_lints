@@ -66,6 +66,55 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.15.1] — Unreleased
+
+Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management and security. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
+
+### Fixed
+
+- `avoid_gesture_only_interactions`, `require_button_semantics`, `require_focus_indicator`, `require_hover_states` and `prefer_cursor_for_buttons` no longer report a detector whose only callbacks are empty tap absorbers.
+- `avoid_gesture_only_interactions` and `require_button_semantics` recognize a `Semantics` wrapper applied to a detector held in a local variable.
+- `avoid_motion_without_reduce` no longer reports an animation that follows an early return for reduced motion or zero duration.
+- `prefer_scalable_text` no longer reports disabled scaling when the font size was already computed with `TextScaler.scale` in the same function.
+- `require_ios_accessibility_large_text` accepts an explicit `TextScaler.noScaling` on a `TextPainter`.
+- `avoid_manual_date_formatting` no longer reports an ISO-8601 substring used as a key or bucket, judged by the variable or function name.
+- `require_rtl_layout_support` no longer reports `EdgeInsets.fromLTRB` with equal left and right values.
+- `document_analyzer_ignore_rationale` and `duplicate_ignore_comment` no longer report one line too low or fail on a comment on a file's last line.
+- A trailing `// ignore:` comment is now honored when the flagged code sits early on a long line.
+- `avoid_future_in_build` skips same-file methods that return a cached `Future`.
+- `avoid_assert_in_production` skips an assert comparing a constant with the length of a list built from a list literal in the same file.
+- `require_json_decode_try_catch` skips a private or local decoder when every caller chain handles the error.
+- `prefer_api_pagination` skips methods whose only `.get()` calls are local Drift queries.
+- `require_firebase_error_handling` credits a try-catch reached through a chain of private helpers.
+- `always_remove_listener` accepts listeners added through a cascade or local alias and removed through the field.
+- `avoid_misnamed_padding` skips padding inside a tappable widget.
+- `avoid_opacity_misuse` skips opacity computed from builder data, ternaries in animation builders, and invisible space-reserving placeholders.
+- `prefer_layout_builder_for_constraints` skips a screen dimension passed by name to a calculation returning an integer, boolean or enum.
+- `avoid_mediaquery_in_build` skips `MediaQuery.of(context)` passed to a `MediaQueryData` parameter.
+- `prefer_const_literals_to_create_immutables_widget_scoped` no longer asks for `const` on a list with a null-aware element over a non-const value.
+- `require_long_press_callback` no longer treats toast or snackbar widgets, or text containing "Card" or "Item", as list items.
+- `avoid_shrink_wrap_expensive` skips a literal children list of up to five fixed entries.
+- Overlay-aware list rules such as `require_refresh_indicator_on_lists` recognize project dialog and sheet wrappers such as `showDialogCommon`.
+- `avoid_ignoring_return_values` skips a discarded `removeObserver` result.
+- `avoid_string_substring` skips literal slices of `toIso8601String()` or of strings filtered by a sufficient `.where` length check.
+- `move_variable_closer_to_its_usage` no longer asks to move a state read past `setState`.
+- `prefer_late_final` reports only fields assigned once by initializer, constructor or `initState`, so its quick fix no longer causes `LateInitializationError`.
+- `avoid_unsafe_collection_methods` recognizes a preceding add, null-or-empty ternaries and fixed literals.
+- `avoid_unsafe_collection_methods` no longer treats an `isNotEmpty` early return as proof of non-emptiness, so new warnings can appear.
+- `avoid_unsafe_reduce` skips `reduce` on a mapped non-empty literal.
+- `avoid_null_assertion` recognizes early-exit guards, `?? true`/`?? false` checks, compound conditions, preceding `.where` null filters, fresh non-null assignments and SDK `lerp` with non-null inputs.
+- `no_equal_arguments` skips `Alignment(d, d)` and `AlignmentDirectional(d, d)`.
+- `avoid_case_sensitive_path_comparison` skips widget change detection, last-value caches, same-list identity, comparisons with `"/"`, and URL path matching.
+- `avoid_screenshot_sensitive` reports account, profile and settings screens only when they also reference sensitive content.
+- `require_android_12_splash` skips splash widgets when `values-v31` styles configure the splash screen.
+- `require_app_lifecycle_handling` accepts cancellation in a `StreamController` `onCancel`.
+- `require_did_update_widget_check` accepts comparing new widget values with cached `State` fields.
+- `require_notify_listeners` skips dispose, timer and ticker handling, value-returning lazy loads, private state that listeners cannot read, and methods that notify through a helper.
+- `prefer_static_method` skips methods using `Enum.name` or an extension member on the current object.
+- `avoid_clip_path_in_animated_builder` skips reveal transitions whose animated clip is removed on completion.
+
+---
+
 ## [17.15.0]
 
 Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. A new config audit checks VS Code settings and launch files and ARB translation files, with positions, localizable messages and safe fixes. Dozens more findings gain quick fixes, and three rules that stayed silent on real code now report, so new warnings can appear. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-0)

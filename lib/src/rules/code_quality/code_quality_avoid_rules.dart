@@ -18,6 +18,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:meta/meta.dart';
 
+import '../../guard_proof_utils.dart';
 import '../../fixes/stylistic/concatenation_to_interpolation_fix.dart';
 import '../../analyzer_metadata_compat_utils.dart';
 import '../../literal_context_utils.dart';
@@ -1285,7 +1286,7 @@ class AvoidRedundantPragmaInlineRule extends SaropaLintRule {
 
 /// Warns when String.substring() is used.
 ///
-/// Since: v4.1.3 | Updated: v4.13.0 | Rule version: v3
+/// Since: v4.1.3 | Updated: v17.15.1 | Rule version: v4
 ///
 /// `substring` can cause runtime errors if indices are out of bounds.
 /// Prefer safer alternatives like pattern matching, split, or replaceRange.
@@ -1340,7 +1341,7 @@ class AvoidSubstringRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'avoid_string_substring',
     '[avoid_string_substring] substring() throws RangeError if start or end indices are out of bounds, causing runtime crashes when input lengths vary. '
-        'This is especially dangerous with user input, API responses, or dynamically sized strings where the length cannot be guaranteed at compile time. {v3}',
+        'This is especially dangerous with user input, API responses, or dynamically sized strings where the length cannot be guaranteed at compile time. {v4}',
     correctionMessage:
         'Check string length before calling substring(), or use safer alternatives such as split(), replaceRange(), or pattern matching. '
         'For optional extraction, consider an extension method that returns null for invalid ranges instead of throwing.',
@@ -1402,6 +1403,8 @@ class AvoidSubstringRule extends SaropaLintRule {
     // upstream needs to be checked; see
     // bugs/avoid_string_substring_false_positive_guarded_by_regex_or_indexof.md.
     if (_hasOnlySafeIndexArguments(substringCall)) return true;
+    // Literal indices within a length the receiver is guaranteed to have.
+    if (_fitsGuaranteedLength(substringCall)) return true;
 
     AstNode? prev = substringCall;
     AstNode? current = substringCall.parent;
@@ -1483,6 +1486,84 @@ class AvoidSubstringRule extends SaropaLintRule {
       current = current.parent;
     }
     return false;
+  }
+
+  /// Shortest string `DateTime.toIso8601String()` can return
+  /// (`yyyy-MM-ddTHH:mm:ss.mmm`).
+  static const int _minIso8601Length = 23;
+
+  /// True when every index is an integer literal, in order, and no larger than
+  /// the receiver's guaranteed minimum length. Variable indices prove nothing
+  /// here and are left to the guard search.
+  static bool _fitsGuaranteedLength(MethodInvocation call) {
+    final Expression? receiver = call.realTarget;
+    if (receiver == null) return false;
+    final List<int> indices = <int>[];
+    for (final Argument arg in call.argumentList.arguments) {
+      if (arg is! IntegerLiteral) return false;
+      final int? value = arg.value;
+      if (value == null || value < 0) return false;
+      // `substring(5, 2)` throws whatever the length is.
+      if (indices.isNotEmpty && value < indices.last) return false;
+      indices.add(value);
+    }
+    return indices.isNotEmpty && indices.last <= _guaranteedLength(receiver);
+  }
+
+  /// The length [receiver] is known to reach: an ISO 8601 timestamp, or an
+  /// element that passed an earlier `.where((x) => x.length >= N)`.
+  static int _guaranteedLength(Expression receiver) {
+    if (receiver is MethodInvocation &&
+        receiver.methodName.name == 'toIso8601String') {
+      // A resolved non-DateTime class may format a shorter string.
+      final DartType? type = receiver.realTarget?.staticType;
+      if (type == null || type.element?.name == 'DateTime') {
+        return _minIso8601Length;
+      }
+    }
+    if (receiver is! SimpleIdentifier) return 0;
+    final FunctionExpression? closure = receiver
+        .thisOrAncestorOfType<FunctionExpression>();
+    if (closure == null || singleParameterName(closure) != receiver.name) {
+      return 0;
+    }
+    int best = 0;
+    for (final WhereFilter filter in precedingWhereFilters(closure)) {
+      final int length = _minLengthProvenBy(
+        filter.condition,
+        filter.parameterName,
+      );
+      if (length > best) best = length;
+    }
+    return best;
+  }
+
+  /// Minimum `name.length` that [condition] being true guarantees. Only `&&`
+  /// is decomposed: with `||` neither side is certain to have held.
+  static int _minLengthProvenBy(Expression condition, String name) {
+    if (condition is PrefixedIdentifier &&
+        condition.prefix.name == name &&
+        condition.identifier.name == 'isNotEmpty') {
+      return 1;
+    }
+    if (condition is! BinaryExpression) return 0;
+    final String op = condition.operator.lexeme;
+    final Expression left = condition.leftOperand;
+    final Expression right = condition.rightOperand;
+    if (op == '&&') {
+      final int a = _minLengthProvenBy(left, name);
+      final int b = _minLengthProvenBy(right, name);
+      return a > b ? a : b;
+    }
+    if (left is! PrefixedIdentifier ||
+        left.prefix.name != name ||
+        left.identifier.name != 'length' ||
+        right is! IntegerLiteral) {
+      return 0;
+    }
+    final int value = right.value ?? 0;
+    if (op == '>=' || op == '==') return value;
+    return op == '>' ? value + 1 : 0;
   }
 
   static bool _isInThen(IfStatement ifStmt, AstNode? prev) {
@@ -4442,7 +4523,7 @@ class AvoidMissingInterpolationRule extends SaropaLintRule {
 
 /// Warns when a function's return value is ignored.
 ///
-/// Since: v4.15.0 | Updated: v17.14.0 | Rule version: v3
+/// Since: v4.15.0 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Ignoring a return value often means the result of a computation or an
 /// error check is silently discarded. This can hide bugs where an important
@@ -4465,7 +4546,7 @@ class AvoidMissingInterpolationRule extends SaropaLintRule {
 /// too, since they are structurally identical to `List.add`.
 ///
 /// In-place removals (`remove`, `removeAt`, `removeFirst`, `removeLast`,
-/// `removeWhere`) are exempt: the removed element is a convenience.
+/// `removeWhere`, `removeObserver`) are exempt: the removed element is a convenience.
 ///
 /// **Project config:** Add method names to the built-in allowlist via
 /// `analysis_options_custom.yaml`:
@@ -4507,7 +4588,7 @@ class AvoidIgnoringReturnValuesRule extends SaropaLintRule {
         'ignored. Discarding return values can hide bugs where an important '
         'result (a Future, a boolean success flag, or a parsed value) is '
         'silently lost. Assign the result to a variable or remove the call '
-        'if it is truly unnecessary. {v3}',
+        'if it is truly unnecessary. {v4}',
     correctionMessage:
         'Assign the return value to a variable, or use it in an expression.',
     severity: DiagnosticSeverity.INFO,
@@ -4525,6 +4606,9 @@ class AvoidIgnoringReturnValuesRule extends SaropaLintRule {
     'addEntries',
     'remove',
     'removeAt',
+    // `WidgetsBinding.removeObserver` returns "was it registered"; teardown
+    // calls it for the effect only.
+    'removeObserver',
     // `Queue` head counterpart of `removeLast`: draining or trimming a queue
     // is done for the mutation, not for the returned element.
     'removeFirst',

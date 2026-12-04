@@ -7,6 +7,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 
+import '../../guard_proof_utils.dart';
 import '../../analyzer_metadata_compat_utils.dart';
 import '../../fixes/type/prefer_const_declarations_fix.dart';
 import '../../fixes/type/remove_type_question_fix.dart';
@@ -1141,7 +1142,7 @@ class AvoidNullableToStringRule extends SaropaLintRule {
 
 /// Warns when the null assertion operator (!) is used unsafely.
 ///
-/// Since: v1.1.18 | Updated: v12.3.3 | Rule version: v8
+/// Since: v1.1.18 | Updated: v17.15.1 | Rule version: v9
 ///
 /// The bang operator can cause runtime crashes when the value is unexpectedly null.
 /// Use null-safe alternatives instead:
@@ -1156,6 +1157,12 @@ class AvoidNullableToStringRule extends SaropaLintRule {
 /// - Short-circuit `||`: `x == null || x!.length > 0` (x! won't execute if null)
 /// - Short-circuit `||`: `x.isListNullOrEmpty || x!.length < 2`
 /// - Short-circuit `&&`: `x != null && x!.doSomething()`
+/// - After an early exit: `if (x == null) return; x!`, including
+///   `if (x?.isEmpty ?? true) return;`
+/// - `a ?? b!` under `if (a != null || b != null)`
+/// - `.where((e) => e.f != null).map((e) => e.f!)`
+/// - A non-null assignment with no call or `await` before the `!`
+/// - SDK `lerp` / `lerpDouble` with non-null inputs
 /// - `RegExpMatch.group(N)!` on a successful match: the dominant regex idiom
 ///   where an explicit non-optional capture group is guaranteed non-null.
 ///
@@ -1195,7 +1202,7 @@ class AvoidNullAssertionRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'avoid_null_assertion',
     '[avoid_null_assertion] Null assertion operator (!) throws a runtime exception if the value is null, crashing the app without a meaningful error message. '
-        'The resulting _CastError provides no context about which value was null or why, making production crashes difficult to diagnose from error reports alone. {v8}',
+        'The resulting _CastError provides no context about which value was null or why, making production crashes difficult to diagnose from error reports alone. {v9}',
     correctionMessage:
         'Use null-safe alternatives: ?? for default values (e.g., name ?? \'Unknown\'), if-null checks for conditional logic, or ?. for optional chaining. '
         'When null is truly impossible, add an assert with a descriptive message or use a guard clause that throws a custom exception.',
@@ -1250,9 +1257,39 @@ class AvoidNullAssertionRule extends SaropaLintRule {
       if (_isInShortCircuitSafe(node)) return;
       if (_isAfterNullCoalescingAssignment(node)) return;
       if (_isSafeRegExpMatchGroup(node)) return;
+      // Shared flow proofs: sibling early exits, `&&`/`||` chains, `?? true` /
+      // `?? false` forms and preceding `.where` filters, which the
+      // ancestor-only checks above never looked at.
+      if (isProvenNonNullByGuard(node, node.operand)) return;
+      // A field assigned a non-null value just above cannot be null here.
+      if (isAssignedNonNullBefore(node, node.operand)) return;
+      if (_isSdkLerpWithNonNullInputs(node)) return;
 
       reporter.atNode(node);
     });
+  }
+
+  /// True for `lerpDouble(a, b, t)!` / `Color.lerp(a, b, t)!` with non-null
+  /// `a` and `b`. SDK `lerp` functions return null only for null inputs; the
+  /// `!` is forced by the nullable signature. The element's library is checked
+  /// so a user-written `lerp` that can return null is still reported.
+  bool _isSdkLerpWithNonNullInputs(PostfixExpression node) {
+    final Expression operand = node.operand;
+    if (operand is! MethodInvocation) return false;
+    final String name = operand.methodName.name;
+    if (name != 'lerp' && name != 'lerpDouble') return false;
+    final String? library = operand.methodName.element?.library?.uri.toString();
+    if (library == null ||
+        !(library == 'dart:ui' || library.startsWith('package:flutter/'))) {
+      return false;
+    }
+    final List<Argument> args = operand.argumentList.arguments.toList();
+    if (args.length < 2) return false;
+    return args
+        .take(2)
+        .every(
+          (Argument a) => isNonNullableType(a.argumentExpression.staticType),
+        );
   }
 
   /// Checks if the null assertion is on a `RegExpMatch.group(N)` call.

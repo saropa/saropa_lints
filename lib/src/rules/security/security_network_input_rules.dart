@@ -2098,7 +2098,11 @@ class PreferDataMaskingRule extends SaropaLintRule {
 /// names containing "fromsettings" (e.g. WebViewScreenFromSettings) are
 /// excluded as navigation context, not settings UI.
 ///
-/// Since: v1.7.8 | Updated: v17.9.0 | Rule version: v6
+/// Since: v1.7.8 | Updated: v17.16.0 | Rule version: v7
+///
+/// A class name matching only `settings`, `account` or `profile` is reported
+/// only when the class (or its paired State) also references sensitive content
+/// such as an obscured field, password, token or card number.
 ///
 /// Class names are matched on whole camelCase words (not substrings), so
 /// "MappingPage" no longer matches `pin`.
@@ -2162,7 +2166,7 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_screenshot_sensitive',
-    '[avoid_screenshot_sensitive] Sensitive screen allows screenshots and screen recording. Financial and authentication screens should disable screenshots using platform APIs to prevent sensitive data exposure. {v6}',
+    '[avoid_screenshot_sensitive] Sensitive screen allows screenshots and screen recording. Financial and authentication screens should disable screenshots using platform APIs to prevent sensitive data exposure. {v7}',
     correctionMessage:
         'Use FlutterWindowManager.addFlags(FLAG_SECURE) for sensitive screens. Audit similar patterns across the codebase to ensure consistent security practices.',
     severity: DiagnosticSeverity.INFO,
@@ -2198,6 +2202,43 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
     'settings',
     'account',
     'profile',
+  };
+
+  /// Name words that also label ordinary pickers and option screens
+  /// ("ConnectedAccountsScreen", "UserProfileCountryWidget"). On their own
+  /// they are not evidence: the class must also reference something
+  /// sensitive, see [_sensitiveContentWords].
+  static const Set<String> _weakScreenNames = {
+    'settings',
+    'account',
+    'profile',
+  };
+
+  /// Identifier words showing a screen handles secrets or money. Whole words
+  /// (or adjacent pairs) of identifiers, never substrings.
+  /// "payment" is left out: it names toggles and menu entries ("PaymentPanel
+  /// Enabled") far more often than displayed payment data.
+  static const Set<String> _sensitiveContentWords = {
+    'obscure',
+    'password',
+    'passcode',
+    'pin',
+    'otp',
+    'cvv',
+    'cvc',
+    'iban',
+    'ssn',
+    'secret',
+    'token',
+    'credential',
+    'balance',
+    'banking',
+    'apikey',
+    'privatekey',
+    'creditcard',
+    'cardnumber',
+    'accountnumber',
+    'routingnumber',
   };
 
   /// Debug/tooling words, also matched as whole words. The old substring
@@ -2263,9 +2304,16 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
     return candidates;
   }
 
-  /// Whether [rawClassName] names a sensitive (financial/auth) UI class that
-  /// is not debug/tooling. Exposed for unit tests.
-  static bool isSensitiveClassName(String rawClassName) {
+  /// Whether [rawClassName] names a possibly sensitive (financial/auth) UI
+  /// class that is not debug/tooling. Exposed for unit tests. A name matching
+  /// only [_weakScreenNames] additionally needs sensitive content before
+  /// [shouldReportClass] reports it.
+  static bool isSensitiveClassName(String rawClassName) =>
+      _matchedScreenNames(rawClassName).isNotEmpty;
+
+  /// The sensitive name words [rawClassName] matches; empty when it is not a
+  /// candidate screen at all.
+  static Set<String> _matchedScreenNames(String rawClassName) {
     // Cheap pre-check: a UI-surface word must appear somewhere, so skip the
     // regex split for the vast majority of classes.
     final String lower = rawClassName.toLowerCase();
@@ -2273,7 +2321,7 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
         lower.contains('page') ||
         lower.contains('view') ||
         lower.contains('widget'))) {
-      return false;
+      return const <String>{};
     }
 
     // LIMITATION: word boundaries come from camelCase/snake_case, so an
@@ -2286,29 +2334,43 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
 
     // Must be a UI surface; otherwise models/services named "Payment..." are
     // not screens and cannot be screenshotted.
-    if (!words.any(_uiContainerWords.contains)) return false;
+    if (!words.any(_uiContainerWords.contains)) return const <String>{};
 
     // State/ViewModel/controller classes contain a UI word ("Page") but are
     // not screens; skip them so the paired State class is not flagged twice.
     if (words.isNotEmpty && _nonScreenSuffixWords.contains(words.last)) {
-      return false;
+      return const <String>{};
     }
 
     final Set<String> candidates = _buildCandidates(words);
 
     // Debug/tooling screens (debug DB viewer, WebView) are out of scope.
-    if (_debugToolingNames.any(candidates.contains)) return false;
+    if (_debugToolingNames.any(candidates.contains)) return const <String>{};
 
-    for (final String pattern in _sensitiveScreenNames) {
-      if (!candidates.contains(pattern)) continue;
-      // "settings" in "...FromSettings" is navigation context, not settings
-      // UI (preserves the earlier regression fix).
-      if (pattern == 'settings' && candidates.contains('fromsettings')) {
-        continue;
-      }
-      return true;
+    final Set<String> matched = _sensitiveScreenNames.intersection(candidates);
+    // "settings" in "...FromSettings" is navigation context, not settings
+    // UI (preserves the earlier regression fix).
+    if (candidates.contains('fromsettings')) matched.remove('settings');
+    return matched;
+  }
+
+  /// Whether [cls] references an identifier, type or argument name that
+  /// indicates secrets or money. Comments and string literals do not count.
+  /// KNOWN LIMITATION: content built by child widgets in other files is unseen.
+  static bool _hasSensitiveContent(ClassDeclaration cls) {
+    final _SensitiveWordFinder finder = _SensitiveWordFinder(
+      (String name) => _buildCandidates(
+        _nameWordPattern
+            .allMatches(name)
+            .map((Match m) => m.group(0)!.toLowerCase())
+            .toList(),
+      ).any(_sensitiveContentWords.contains),
+    );
+    // Members only: the class's own name and `extends` clause are not content.
+    for (final ClassMember member in cls.bodyMembers) {
+      member.accept(finder);
     }
-    return false;
+    return finder.found;
   }
 
   /// Identifier names (exact match) that indicate screenshot protection.
@@ -2342,10 +2404,15 @@ class AvoidScreenshotSensitiveRule extends SaropaLintRule {
   /// paired State class (initState/dispose are there), so the widget must not
   /// be flagged when the State carries the FLAG_SECURE call. Exposed for tests.
   static bool shouldReportClass(ClassDeclaration node) {
-    if (!isSensitiveClassName(node.nameToken.lexeme)) return false;
+    final Set<String> matched = _matchedScreenNames(node.nameToken.lexeme);
+    if (matched.isEmpty) return false;
     if (_hasProtection(node)) return false;
     final ClassDeclaration? state = _pairedStateClass(node);
-    return state == null || !_hasProtection(state);
+    if (state != null && _hasProtection(state)) return false;
+    // A strong word (payment, login, ...) is enough by itself.
+    if (!matched.every(_weakScreenNames.contains)) return true;
+    return _hasSensitiveContent(node) ||
+        (state != null && _hasSensitiveContent(state));
   }
 
   /// Finds the State class paired with [widget] in the same file, or null.
@@ -2441,6 +2508,47 @@ class _ProtectionIdentifierFinder extends RecursiveAstVisitor<void> {
   void visitSimpleIdentifier(SimpleIdentifier node) {
     if (_names.contains(node.name)) found = true;
     super.visitSimpleIdentifier(node);
+  }
+}
+
+/// Records whether any identifier, type name or named-argument label in a
+/// subtree satisfies [_isSensitive].
+class _SensitiveWordFinder extends RecursiveAstVisitor<void> {
+  _SensitiveWordFinder(this._isSensitive);
+
+  final bool Function(String name) _isSensitive;
+
+  /// True once any sensitive name has been seen.
+  bool found = false;
+
+  /// Folds one name into [found].
+  void _check(String name) {
+    if (!found && _isSensitive(name)) found = true;
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) => _check(node.name);
+
+  // A declared but not yet referenced field (`String? apiToken;`) is a token,
+  // not an identifier node.
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    _check(node.name.lexeme);
+    super.visitVariableDeclaration(node);
+  }
+
+  // `const PasswordField()` names the type in a NamedType, not an identifier.
+  @override
+  void visitNamedType(NamedType node) {
+    _check(node.name.lexeme);
+    super.visitNamedType(node);
+  }
+
+  // `obscureText: true` carries the signal in the argument label.
+  @override
+  void visitNamedArgument(NamedArgument node) {
+    _check(node.name.lexeme);
+    super.visitNamedArgument(node);
   }
 }
 

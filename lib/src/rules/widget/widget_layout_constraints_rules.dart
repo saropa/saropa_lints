@@ -14,6 +14,8 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 // DartObject: reading evaluated constant insets in PreferClipBehaviorRule.
 import 'package:analyzer/dart/constant/value.dart';
+// EnumElement / parameter elements: layout-decision and opacity exemptions.
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 import '../../fixes/widget_layout/replace_container_with_transform_fix.dart';
@@ -55,7 +57,7 @@ class AvoidMisnamedPaddingRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_misnamed_padding',
-    '[avoid_misnamed_padding] A parameter or field named "padding" is being used to provide margin (spacing outside a widget) rather than actual padding (spacing inside a widget). This can confuse maintainers and lead to incorrect UI adjustments, as padding and margin serve distinct layout purposes in Flutter. {v2}',
+    '[avoid_misnamed_padding] A parameter or field named "padding" is being used to provide margin (spacing outside a widget) rather than actual padding (spacing inside a widget). This can confuse maintainers and lead to incorrect UI adjustments, as padding and margin serve distinct layout purposes in Flutter. {v3}',
     correctionMessage:
         'Rename the parameter or field to "margin" if it is used to control space outside the widget, or refactor the code to use it for true padding (space inside the widget). Ensure naming accurately reflects the widget’s layout intent to improve code clarity and maintainability. See Flutter layout documentation for guidance.',
     severity: DiagnosticSeverity.INFO,
@@ -123,11 +125,47 @@ class AvoidMisnamedPaddingRule extends SaropaLintRule {
 class _PaddingMisuseVisitor extends RecursiveAstVisitor<void> {
   bool hasMisuse = false;
 
+  /// Callback arguments that make their widget a tap target.
+  static const Set<String> _tapCallbacks = <String>{
+    'onTap',
+    'onTapDown',
+    'onTapUp',
+    'onDoubleTap',
+    'onLongPress',
+    'onPressed',
+  };
+
+  /// True when [node] is built inside the `child:` of a tappable widget.
+  ///
+  /// Why: spacing inside a tap target enlarges the hit area and the ink, so it
+  /// is real padding. Detected from the callback argument rather than a widget
+  /// name, so project wrappers around InkWell and buttons count too.
+  static bool _isInsideTapTarget(AstNode node) {
+    for (
+      AstNode? current = node.parent;
+      current != null && current is! MethodDeclaration;
+      current = current.parent
+    ) {
+      if (current is! NamedArgument || current.name.lexeme != 'child') continue;
+      final AstNode? list = current.parent;
+      if (list is! ArgumentList) continue;
+      final bool tappable = list.arguments.any(
+        (Argument a) =>
+            a is NamedArgument &&
+            _tapCallbacks.contains(a.name.lexeme) &&
+            // `onTap: null` can never be tapped.
+            a.argumentExpression is! NullLiteral,
+      );
+      if (tappable) return true;
+    }
+    return false;
+  }
+
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
     // Check for: Padding(padding: padding, ...)
     final String constructorName = node.constructorName.type.name.lexeme;
-    if (constructorName == 'Padding') {
+    if (constructorName == 'Padding' && !_isInsideTapTarget(node)) {
       for (final Argument arg in node.argumentList.arguments) {
         if (arg is NamedArgument && arg.name.lexeme == 'padding') {
           final String valueSource = arg.argumentExpression.toSource();
@@ -146,8 +184,8 @@ class _PaddingMisuseVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    // Check for: .withPadding(padding)
-    if (node.methodName.name == 'withPadding') {
+    // Check for: .withPadding(padding), unless it pads a tap target's content
+    if (node.methodName.name == 'withPadding' && !_isInsideTapTarget(node)) {
       for (final Argument arg in node.argumentList.arguments) {
         final String argSource = arg.toSource();
         if (argSource == 'padding' ||
@@ -2791,6 +2829,10 @@ class PreferFractionalSizingRule extends SaropaLintRule {
 /// and only consults `MediaQuery` when the parent passes unbounded constraints,
 /// where the LayoutBuilder constraint is `Infinity` and unusable.
 ///
+/// A dimension passed to a call as a positional argument, or as a named
+/// argument (other than `width:`/`height:`) of a method returning an `int`,
+/// `bool` or enum, feeds a layout decision and is not flagged.
+///
 /// **Bad:**
 /// ```dart
 /// width: MediaQuery.of(context).size.width,
@@ -2875,10 +2917,38 @@ class PreferLayoutBuilderForConstraintsRule extends SaropaLintRule {
         // value, whose parent is not the ArgumentList), so that case still
         // flags.
         if (_isPositionalCallArgument(node)) return;
+        // The named-argument form of the same case: the screen width feeds a
+        // calculation (a slot or item count), not the size of a child.
+        if (_isDecisionHelperNamedArgument(node)) return;
         if (_isInNonBuildScope(node)) return;
         reporter.atNode(node, _code);
       }
     });
+  }
+
+  /// True when [node] is a named argument, other than `width:`/`height:`, of a
+  /// method whose resolved result is an `int`, `bool` or enum.
+  ///
+  /// Why: such a result is a layout decision (how many blocks, which mode),
+  /// often one that must match another screen-width calculation, and cannot be
+  /// a widget extent. Unresolved or other return types still report, because
+  /// they may build or size a widget.
+  static bool _isDecisionHelperNamedArgument(PropertyAccess node) {
+    AstNode cur = node;
+    while (cur.parent is ParenthesizedExpression) {
+      cur = cur.parent!;
+    }
+    final AstNode? argument = cur.parent;
+    if (argument is! NamedArgument) return false;
+    final String name = argument.name.lexeme;
+    if (name == 'width' || name == 'height') return false;
+    final AstNode? call = argument.parent?.parent;
+    if (call is! MethodInvocation) return false;
+    final DartType? result = call.staticType;
+    if (result == null) return false;
+    return result.isDartCoreInt ||
+        result.isDartCoreBool ||
+        (result is InterfaceType && result.element is EnumElement);
   }
 
   static const Set<String> _nonBuildLifecycleMethods = <String>{
@@ -3278,9 +3348,17 @@ class PreferSliverAppBarRule extends SaropaLintRule {
 
 /// Warns when Opacity is used for animations instead of AnimatedOpacity.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v6
+/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v7
 ///
 /// AnimatedOpacity is more performant for opacity animations.
+///
+/// A ternary `opacity:` is not reported when `AnimatedOpacity` would be wrong:
+/// - inside the `builder:` of `AnimatedBuilder` or `TweenAnimationBuilder`,
+///   where an animation already drives every frame;
+/// - when a branch computes the value from data passed to an enclosing
+///   `builder:` (every argument after the context);
+/// - for a space reservation: `x == null ? 0 : 1` over a child that renders a
+///   placeholder with `x ?? fallback`.
 ///
 /// **BAD:**
 /// ```dart
@@ -3322,7 +3400,7 @@ class AvoidOpacityMisuseRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_opacity_misuse',
-    '[avoid_opacity_misuse] Use AnimatedOpacity for opacity animations. Opacity is used for animations instead of AnimatedOpacity. This layout configuration can trigger RenderFlex overflow errors or unexpected visual behavior at runtime. {v6}',
+    '[avoid_opacity_misuse] Use AnimatedOpacity for opacity animations. Opacity is used for animations instead of AnimatedOpacity. This layout configuration can trigger RenderFlex overflow errors or unexpected visual behavior at runtime. {v7}',
     correctionMessage:
         'Replace Opacity with AnimatedOpacity for smoother animations. Test on multiple screen sizes to verify the layout adapts correctly.',
     severity: DiagnosticSeverity.INFO,
@@ -3348,12 +3426,142 @@ class AvoidOpacityMisuseRule extends SaropaLintRule {
       // node type directly so a plain const/variable reference no longer trips.
       for (final Argument arg in node.argumentList.arguments) {
         if (arg is NamedArgument && arg.name.lexeme == 'opacity') {
-          if (arg.argumentExpression is ConditionalExpression) {
+          final Expression value = arg.argumentExpression;
+          // Only a ternary that a state change can toggle is worth animating.
+          if (value is ConditionalExpression &&
+              !_isFrameDriven(node, value) &&
+              !_isSpaceReservation(node, value)) {
             reporter.atNode(node.constructorName, code);
           }
         }
       }
     });
+  }
+
+  /// Widgets whose `builder:` re-runs on every animation frame.
+  static const Set<String> _animationBuilders = <String>{
+    'AnimatedBuilder',
+    'TweenAnimationBuilder',
+  };
+
+  /// True when the opacity already changes frame by frame.
+  ///
+  /// Why: wrapping such a value in `AnimatedOpacity` restarts an implicit
+  /// animation on each frame and lags behind the real driver. A builder fed
+  /// only a toggle (`visible ? 1 : 0`) is not exempt: its branches compute
+  /// nothing from the builder data.
+  static bool _isFrameDriven(AstNode node, ConditionalExpression value) {
+    final Set<Element> builderData = <Element>{};
+    for (
+      AstNode? current = node.parent;
+      current != null;
+      current = current.parent
+    ) {
+      if (current is! FunctionExpression) continue;
+      final AstNode? argument = current.parent;
+      if (argument is! NamedArgument || argument.name.lexeme != 'builder') {
+        continue;
+      }
+      final AstNode? owner = argument.parent?.parent;
+      if (owner is InstanceCreationExpression &&
+          _animationBuilders.contains(owner.constructorName.type.name.lexeme)) {
+        return true;
+      }
+      // The first builder parameter is the BuildContext, which feeds lookups
+      // such as Theme.of rather than per-rebuild data.
+      for (final FormalParameter parameter
+          in current.parameters?.parameters.skip(1) ??
+              const <FormalParameter>[]) {
+        final Element? element = parameter.declaredFragment?.element;
+        if (element != null) builderData.add(element);
+      }
+    }
+    if (builderData.isEmpty) return false;
+    final _ElementReferenceVisitor visitor = _ElementReferenceVisitor(
+      builderData,
+    );
+    value.thenExpression.accept(visitor);
+    value.elseExpression.accept(visitor);
+    return visitor.found;
+  }
+
+  /// True for `x == null ? 0 : 1` (or the `!=` mirror) over a `child:` that
+  /// renders a stand-in with `x ?? fallback`.
+  ///
+  /// Why: the hidden child exists only to hold the space the real value will
+  /// take. Fading it would show the stand-in text during the transition.
+  static bool _isSpaceReservation(
+    InstanceCreationExpression node,
+    ConditionalExpression value,
+  ) {
+    final Expression condition = value.condition;
+    if (condition is! BinaryExpression) return false;
+    final TokenType op = condition.operator.type;
+    if (op != TokenType.EQ_EQ && op != TokenType.BANG_EQ) return false;
+    final Expression tested = condition.leftOperand;
+    if (condition.rightOperand is! NullLiteral || tested is! SimpleIdentifier) {
+      return false;
+    }
+    final Element? element = tested.element;
+    if (element == null) return false;
+
+    // The branch taken for a missing value must hide, the other must show.
+    final bool isEquals = op == TokenType.EQ_EQ;
+    final Expression whenNull = isEquals
+        ? value.thenExpression
+        : value.elseExpression;
+    final Expression whenSet = isEquals
+        ? value.elseExpression
+        : value.thenExpression;
+    if (_literalNumber(whenNull) != 0 || _literalNumber(whenSet) != 1) {
+      return false;
+    }
+
+    final _NullFallbackVisitor visitor = _NullFallbackVisitor(element);
+    for (final Argument arg in node.argumentList.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'child') {
+        arg.argumentExpression.accept(visitor);
+      }
+    }
+    return visitor.found;
+  }
+
+  static num? _literalNumber(Expression expression) => switch (expression) {
+    IntegerLiteral(:final int? value) => value,
+    DoubleLiteral(:final double value) => value,
+    _ => null,
+  };
+}
+
+/// Finds any read of one of [elements].
+class _ElementReferenceVisitor extends RecursiveAstVisitor<void> {
+  _ElementReferenceVisitor(this.elements);
+
+  final Set<Element> elements;
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (elements.contains(node.element)) found = true;
+  }
+}
+
+/// Finds `x ?? fallback` where `x` is [element].
+class _NullFallbackVisitor extends RecursiveAstVisitor<void> {
+  _NullFallbackVisitor(this.element);
+
+  final Element element;
+  bool found = false;
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    final Expression left = node.leftOperand;
+    if (node.operator.type == TokenType.QUESTION_QUESTION &&
+        left is SimpleIdentifier &&
+        left.element == element) {
+      found = true;
+    }
+    super.visitBinaryExpression(node);
   }
 }
 

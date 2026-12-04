@@ -121,3 +121,14 @@ void _good1320() {
     child: MyWidget(),
   );
 }
+
+// GOOD: the value is computed from builder data on every rebuild.
+Widget _goodFrameDriven(bool fading) => ValueListenableBuilder<Duration>(
+  valueListenable: elapsed,
+  builder: (context, time, child) =>
+      Opacity(opacity: fading ? fadeAt(time) : 1, child: child),
+);
+
+// GOOD: invisible placeholder that reserves the space of a missing value.
+Widget _goodReservation(String? date) =>
+    Opacity(opacity: date == null ? 0 : 1, child: Text(date ?? '0000'));

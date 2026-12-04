@@ -156,3 +156,19 @@ class _WebViewScreenFromSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(body: const SizedBox());
 }
+
+// OK: account / profile / settings with no sensitive content — should NOT trigger
+class _ConnectedAccountsScreen extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Scaffold(body: const SizedBox());
+}
+
+class _UserProfileCountryWidget extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Scaffold(body: const SizedBox());
+}
+
+class _UserSettingsImportOptionsWidget extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Scaffold(body: const SizedBox());
+}

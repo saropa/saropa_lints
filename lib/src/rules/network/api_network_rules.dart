@@ -10,6 +10,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 
 import '../../import_utils.dart';
 import '../../saropa_lint_rule.dart';
@@ -1714,7 +1715,10 @@ class RequireResponseCachingRule extends SaropaLintRule {
 
 /// Warns when APIs return large collections without pagination.
 ///
-/// Since: v4.1.3 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.1.3 | Updated: v17.15.1 | Rule version: v3
+///
+/// A body whose only `get` calls are on Drift `Selectable` queries (a local
+/// database read) is not reported.
 ///
 /// Loading thousands of items at once is slow and memory-intensive.
 /// Use pagination with limit/offset or cursor-based pagination.
@@ -1751,18 +1755,19 @@ class PreferPaginationRule extends SaropaLintRule {
   RuleCost get cost => RuleCost.medium;
 
   @override
-  bool get usesTypeResolution => false;
+  // Needed to tell a local database query's `.get()` from an HTTP request.
+  bool get usesTypeResolution => true;
 
   static const LintCode _code = LintCode(
     'prefer_api_pagination',
-    '[prefer_api_pagination] API fetches all items without pagination. May cause memory issues. Loading thousands of items at once is slow and memory-intensive. Use pagination with limit/offset or cursor-based pagination. {v2}',
+    '[prefer_api_pagination] API fetches all items without pagination. May cause memory issues. Loading thousands of items at once is slow and memory-intensive. Use pagination with limit/offset or cursor-based pagination. {v3}',
     correctionMessage:
         'Add pagination parameters: limit, offset, page, or cursor. Test with slow and interrupted connections to verify network resilience.',
     severity: DiagnosticSeverity.INFO,
   );
 
-  static final List<RegExp> _paginationApiPatterns = [
-    RegExp(r'\.get\s*\('),
+  static final RegExp _paginationGetPattern = RegExp(r'\.get\s*\(');
+  static final List<RegExp> _paginationClientPatterns = [
     RegExp(r'\bhttp\.'),
     RegExp(r'\bdio\.'),
   ];
@@ -1805,7 +1810,13 @@ class PreferPaginationRule extends SaropaLintRule {
       final FunctionBody body = node.body;
       final String bodySource = body.toSource();
 
-      if (!_paginationApiPatterns.any((p) => p.hasMatch(bodySource))) return;
+      // `.get(` alone also matches a local database query, which is not an
+      // API fetch; it counts only if some `get` call is on something else.
+      final bool callsApi =
+          _paginationClientPatterns.any((p) => p.hasMatch(bodySource)) ||
+          (_paginationGetPattern.hasMatch(bodySource) &&
+              !_DriftGetScanner.onlyDatabaseGets(body));
+      if (!callsApi) return;
 
       final String paramsSource = node.parameters?.toSource() ?? '';
       final bool hasPagination =
@@ -1816,6 +1827,43 @@ class PreferPaginationRule extends SaropaLintRule {
         reporter.atNode(node);
       }
     });
+  }
+}
+
+/// Classifies the `.get()` calls of a body for [PreferPaginationRule].
+class _DriftGetScanner extends RecursiveAstVisitor<void> {
+  bool _sawDatabaseGet = false;
+  bool _sawOtherGet = false;
+
+  /// Whether [body] calls `get` at least once and only on Drift queries.
+  /// An unresolved receiver counts as "other", which keeps the report.
+  static bool onlyDatabaseGets(FunctionBody body) {
+    final _DriftGetScanner scanner = _DriftGetScanner();
+    body.accept(scanner);
+    return scanner._sawDatabaseGet && !scanner._sawOtherGet;
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name == 'get') {
+      // `realTarget` also covers a cascaded receiver.
+      if (_isDriftSelectable(node.realTarget?.staticType)) {
+        _sawDatabaseGet = true;
+      } else {
+        _sawOtherGet = true;
+      }
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  /// Whether [type] is, or implements, Drift's `Selectable` query interface.
+  static bool _isDriftSelectable(DartType? type) {
+    if (type is! InterfaceType) return false;
+    return <InterfaceType>[type, ...type.allSupertypes].any(
+      (InterfaceType t) =>
+          t.element.name == 'Selectable' &&
+          t.element.library.uri.toString().startsWith('package:drift/'),
+    );
   }
 }
 

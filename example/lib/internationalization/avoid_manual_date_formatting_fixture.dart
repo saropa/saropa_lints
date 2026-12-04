@@ -59,4 +59,7 @@ String? lookup(Map<String, String> map, DateTime d) {
   return map['${d.year}-${d.month}'];
 }
 
+// GOOD (FP regression): ISO-8601 slice used as a machine day bucket.
+String dayBucket(DateTime at) => at.toIso8601String().substring(0, 10);
+
 void main() {}

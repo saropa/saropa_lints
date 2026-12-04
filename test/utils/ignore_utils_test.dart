@@ -606,6 +606,51 @@ void test() {
             isTrue,
           );
         });
+
+        // Regression: the trailing-comment walk stopped after 10 tokens, so a
+        // node sitting mid-line with more than 10 tokens after it on the same
+        // line never reached the comment. An expression body has no
+        // containing Statement, so the statement-level fallback could not
+        // rescue it either. Shape reduced from a downstream report of
+        // avoid_datetime_constructor (bugs/
+        // avoid_datetime_constructor_false_positive_trailing_ignore_not_honored.md).
+        test('detects trailing comment far after a mid-line node in an '
+            'expression body', () {
+          final unit = _parseCode('''
+class P {
+  DateTime? end() =>
+      ok ? DateTime(year, month, day).addDays((len ?? 1) - 1) : null; // ignore: saropa_lints/my_rule -- curated dataset
+}
+''');
+          final ctor = _findAll<MethodInvocation>(
+            unit,
+          ).firstWhere((m) => m.methodName.name == 'DateTime');
+          expect(IgnoreUtils.hasIgnoreComment(ctor, 'my_rule'), isTrue);
+        });
+
+        // The longer walk must still be line-bounded: a directive on the
+        // NEXT line trails other code and must not leak back onto this node.
+        test('does not honor a trailing comment on the following line', () {
+          final unit = _parseCode('''
+class P {
+  DateTime? end() =>
+      ok ? DateTime(year, month, day).addDays((len ?? 1) - 1) : null;
+  int other() => 1; // ignore: my_rule
+}
+''');
+          final ctor = _findAll<MethodInvocation>(
+            unit,
+          ).firstWhere((m) => m.methodName.name == 'DateTime');
+          expect(IgnoreUtils.hasIgnoreComment(ctor, 'my_rule'), isFalse);
+        });
+
+        // The node on the last line of a file with no trailing newline: the
+        // EOF token links to itself, so the walk must stop on it.
+        test('terminates at EOF when the node is on the last line', () {
+          final unit = _parseCode('final d = DateTime(1, 2, 3);');
+          final ctor = _findFirst<MethodInvocation>(unit)!;
+          expect(IgnoreUtils.hasIgnoreComment(ctor, 'my_rule'), isFalse);
+        });
       });
 
       group('trailing comments on constructor arguments', () {

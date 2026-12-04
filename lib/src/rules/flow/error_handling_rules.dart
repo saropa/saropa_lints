@@ -15,6 +15,7 @@ import 'package:analyzer/dart/element/element.dart';
 import '../../fixes/error_handling/add_on_object_to_bare_catch_fix.dart';
 import '../../analyzer_metadata_compat_utils.dart';
 import '../../catch_body_logging_utils.dart';
+import '../../library_fixed_length_utils.dart';
 import '../../async_context_utils.dart' show isMapRemoveCall;
 import '../../saropa_lint_rule.dart';
 import '../../fixes/error_handling/add_debug_print_in_catch_fix.dart';
@@ -2664,7 +2665,10 @@ class RequireAppStartupErrorHandlingRule extends SaropaLintRule {
 
 /// Warns when assert is used for validation that should work in production.
 ///
-/// Since: v4.2.0 | Updated: v4.13.0 | Rule version: v2
+/// Since: v4.2.0 | Updated: v17.15.1 | Rule version: v3
+///
+/// Not reported: comparing a constant with the length of a list that a list
+/// literal in the same file builds (directly or via a private function).
 ///
 /// Alias: assert_production, no_assert_validation
 ///
@@ -2720,7 +2724,7 @@ class AvoidAssertInProductionRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_assert_in_production',
-    '[avoid_assert_in_production] assert() is compiled out of release builds by the Dart compiler. Any validation, input checking, or security enforcement using assert() will silently stop running in production, allowing invalid data, unauthorized access, or corrupted state to pass through unchecked. {v2}',
+    '[avoid_assert_in_production] assert() is compiled out of release builds by the Dart compiler. Any validation, input checking, or security enforcement using assert() will silently stop running in production, allowing invalid data, unauthorized access, or corrupted state to pass through unchecked. {v3}',
     correctionMessage:
         'Use if-throw for validation that must work in release mode. Example: if (amount <= 0) throw ArgumentError("Amount must be positive: \$amount");',
     severity: DiagnosticSeverity.WARNING,
@@ -2755,6 +2759,10 @@ class AvoidAssertInProductionRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     context.addAssertStatement((AssertStatement node) {
+      // The `length` keyword below also matched developer invariants such as
+      // "this file's list literal has N entries", which no input can break.
+      if (comparesLibraryFixedLength(node.condition)) return;
+
       final String condition = node.condition.toSource().toLowerCase();
 
       // Check if this assert is doing important validation
