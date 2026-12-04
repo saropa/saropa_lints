@@ -8,12 +8,9 @@ import '../vibrancy/register-vscode-mock';
 
 import * as assert from 'node:assert';
 
-import {
-  globToRegExp,
-  matchesArchiveGlob,
-  computeDocPlacementDiagnostic,
-  DocPlacementCodeActionProvider,
-} from '../../extensionChecks/docPlacementCheck';
+import { computeDocPlacementDiagnostic } from '../../extensionChecks/docPlacementDiagnostic';
+import { globToRegExp, matchesArchiveGlob } from '../../extensionChecks/docPlacementGlob';
+import { DocPlacementCodeActionProvider } from '../../extensionChecks/docPlacementQuickFixes';
 
 const ARCHIVE_GLOB = '**/plans/history/**/*.md';
 const OPEN_SIGNALS = [
@@ -23,6 +20,8 @@ const OPEN_SIGNALS = [
   String.raw`^#{1,6}\s*(Recommended [Nn]ext [Ss]teps|Work [Ss]till to [Dd]o|TODO|Open [Ii]tems)\s*$`,
 ];
 const CLOSED_SIGNALS = [String.raw`^\*{0,2}Status:\*{0,2}\s*\*{0,2}(Fixed|Closed|Done)\*{0,2}\s*$`];
+
+const OPTIONS = { openSignals: OPEN_SIGNALS, closedSignals: CLOSED_SIGNALS, openIssuesDir: 'bugs/' };
 
 describe('docPlacementCheck', () => {
   describe('globToRegExp / matchesArchiveGlob', () => {
@@ -71,56 +70,56 @@ describe('docPlacementCheck', () => {
   describe('computeDocPlacementDiagnostic', () => {
     it('flags open work filed in the archive path (should-flag example)', () => {
       const text = '# Report Title\n\nSeverity: Critical\n\n## Recommended next steps\n1. Fix the thing.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.ok(diag, 'expected a diagnostic for open work in the archive path');
       assert.strictEqual(diag?.source, 'Saropa Lints');
     });
 
     it('does not flag when a closed signal overrides the stale open marker', () => {
       const text = 'Status: Fixed\n\nNo open findings remain — all items resolved and verified.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.strictEqual(diag, null);
     });
 
     it('recognizes the "**Status:** Fixed" bold-label style used by this repo\'s own archived docs', () => {
       const text = '**Status:** Fixed\n\n## Recommended next steps\n1. Already done, left for history.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.strictEqual(diag, null);
     });
 
     it('does not flag when no open signal is present at all', () => {
       const text = '# Just a title\n\nSome unrelated prose.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.strictEqual(diag, null);
     });
 
     it('does not fire on a bare-word mention of a severity term in prose (edge case 2)', () => {
       const text = '# Report Title\n\nThis used to be a Critical finding, now resolved.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.strictEqual(diag, null);
     });
 
     it('flags a bold-value severity field ("Severity: **Critical**")', () => {
       const text = '# Report Title\n\nSeverity: **Critical**\n\n## Open items\n1. Fix it.\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.ok(diag, 'expected a diagnostic for a bold-value Severity field');
     });
 
     it('flags a severity table cell', () => {
       const text = '# Report\n\n| Finding | Severity |\n| --- | --- |\n| X | Critical |\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.ok(diag, 'expected a diagnostic for a Critical severity table cell');
     });
 
     it('skips an invalid user-supplied regex rather than throwing', () => {
       const text = '# Report\n\nStatus: Open\n';
-      const diag = computeDocPlacementDiagnostic(text, ['(unterminated', ...OPEN_SIGNALS], CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, { ...OPTIONS, openSignals: ['(unterminated', ...OPEN_SIGNALS] });
       assert.ok(diag, 'expected the valid patterns to still be evaluated');
     });
 
     it('sets a diagnostic code so the quick fix can scope to this check only', () => {
       const text = 'Status: Open\n';
-      const diag = computeDocPlacementDiagnostic(text, OPEN_SIGNALS, CLOSED_SIGNALS, 'bugs/');
+      const diag = computeDocPlacementDiagnostic(text, OPTIONS);
       assert.strictEqual(diag?.code, 'docPlacement');
     });
   });

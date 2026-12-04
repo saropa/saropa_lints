@@ -3045,14 +3045,20 @@
   },
   "docPlacement": {
     "diagnostic": {
-      "message": "This document still reads as open work but is filed in the archive/history location — move it to {openIssuesDir} instead."
+      "message": "This document still reads as open work (\"{match}\") but is filed in the archive/history location — move it to {openIssuesDir} instead."
     },
     "quickFix": {
-      "title": "Move to {openIssuesDir}"
+      "title": "Move to {openIssuesDir}",
+      "excludeFolder": "Exclude folder {folder} from this check"
+    },
+    "info": {
+      "folderExcluded": "Folder {folder} is now excluded from the document placement check."
     },
     "error": {
       "noWorkspaceFolder": "Cannot move this file — it is not inside an open workspace folder.",
-      "targetExists": "Cannot move — a file already exists at {targetPath}."
+      "targetExists": "Cannot move — a file already exists at {targetPath}.",
+      "noExcludableFolder": "Cannot exclude this folder — the file must be in a subfolder of an open workspace folder, below the archive root.",
+      "excludeFailed": "Could not update the folder exclusions: {error}"
     }
   },
   "sidebar": {

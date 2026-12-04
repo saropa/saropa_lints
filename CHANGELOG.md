@@ -72,6 +72,7 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 
 ### Added
 
+- Extension: the new `saropaLints.docPlacement.excludeFolders` setting, also offered as an **Exclude folder** quick fix on the finding, skips chosen folders in the document placement check; no folder is excluded by default.
 - Extension: **Fix All** commands (workspace, current file, or one rule) apply saropa_lints quick fixes through VS Code's Refactor Preview, with counts up front, cancellable progress and an applied/skipped report, so many findings can be reviewed and fixed at once; no action required.
 - `dart run saropa_lints fix` applies the same quick fixes from the command line, with `--dry-run`, `--rule`, `--file` and `--tier` options, for use without the editor; no action required.
 - Quick fix: `require_rtl_layout_support` now rewrites `TextAlign.left`/`right` to `start`/`end` and physical `Alignment` values to `AlignmentDirectional` (adding `.resolve(Directionality.of(context))` where an `Alignment` is required), so right-to-left layouts can be corrected in one step; `EdgeInsets.fromLTRB` gets no fix.
@@ -95,6 +96,15 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 
 ### Fixed
 
+- Extension: `**/` in `saropaLints.docPlacement.archiveGlob` now matches whole folder names only, so `**/plans/history/**` no longer also covers a folder such as `oldplans/history`; no action required.
+- Extension: the document placement check no longer reports a finish report whose "Open items" list only points at plan or bug files that exist in the workspace, and rechecks open documents when markdown files are added, renamed or removed; no action required.
+- Extension: document placement findings on closed documents are rechecked when settings or trackers change, and a stray `<!--` or an arrow in a code block no longer hides the text after it; no action required.
+- Extension: the document placement check reads tracker paths containing spaces or `%20`, ignores headings inside a mid-line multi-line comment, and notices folders removed outside the editor; no action required.
+- Extension: the document placement check only checks saved and untitled documents, and rechecks a flagged file that is deleted and recreated; no action required.
+- Extension: the document placement finding now highlights and quotes the line that triggered it instead of marking line 1; no action required.
+- Extension: a closing status silences the document placement check only in the header area or directly under a `## Status` or `## Finish Report` heading, so a "Status: Fixed" on one section no longer hides the rest; move a custom closing marker there if needed.
+- Extension: finish-report pointers may name open trackers in the report's own package, but not trackers that state a closed status, and only relevant file changes trigger a recheck; no action required.
+- Extension: the document placement check ignores status and heading text inside HTML comments and fenced code blocks (including quoted ones), applies folder-level `saropaLints.docPlacement.*` settings, and no longer fails or misreports on a setting of the wrong type; no action required.
 - `require_field_dispose` no longer reports `MenuController` or `OverlayPortalController` fields, which have no `dispose()` method to call; no action required.
 - `prefer_single_container` no longer reports widget pairs that one `Container` cannot reproduce (such as `Align` wrapping `SizedBox`), and highlights only the outer widget name; no action required.
 - `avoid_stack_trace_in_production` no longer reports `dart:developer`'s `log()` in scans without type resolution (the default scan), so results match a resolved scan; no action required.

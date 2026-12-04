@@ -1866,17 +1866,29 @@
           "saropaLints.docPlacement.enabled": {
             "type": "boolean",
             "default": true,
+            "scope": "resource",
             "description": "%config.property.docPlacement.enabled.description%"
           },
           "saropaLints.docPlacement.archiveGlob": {
             "type": "string",
             "default": "**/plans/history/**/*.md",
+            "scope": "resource",
             "description": "%config.property.docPlacement.archiveGlob.description%"
           },
           "saropaLints.docPlacement.openIssuesDir": {
             "type": "string",
             "default": "bugs/",
+            "scope": "resource",
             "description": "%config.property.docPlacement.openIssuesDir.description%"
+          },
+          "saropaLints.docPlacement.excludeFolders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "resource",
+            "description": "%config.property.docPlacement.excludeFolders.description%"
           },
           "saropaLints.docPlacement.openSignals": {
             "type": "array",
@@ -1889,6 +1901,7 @@
               "\\|\\s*(Critical|High|Major)\\s*\\|",
               "^#{1,6}\\s*(Recommended [Nn]ext [Ss]teps|Work [Ss]till to [Dd]o|TODO|Open [Ii]tems)\\s*$"
             ],
+            "scope": "resource",
             "description": "%config.property.docPlacement.openSignals.description%"
           },
           "saropaLints.docPlacement.closedSignals": {
@@ -1899,6 +1912,7 @@
             "default": [
               "^\\*{0,2}Status:\\*{0,2}\\s*\\*{0,2}(Fixed|Closed|Done)\\*{0,2}\\s*$"
             ],
+            "scope": "resource",
             "description": "%config.property.docPlacement.closedSignals.description%"
           }
         }
