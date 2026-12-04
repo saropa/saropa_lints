@@ -8,7 +8,7 @@ library;
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollection;
 import 'package:analyzer/dart/analysis/results.dart'
-    show ResolvedLibraryResult, ResolvedUnitResult;
+    show FileResult, ResolvedLibraryResult, ResolvedUnitResult;
 import 'package:path/path.dart' as p;
 
 import '../scan/scan_diagnostic.dart';
@@ -18,13 +18,24 @@ import 'fix_generator_runner.dart';
 /// Candidates and skips for one file.
 class BulkFixFileResult {
   /// Creates a result from its parts.
-  const BulkFixFileResult({required this.candidates, required this.skipped});
+  const BulkFixFileResult({
+    required this.candidates,
+    required this.skipped,
+    this.texts = const {},
+  });
 
   /// One candidate per fixable finding whose fix produced edits.
   final List<BulkFixCandidate> candidates;
 
   /// Fixable findings that yielded no candidate, with the reason.
   final List<BulkFixSkip> skipped;
+
+  /// Normalized path -> the analyzer's text of each file the [candidates]
+  /// edit, read from the same session the fixes were computed in. Edit
+  /// offsets belong to THIS text; a fresh disk read can differ (a save
+  /// between analysis and collection) and would mislabel where they land.
+  /// A file missing here has no known base text.
+  final Map<String, String> texts;
 }
 
 /// Keeps only [diagnostics] whose rule has a quick fix and, when
@@ -76,7 +87,40 @@ Future<BulkFixFileResult> collectFileFixes({
       skipped.add(_skip(diag, BulkFixSkipReason.fixFailed));
     }
   }
-  return BulkFixFileResult(candidates: candidates, skipped: skipped);
+  return BulkFixFileResult(
+    candidates: candidates,
+    skipped: skipped,
+    texts: _editedTexts(resolved.$1, candidates, onError),
+  );
+}
+
+/// The analyzer's text of every file [candidates] edit: the resolved unit's
+/// own content, and for cross-file targets the content the same session
+/// holds (what the change builder positioned those edits on).
+///
+/// A target the session cannot return (session invalidated by a concurrent
+/// re-analysis, file gone) is left out, so its edits have no base text and
+/// the caller skips them rather than position them on a guess.
+Map<String, String> _editedTexts(
+  ResolvedUnitResult unit,
+  List<BulkFixCandidate> candidates,
+  void Function(String message)? onError,
+) {
+  final texts = <String, String>{p.normalize(unit.path): unit.content};
+  for (final c in candidates) {
+    for (final e in c.edits) {
+      if (texts.containsKey(e.filePath)) continue;
+      try {
+        final file = unit.session.getFile(e.filePath);
+        if (file is FileResult) texts[e.filePath] = file.content;
+      } on Object catch (err) {
+        // InconsistentAnalysisException when the session went stale: the
+        // edits were computed on content that can no longer be confirmed.
+        onError?.call('no analyzer text for ${e.filePath}: $err');
+      }
+    }
+  }
+  return texts;
 }
 
 /// Resolved unit and library for [absPath], or null when the analyzer

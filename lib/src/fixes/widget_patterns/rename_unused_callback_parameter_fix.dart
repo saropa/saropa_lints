@@ -11,7 +11,8 @@ import '../../native/saropa_fix.dart';
 ///
 /// Named parameters are part of the callback's signature and are never renamed.
 /// Before wildcard variables (Dart 3.7) two parameters cannot both be `_`, so
-/// extra underscores are added until the name is free.
+/// each unused parameter gets its own underscore-only name by position
+/// (see [_preWildcardName]), which stays collision-free under Fix All.
 class RenameUnusedCallbackParameterFix extends SaropaFixProducer {
   RenameUnusedCallbackParameterFix({required super.context});
 
@@ -39,17 +40,12 @@ class RenameUnusedCallbackParameterFix extends SaropaFixProducer {
     final used = _identifiersIn(function.body);
     if (used.contains(name.lexeme)) return;
 
-    var replacement = '_';
-    if (!unitResult.unit.featureSet.isEnabled(Feature.wildcard_variables)) {
-      final taken = <String>{
-        ...used,
-        for (final other in list.parameters)
-          if (other.name != null) other.name!.lexeme,
-      };
-      while (taken.contains(replacement)) {
-        replacement = '${replacement}_';
-      }
-    }
+    // Dart 3.7+ wildcards: any number of parameters may be `_`.
+    final replacement =
+        unitResult.unit.featureSet.isEnabled(Feature.wildcard_variables)
+        ? '_'
+        : _preWildcardName(list, used, parameter);
+    if (replacement == null) return;
 
     await builder.addDartFileEdit(file, (b) {
       b.addSimpleReplacement(
@@ -57,6 +53,44 @@ class RenameUnusedCallbackParameterFix extends SaropaFixProducer {
         replacement,
       );
     });
+  }
+
+  /// Underscore name for [target] before wildcard variables, or null when
+  /// none is assigned.
+  ///
+  /// Every unused positional parameter of [list] is assigned a distinct name
+  /// in source order (`_`, `__`, ...), skipping names already taken, and
+  /// [target] gets its slot. Choosing only "the first free name" for one
+  /// parameter gave two unused parameters the same `_` when Fix All applied
+  /// both fixes computed against the same source: a duplicate-definition
+  /// compile error. Because every fix instance derives the same assignment
+  /// from the same source, the names never collide however many are applied.
+  static String? _preWildcardName(
+    FormalParameterList list,
+    Set<String> used,
+    FormalParameter target,
+  ) {
+    final taken = <String>{
+      ...used,
+      for (final other in list.parameters)
+        if (other.name != null) other.name!.lexeme,
+    };
+    for (final other in list.parameters) {
+      final name = other.name;
+      // Same eligibility test as compute(): named, used, or already
+      // underscore-only parameters are not renamed and get no slot.
+      if (name == null || other.isNamed || used.contains(name.lexeme)) {
+        continue;
+      }
+      if (RegExp(r'^_+$').hasMatch(name.lexeme)) continue;
+      var candidate = '_';
+      while (taken.contains(candidate)) {
+        candidate = '${candidate}_';
+      }
+      taken.add(candidate);
+      if (identical(other, target)) return candidate;
+    }
+    return null;
   }
 
   /// Every identifier-like lexeme between the first and last token of [body],

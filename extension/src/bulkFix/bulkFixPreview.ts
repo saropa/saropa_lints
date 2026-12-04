@@ -19,7 +19,8 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { l10n } from '../i18n/runtime';
-import { groupByRule, type RuleGroup } from './bulkFixModel';
+import { partitionSharedEdits } from './bulkFixApplyPlan';
+import { groupByRule, type RuleGroup } from './bulkFixGrouping';
 import type { BulkFixCandidate, BulkFixSkip, WireRange } from './bulkFixTypes';
 
 /** Wire URI -> vscode Uri via fsPath, so both drive-letter spellings land on one document. */
@@ -39,6 +40,11 @@ function toVsRange(r: WireRange): vscode.Range {
 export function buildPreviewEdit(candidates: readonly BulkFixCandidate[]): vscode.WorkspaceEdit {
   const edit = new vscode.WorkspaceEdit();
   const icon = new vscode.ThemeIcon('lightbulb-autofix');
+  // Edits made by several fixes (a shared import) go into one separate
+  // entry: listed under each fix they would be applied twice, and owned by
+  // one fix they would disappear when that fix is unchecked.
+  const partition = partitionSharedEdits(candidates);
+  const ownEdits = new Map(partition.own.map((o) => [o.candidate, o.edits]));
   for (const group of groupByRule(candidates)) {
     for (const c of group.candidates) {
       // label = category (rule); description = the fix title for that group.
@@ -48,19 +54,36 @@ export function buildPreviewEdit(candidates: readonly BulkFixCandidate[]): vscod
         description: c.title,
         iconPath: icon,
       };
-      for (const e of c.edits) {
+      for (const e of ownEdits.get(c) ?? []) {
         edit.replace(toVsUri(e.uri), toVsRange(e.range), e.newText, metadata);
       }
     }
+  }
+  for (const s of partition.shared) {
+    const metadata: vscode.WorkspaceEditEntryMetadata = {
+      needsConfirmation: true,
+      label: l10n('bulkFix.preview.sharedLabel'),
+      description: l10n('bulkFix.preview.sharedDescription', { count: String(s.users) }),
+      iconPath: icon,
+    };
+    edit.replace(toVsUri(s.edit.uri), toVsRange(s.edit.range), s.edit.newText, metadata);
   }
   return edit;
 }
 
 /** `relative/path.dart:12` for a finding, relative to the workspace when possible. */
 export function locationText(uri: string, line: number): string {
+  // Line 0 = a skip covering the whole file (the server had no analysis of
+  // it at collect time), so no line is named.
+  if (line <= 0) return relativePathText(uri);
+  return `${relativePathText(uri)}:${line}`;
+}
+
+/** `relative/path.dart` for a file, relative to the workspace when possible. */
+export function relativePathText(uri: string): string {
   const fsPath = vscode.Uri.parse(uri).fsPath;
   const rel = vscode.workspace.asRelativePath(fsPath, false);
-  return `${rel.split(path.sep).join('/')}:${line}`;
+  return rel.split(path.sep).join('/');
 }
 
 /** Plain-language text for a skip reason. */

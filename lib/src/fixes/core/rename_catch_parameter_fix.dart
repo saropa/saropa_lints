@@ -40,6 +40,12 @@ class RenameCatchParameterFix extends SaropaFixProducer {
     // A name already in the clause could capture or shadow another variable.
     final free = _candidates.where((c) => !used.contains(c));
     if (free.isEmpty) return;
+    // Nested catches: when this clause reads an enclosing catch's exception,
+    // that outer clause can be renamed to the same candidate in the same Fix
+    // All run (each fix is computed against the original source). This
+    // clause's new `e` would then shadow the outer `e`, silently rebinding
+    // the outer reference to the inner exception. Decline instead.
+    if (_readsEnclosingCatchParameter(clause)) return;
 
     final oldName = parameter.name.lexeme;
     final references = _ReferenceCollector(element, oldName);
@@ -60,6 +66,22 @@ class RenameCatchParameterFix extends SaropaFixProducer {
     });
   }
 
+  /// True when [clause] references the exception parameter of any catch
+  /// clause that encloses it.
+  static bool _readsEnclosingCatchParameter(CatchClause clause) {
+    final outer = <Element>{};
+    for (AstNode? n = clause.parent; n != null; n = n.parent) {
+      final element = n is CatchClause
+          ? n.exceptionParameter?.declaredFragment?.element
+          : null;
+      if (element != null) outer.add(element);
+    }
+    if (outer.isEmpty) return false;
+    final finder = _ElementUseFinder(outer);
+    clause.accept(finder);
+    return finder.found;
+  }
+
   /// Every token of [clause], including those inside string interpolations.
   List<Token> _tokensOf(CatchClause clause) {
     final tokens = <Token>[clause.beginToken];
@@ -67,6 +89,21 @@ class RenameCatchParameterFix extends SaropaFixProducer {
       tokens.add(tokens.last.next!);
     }
     return tokens;
+  }
+}
+
+/// Records whether any identifier resolves to one of [targets].
+class _ElementUseFinder extends RecursiveAstVisitor<void> {
+  _ElementUseFinder(this.targets);
+
+  final Set<Element> targets;
+
+  /// True once a reference to a target is seen.
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (targets.contains(node.element)) found = true;
   }
 }
 

@@ -73,8 +73,10 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 ### Added
 
 - Extension: the new `saropaLints.docPlacement.excludeFolders` setting, also offered as an **Exclude folder** quick fix on the finding, skips chosen folders in the document placement check; no folder is excluded by default.
-- Extension: **Fix All** commands (workspace, current file, or one rule) apply saropa_lints quick fixes through VS Code's Refactor Preview, with counts up front, cancellable progress and an applied/skipped report, so many findings can be reviewed and fixed at once; no action required.
-- `dart run saropa_lints fix` applies the same quick fixes from the command line, with `--dry-run`, `--rule`, `--file` and `--tier` options, for use without the editor; no action required.
+- Extension: **Fix All** commands (workspace, current file, or one rule) apply saropa_lints quick fixes through VS Code's Refactor Preview, with counts up front, cancellable progress and an offered/skipped report, so many findings can be reviewed and fixed at once; no action required.
+- Extension: **Fix All** skips (and lists) fixes for files that changed while the fixes were being collected, and keeps an import shared by several fixes in its own preview entry, so unchecking one fix never breaks another; no action required.
+- Extension: **Fix All** warns as soon as a file in an open Refactor Preview is edited by anything else (typing, undo, a checkout), offers to discard the preview, and after an Apply names the affected files for review instead of offering Save All. A run with more than 5,000 fixes says so before the preview opens and lists the held-back fixes for the next run; no action required.
+- `dart run saropa_lints fix` applies the same quick fixes from the command line, with `--dry-run`, `--rule`, `--file` and `--tier` options, keeps a file's UTF-8 BOM, and exits 1 when a file cannot be written; no action required.
 - Quick fix: `require_rtl_layout_support` now rewrites `TextAlign.left`/`right` to `start`/`end` and physical `Alignment` values to `AlignmentDirectional` (adding `.resolve(Directionality.of(context))` where an `Alignment` is required), so right-to-left layouts can be corrected in one step; `EdgeInsets.fromLTRB` gets no fix.
 - Language server: findings now offer "Ignore rule for this line" and "Ignore rule for this file" actions, so they can be suppressed without typing the comment by hand.
 - `dart run saropa_lints:config_audit` reports Dart launch configurations using properties the Dart-Code launch schema does not declare, duplicate keys in `.vscode/settings.json` and `.vscode/launch.json`, legacy `saropaLogCapture.*` settings left next to their `saropaCapture.*` replacements, and exclude globs already covered by a broader entry; no action required.
@@ -92,7 +94,8 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 
 ### Changed
 
-- Language server: no quick fixes are offered while a file has unsaved edits, because the edits could land on the wrong lines; save the file to get them.
+- Language server: no quick fixes are offered while a file has unsaved edits (including a buffer restored unsaved after a window reload), because the edits could land on the wrong lines; save the file to get them.
+- Language server: a file changed on disk outside the editor is re-analyzed before quick fixes are offered, and findings of a closed file stay listed and included in **Fix All**; no action required.
 
 ### Fixed
 
@@ -113,10 +116,19 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 - `awesome_notifications_missing_pragma_annotation` and `awesome_notifications_non_static_listener` never reported anything and now do, so expect new warnings; annotate static handlers and make instance handlers static or top-level.
 - `avoid_border_all` now reports in type-resolved analysis, where it previously stayed silent, so expect new findings; apply the quick fix or suppress the rule.
 - The `avoid_redundant_else` quick fix no longer deletes the code inside the `else`; it keeps that code after the `if` and offers no edit where moving it is unsafe.
+- Extension: **Fix All** no longer skips every fix in a file with mixed CRLF/LF line endings as "changed during the run", and very large runs no longer stall before the preview opens; no action required.
+- Language server: quick fixes and **Fix All** now work in a saved file with mixed CRLF/LF line endings, which was always treated as having unsaved edits; no action required.
+- Language server: a deleted or renamed file no longer stays in **Fix All** counts and the Problems panel, and **Fix All** counts and the startup scan now re-analyze files changed on disk since their last analysis instead of using old findings; no action required.
+- Extension: **Fix All** says how many files could not be analyzed instead of leaving their fixes out silently, skips fixes in a file saved while the fixes were being collected, and no longer warns that a file was "changed by someone else" when applying 1,000 or more fixes to one file; no action required.
+- Extension: the **Fix All** "counting quick fixes" step can now be canceled, and it checks file changes on large workspaces faster before counting; no action required.
+- Language server: workspace and rule **Fix All** no longer edit generated code or files outside the scanned folders that were only opened, a file with no analysis at collection time is listed as skipped instead of left out, fixes are checked against the exact text they were computed from, a Dart file deleted after it was closed leaves the Problems panel, and a failing request now answers with an error instead of leaving **Fix All** waiting; no action required.
+- Extension: **Fix All** treats a deletion or partial edit inside a previewed fix as someone else's change and warns, keeps a file refused by one collection batch refused for the whole run, and still warns when the first warned-about file drops out of the preview; no action required.
 
 ### Internal
 
 - The language server answers `saropa/bulkFixSummary` and `saropa/bulkFixCollect` requests for bulk quick fixes.
+- The language server's code-action, Fix All and staleness handling moved from `bin/lsp_server.dart` into `lib/src/lsp/` modules; collect now returns `fileTexts` (the exact text) instead of a 32-bit `fileStamps` hash, and a test-only fault-injection seam covers the failed-analysis path end to end.
+- Fix All: collect positions edits on the analyzer's text (`BulkFixFileResult.texts`) instead of a fresh disk read, the workspace file set is shared in `lsp_workspace_scope.dart`, the client registers a delete-only `**/*.dart` watcher, and `bulkFixModel.ts`/`bulkFixCommands.ts` were split (`bulkFixGrouping.ts`, `bulkFixCollectRun.ts`) to stay under 200 lines.
 
 
 ---

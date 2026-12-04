@@ -1,6 +1,6 @@
 # Plan: Quick Fixes for Everything (Saropa + Native Dart/Flutter) and the Fix Review UI
 
-**Status:** Phase 1 built and pushed, UI unverified (no F5). Phases 2-11 not started.
+**Status:** Phase 1 built and pushed, review findings fixed (2026-12-03), UI unverified (no F5), locale catalogs not regenerated. Phases 2-11 not started. This remains the single active quick-fix plan; open Phase 1 items stay here rather than in a split plan.
 
 **Created:** 2026-12-03. This is the ONLY active quick-fix plan. It supersedes and absorbs:
 
@@ -203,17 +203,21 @@ Two tracks run independently. Track U (UI and engine): Phases 1, 8, 9, 10. Track
 
 ### Phase 1: Saropa bulk review and apply through Refactor Preview, LSP-sourced (built and pushed, UI unverified: no F5)
 
-- [ ] Command "Saropa Lints: Review Fixes in Workspace" and "... in Current File", palette plus Issues tree toolbar.
-- [ ] Saropa fixes obtained from the Saropa LSP server (bulk per file), excluding choice fixes.
-- [ ] One `WorkspaceEdit` with `needsConfirmation: true`, labels `"Saropa · {rule}"`, description = fix title.
-- [ ] Modal confirmation before the preview opens, with fix and file counts.
-- [ ] Progress with cancel at Notification location; visible outcome toast after apply or discard.
-- [ ] Stale-file skip (section 2.5 step 6) and unsaved-buffer prompt.
-- [ ] All strings via `l10n()` under a new `fixAll` namespace in `extension/src/i18n/locales/en.json`; command titles via `package.nls.json`; `npm run verify-nls-keys` passes.
-- [ ] Typechecks (`npx tsc --noEmit -p .`, `npx tsc -p tsconfig.test.json`) and scoped mocha on new suites, registered in both `tsconfig.test.json` and the `npm test` list.
-- [ ] F5 verification per `.claude/rules/extension-verification.md`: light and dark; empty, populated, canceled, stale and disabled states; screenshot saved to `bugs/`.
-- [ ] Record at F5 (closes the section 1.5 UNVERIFIED items): Refactor Preview grouping as rendered, prompt and buttons, undo behavior across files, and behavior with a synthetic 5,000-edit workspace edit.
-- [ ] Root `CHANGELOG.md` entry under the current Unreleased section.
+Code state (2026-12-03, after the review-fix pass; typechecks and scoped mocha only, nothing rendered):
+
+- [x] Commands built as "Fix All in Workspace / in This File / for a Rule (Saropa Lints)" (`saropaLints.bulkFix.*`), not the "Review Fixes" names first planned: palette, `saropaLints.status` view title, explorer and editor context menus, Problems-panel item menu (rule scope). The Issues tree toolbar entry was not added.
+- [x] Saropa fixes obtained from the Saropa LSP server in file batches (`saropa/bulkFixSummary`, `saropa/bulkFixCollect`), first working fix per finding, never ignore actions.
+- [x] One `WorkspaceEdit` with `needsConfirmation: true`; label = rule name (not `"Saropa · {rule}"`, so "Group Changes By Type" groups per rule), description = fix title. Edits shared by several fixes (an import) go into one separate "Shared edits" entry so unchecking one fix cannot break another.
+- [x] Modal confirmation before the preview opens, with fix, file and rule counts.
+- [x] Progress with cancel at Notification location; outcome toast after apply or discard. The toast reports fixes offered and files actually changed (measured against the collection snapshot), not "applied", because VS Code does not report which entries stayed checked.
+- [x] Stale-file handling: the server re-analyzes a file whose disk mtime differs from its analysis stamp (bulk collect and codeAction); the extension snapshots each edited file after collection and skips, with reason `changedDuringRun`, any file that changed before apply. Unsaved-buffer prompt before the run; the server also skips buffers it knows are unsaved, including ones restored via didOpen.
+- [ ] Known gap, narrowed: a file edited while the Refactor Preview is open is now DETECTED (`PreviewEditGuard`: document changes not matching a planned edit, undo/redo, disk changes of closed files), with an immediate warning offering Discard and a post-apply warning naming the files. It is not PREVENTED: the public API has no versioned `WorkspaceEdit` and cannot block the preview's Apply. Guard wiring, the internal `refactorPreview.discard` command and VS Code's own conflict handling are unverified at F5.
+- [x] Strings via `l10n()` under the `bulkFix` namespace (not `fixAll`); command titles via `package.nls.json`. `npm run verify-nls-keys` not run.
+- [ ] Locale catalogs not regenerated: every `bulkFix.*` runtime key and the three `command.bulkFix.*` manifest titles are missing from all 24 translated locales, so the locale-parity mocha suite fails until regeneration (needs explicit approval to run).
+- [x] Typechecks (`npx tsc --noEmit -p .`, `npx tsc -p tsconfig.test.json`) pass; `out-test/test/bulkFix/**` mocha passes and is registered in both `tsconfig.test.json` and the `npm test` list.
+- [ ] F5 verification per `.claude/rules/extension-verification.md`: light and dark; empty, populated, canceled, stale and disabled states; screenshot saved to `bugs/`. NOT DONE: every UI claim above is unverified.
+- [ ] Record at F5 (closes the section 1.5 UNVERIFIED items): Refactor Preview grouping as rendered (including the "Shared edits" entry), prompt and buttons, undo behavior across files, and behavior with a synthetic 5,000-edit workspace edit.
+- [x] Root `CHANGELOG.md` entries under the current Unreleased section.
 
 ### Phase 2: Real-SDK verification harness (Track R prerequisite)
 

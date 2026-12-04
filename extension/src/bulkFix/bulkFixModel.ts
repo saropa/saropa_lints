@@ -1,7 +1,8 @@
 /**
- * Pure logic of the "Fix All" flow: batching, the cross-batch overlap guard,
- * per-rule grouping and the outcome tally. No `vscode` import, so every
- * decision about what is offered and what is skipped is unit-testable.
+ * Pure logic of the "Fix All" flow: batching, the cross-batch overlap guard
+ * and the outcome tally (per-rule grouping lives in bulkFixGrouping.ts). No
+ * `vscode` import, so every decision about what is offered and what is
+ * skipped is unit-testable.
  */
 
 import type { BulkFixCandidate, BulkFixSkip, WireEdit, WirePosition } from './bulkFixTypes';
@@ -16,10 +17,20 @@ export const BULK_FIX_BATCH_SIZE = 10;
 
 /**
  * Fix count above which the confirmation prompt warns that collection can
- * take minutes. Purely informational; the run is never capped, because a
- * silently truncated "Fix All" would leave findings the user believes fixed.
+ * take minutes. Purely informational; collection itself is never capped.
  */
 export const BULK_FIX_LARGE_SET = 2000;
+
+/**
+ * Most fixes one Refactor Preview receives. The preview builds a tree node
+ * and a diff model per entry, and tens of thousands of entries make it slow
+ * to open and to scroll. Above this, whole files beyond the limit are held
+ * back, the user is told how many before the preview opens, and every
+ * held-back fix is listed in the details report as `previewLimit`; a re-run
+ * after applying picks them up. Never a silent truncation: a "Fix All" that
+ * quietly left findings behind would be believed complete.
+ */
+export const BULK_FIX_PREVIEW_CAP = 5000;
 
 /** Splits [items] into consecutive batches of at most [size]. */
 export function toBatches<T>(items: readonly T[], size: number): T[][] {
@@ -65,20 +76,31 @@ function isInsertion(e: WireEdit): boolean {
  */
 export function wireEditsConflict(a: WireEdit, b: WireEdit): boolean {
   if (uriKey(a.uri) !== uriKey(b.uri)) return false;
+  return sameFileEditsConflict(a, b);
+}
+
+/**
+ * {@link wireEditsConflict} for two edits already known to be in one file.
+ * Split out so the accumulator's per-file scan does not re-derive both URI
+ * keys (a decode and a regex) on every pair of a large file.
+ */
+function sameFileEditsConflict(a: WireEdit, b: WireEdit): boolean {
   if (isInsertion(a) || isInsertion(b)) {
     return comparePos(a.range.start, b.range.end) <= 0 && comparePos(b.range.start, a.range.end) <= 0;
   }
   return comparePos(a.range.start, b.range.end) < 0 && comparePos(b.range.start, a.range.end) < 0;
 }
 
-/** True when [a] and [b] make exactly the same change. */
-function sameEdit(a: WireEdit, b: WireEdit): boolean {
-  return (
-    uriKey(a.uri) === uriKey(b.uri) &&
-    comparePos(a.range.start, b.range.start) === 0 &&
-    comparePos(a.range.end, b.range.end) === 0 &&
-    a.newText === b.newText
-  );
+/**
+ * One string per distinct change (file, range, text): two edits make exactly
+ * the same change when their keys are equal, so duplicates are found with a
+ * Map lookup. The pairwise `sameEdit` scans this replaced were quadratic, which a run with thousands of fixes in one file (a rule
+ * firing on every line of a generated file) turned into seconds of a frozen
+ * extension host before the preview opened.
+ */
+export function editKey(e: WireEdit): string {
+  const { start, end } = e.range;
+  return `${uriKey(e.uri)}\u0000${start.line}:${start.character}-${end.line}:${end.character}\u0000${e.newText}`;
 }
 
 /**
@@ -90,8 +112,10 @@ function sameEdit(a: WireEdit, b: WireEdit): boolean {
 export class BulkFixAccumulator {
   private readonly _accepted: BulkFixCandidate[] = [];
   private readonly _skipped: BulkFixSkip[] = [];
-  /** Accepted edits per canonical file key. */
+  /** Accepted edits per canonical file key (for the conflict scan). */
   private readonly _edits = new Map<string, WireEdit[]>();
+  /** {@link editKey} of every accepted edit, so duplicates cost one lookup. */
+  private readonly _editKeys = new Set<string>();
 
   /** Adds one batch's candidates and skips. */
   add(candidates: readonly BulkFixCandidate[], skipped: readonly BulkFixSkip[]): void {
@@ -99,23 +123,39 @@ export class BulkFixAccumulator {
     for (const c of candidates) this._addCandidate(c);
   }
 
-  /** Accepts [c] (minus duplicate edits) or records it as an overlap skip. */
+  /**
+   * Accepts [c] or records it as an overlap skip.
+   *
+   * The candidate keeps ALL its edits, duplicates included. Stripping a
+   * duplicate (an import two fixes both add) from every candidate but the
+   * first made the later fixes depend on the first one: unchecking it in the
+   * preview removed the import they need. Duplicates are now merged when the
+   * preview is built (see `partitionSharedEdits`), into a shared entry that
+   * stays applied while any dependent fix is kept.
+   */
   private _addCandidate(c: BulkFixCandidate): void {
-    const kept: WireEdit[] = [];
+    const fresh: WireEdit[] = [];
     for (const edit of c.edits) {
+      // Same change already registered: not a conflict, nothing new to track.
+      if (this._editKeys.has(editKey(edit))) continue;
       const taken = this._edits.get(uriKey(edit.uri)) ?? [];
-      if (taken.some((t) => sameEdit(t, edit))) continue;
-      if (taken.some((t) => wireEditsConflict(t, edit))) {
+      // Every edit in `taken` shares this edit's file key, so ranges suffice.
+      if (taken.some((t) => sameFileEditsConflict(t, edit))) {
         this._skipped.push({ rule: c.rule, uri: c.uri, line: c.line, reason: 'overlap' });
         return;
       }
-      kept.push(edit);
+      fresh.push(edit);
     }
-    for (const edit of kept) {
+    for (const edit of fresh) {
       const key = uriKey(edit.uri);
-      this._edits.set(key, [...(this._edits.get(key) ?? []), edit]);
+      // Push in place: copying the list per edit (the earlier spread) was
+      // quadratic in the number of edits per file.
+      let list = this._edits.get(key);
+      if (!list) this._edits.set(key, (list = []));
+      list.push(edit);
+      this._editKeys.add(editKey(edit));
     }
-    this._accepted.push({ ...c, edits: kept });
+    this._accepted.push(c);
   }
 
   get accepted(): readonly BulkFixCandidate[] {
@@ -127,33 +167,6 @@ export class BulkFixAccumulator {
   }
 }
 
-/** Accepted candidates of one rule, for the preview and the report. */
-export interface RuleGroup {
-  readonly rule: string;
-  readonly source: string;
-  readonly candidates: readonly BulkFixCandidate[];
-  /** Largest alternative count seen; above 1 means "first fix used". */
-  readonly alternatives: number;
-}
-
-/** Groups [candidates] by source and rule, sorted by rule name. */
-export function groupByRule(candidates: readonly BulkFixCandidate[]): RuleGroup[] {
-  const groups = new Map<string, BulkFixCandidate[]>();
-  for (const c of candidates) {
-    // Source in the key so a future native fix of a same-named rule stays apart.
-    const key = `${c.source}\u0000${c.rule}`;
-    groups.set(key, [...(groups.get(key) ?? []), c]);
-  }
-  return [...groups.values()]
-    .map((list) => ({
-      rule: list[0].rule,
-      source: list[0].source,
-      candidates: list,
-      alternatives: Math.max(...list.map((c) => c.alternatives)),
-    }))
-    .sort((a, b) => a.rule.localeCompare(b.rule));
-}
-
 /** Count of distinct files the accepted candidates edit. */
 export function editedFileCount(candidates: readonly BulkFixCandidate[]): number {
   return new Set(candidates.flatMap((c) => c.edits.map((e) => uriKey(e.uri)))).size;
@@ -161,27 +174,7 @@ export function editedFileCount(candidates: readonly BulkFixCandidate[]): number
 
 /** Skip counts per reason, for the result notification and report. */
 export function skipCounts(skipped: readonly BulkFixSkip[]): Record<BulkFixSkip['reason'], number> {
-  const counts = { overlap: 0, fixFailed: 0, unsavedBuffer: 0, unresolved: 0 };
+  const counts = { overlap: 0, fixFailed: 0, unsavedBuffer: 0, unresolved: 0, changedDuringRun: 0, previewLimit: 0 };
   for (const s of skipped) counts[s.reason]++;
   return counts;
-}
-
-/** Number of rules in a summary's `byRule` map (0 when absent). */
-export function ruleCount(byRule: Readonly<Record<string, number>> | undefined): number {
-  return byRule ? Object.keys(byRule).length : 0;
-}
-
-/**
- * Rule name from a command argument: a plain string, or a Problems-panel
- * marker (`{ marker: { code, source } }`) when the finding is saropa_lints'.
- * Anything else falls back to the pick list.
- */
-export function ruleFromArg(arg: unknown): string | undefined {
-  if (typeof arg === 'string' && arg.length > 0) return arg;
-  const marker = (arg as { marker?: { code?: unknown; source?: unknown } } | undefined)?.marker;
-  if (!marker || marker.source !== 'saropa_lints') return undefined;
-  const code = marker.code;
-  if (typeof code === 'string') return code;
-  const value = (code as { value?: unknown } | undefined)?.value;
-  return typeof value === 'string' ? value : undefined;
 }

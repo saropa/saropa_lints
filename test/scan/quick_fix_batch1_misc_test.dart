@@ -249,6 +249,46 @@ void main() {
       rule,
       _catch('catch (oops) {\n    int twice(int oops) => oops * 2;\n  }'),
     );
+    // Nested catches: each clause is picked by the offset of its parameter
+    // name, not by report order, so the tests do not depend on the rule
+    // visiting the outer clause first.
+    String nested(String inner) => _catch(
+      'catch (oops) {\n    try {} catch ($inner) {\n'
+      '      print([oops, $inner]);\n    }\n  }',
+    );
+    int inner(String source) => source.indexOf('(bad)') + 1;
+    int outer(String source) => source.indexOf('(oops)') + 1;
+    test('no fix for an inner catch that reads the outer exception', () async {
+      // Regression: outer and inner were both renamed to `e` in one Fix All
+      // run, so the inner `e` silently captured the outer reference.
+      final source = nested('bad');
+      expect(await applyRuleFix(rule, source, at: inner(source)), source);
+    });
+    test(
+      'an inner catch that ignores the outer one is still renamed',
+      () async {
+        final source = _catch(
+          'catch (oops) {\n    print(oops);\n'
+          '    try {} catch (bad) {\n      print(bad);\n    }\n  }',
+        );
+        expect(
+          await applyRuleFix(rule, source, at: inner(source)),
+          source.replaceAll('bad', 'e'),
+        );
+      },
+    );
+    test('the outer catch is renamed, inner references included', () async {
+      // The other half of a Fix All run over nested catches: the outer fix,
+      // computed against the same original source, renames the outer
+      // parameter and its use inside the inner clause, and leaves `bad`.
+      // Combined with the declined inner fix the result stays correct in
+      // whichever order the two fixes are applied.
+      final source = nested('bad');
+      expect(
+        await applyRuleFix(rule, source, at: outer(source)),
+        source.replaceAll('oops', 'e'),
+      );
+    });
   });
 
   group('avoid_deprecated_network_interface_list_supported fix', () {

@@ -138,6 +138,11 @@ function confirmDetail(provider: BulkFixProvider, scope: BulkFixScope, summary: 
   }
   // Coverage caveats only matter when the run spans more than one file.
   if (scope.kind !== 'file') lines.push(...coverageLines(provider, summary));
+  // Files whose analysis failed are not in the counts; say so, since the
+  // server dropped their findings and a silent omission looked like "fixed".
+  if ((summary.failedFiles ?? 0) > 0) {
+    lines.push(l10n('bulkFix.confirm.failedFiles', { count: String(summary.failedFiles) }));
+  }
   if (fixes > BULK_FIX_LARGE_SET) lines.push(l10n('bulkFix.confirm.large'));
   return lines.join('\n');
 }
@@ -160,8 +165,15 @@ function coverageLines(provider: BulkFixProvider, summary: BulkFixSummary): stri
   return [];
 }
 
-/** Empty-state message naming the scope. */
-export function showEmpty(scope: BulkFixScope): void {
+/**
+ * Empty-state message naming the scope. When [failedFiles] could not be
+ * analyzed, "no fixes" would be a false all-clear, so a warning says so.
+ */
+export function showEmpty(scope: BulkFixScope, failedFiles = 0): void {
+  if (failedFiles > 0) {
+    void vscode.window.showWarningMessage(l10n('bulkFix.empty.failedFiles', { count: String(failedFiles) }));
+    return;
+  }
   const message =
     scope.kind === 'file'
       ? l10n('bulkFix.empty.file', { file: scope.fileName })

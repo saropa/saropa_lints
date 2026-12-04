@@ -12,37 +12,40 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/results.dart'
-    show ResolvedLibraryResult, ResolvedUnitResult;
-import 'package:analyzer_plugin/protocol/protocol_common.dart'
-    show SourceChange;
 import 'package:path/path.dart' as p;
 import 'package:saropa_lints/scan.dart';
 import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart'
     show filterAcceptedByNearestRoot;
-// Bulk quick fixes ("Fix All"): shared with the `fix` CLI so both pick the
-// same fix per finding and skip the same findings for the same reasons.
-import 'package:saropa_lints/src/bulk_fix/bulk_fix_collector.dart'
-    show collectFileFixes, fixableDiagnostics, skipAllFindings;
+// Stamps that tell a cached analysis from a file changed on disk since.
+import 'package:saropa_lints/src/bulk_fix/analysis_stamp.dart'
+    show analyzeWithStamp;
 import 'package:saropa_lints/src/bulk_fix/bulk_fix_lsp_json.dart'
-    show
-        bulkFixProtocolVersion,
-        candidateToJson,
-        offsetToLspPosition,
-        skipToJson;
-import 'package:saropa_lints/src/bulk_fix/bulk_fix_models.dart'
-    show BulkFixCandidate, BulkFixSkip, BulkFixSkipReason;
-import 'package:saropa_lints/src/bulk_fix/bulk_fix_planner.dart'
-    show planBulkFixes;
-import 'package:saropa_lints/src/bulk_fix/fix_generator_runner.dart'
-    show fixGeneratorsFor, runFixGenerator;
-import 'package:saropa_lints/src/lsp/ignore_code_actions.dart'
-    show
-        IgnoreEditPlanner,
-        IgnoreInsertion,
-        ignoreFileActionTitle,
-        ignoreLineActionTitle;
-import 'package:saropa_lints/src/lsp/lsp_document_key.dart' show lspDocumentKey;
+    show bulkFixProtocolVersion;
+// Cached diagnostics, their mtime stamps and failed-analysis markers.
+import 'package:saropa_lints/src/lsp/lsp_analysis_ledger.dart'
+    show LspAnalysisLedger;
+// Fix All requests, code actions, staleness checks and unsaved-buffer
+// tracking live in lib/src/lsp/ (this file was far over the size limit);
+// the server keeps the globals and hands them over in one context object.
+import 'package:saropa_lints/src/lsp/lsp_bulk_fix_collect.dart'
+    show lspBulkFixCollect;
+import 'package:saropa_lints/src/lsp/lsp_bulk_fix_summary.dart'
+    show lspBulkFixSummary;
+import 'package:saropa_lints/src/lsp/lsp_code_actions.dart' show lspCodeActions;
+import 'package:saropa_lints/src/lsp/lsp_diagnostic_json.dart'
+    show scanDiagnosticToLsp;
+import 'package:saropa_lints/src/lsp/lsp_file_freshness.dart'
+    show LspFileFreshness, LspFreshnessHooks;
+import 'package:saropa_lints/src/lsp/lsp_handler_context.dart'
+    show LspHandlerContext, lspUriToPath;
+import 'package:saropa_lints/src/lsp/lsp_request_cancellation.dart'
+    show LspRequestCancellation, lspRequestCanceledCode;
+import 'package:saropa_lints/src/lsp/lsp_test_hooks.dart' show LspTestHooks;
+import 'package:saropa_lints/src/lsp/lsp_unsaved_buffers.dart'
+    show LspUnsavedBuffers;
+// The workspace scan's file set, shared with the workspace Fix All scope.
+import 'package:saropa_lints/src/lsp/lsp_workspace_scope.dart'
+    show lspInWorkspaceScan, lspIsGeneratedOrBuildPath;
 import 'package:saropa_lints/src/lsp/scan_progress_notification.dart'
     show buildScanProgressNotification;
 import 'package:saropa_lints/src/report/analysis_reporter.dart'
@@ -104,29 +107,63 @@ final _analyzedOnOpen = <String>{};
 /// user-initiated file open.
 const _didOpenDebounceMs = 1500;
 
-/// Per-file diagnostic cache — keyed by file URI, stores the diagnostics
-/// from the most recent analysis. Used by textDocument/codeAction to find
-/// which diagnostics overlap the requested range and produce quick fixes.
+/// Per-file diagnostic cache from the most recent analysis, the disk mtime
+/// each was computed from, and the files whose latest analysis failed. Used
+/// by textDocument/codeAction to find which diagnostics overlap the
+/// requested range, and by Fix All to count and collect fixes.
 ///
-/// Always keyed through [lspDocumentKey]: the workspace scan and the client
-/// spell the same Windows file differently (`file:///D:/a.dart` vs
-/// `file:///d%3A/a.dart`), and a raw-string key made workspace-scanned files
-/// miss on every codeAction until they were saved.
-final _fileDiagnostics = <String, List<ScanDiagnostic>>{};
+/// The ledger keys everything through [lspDocumentKey]: the workspace scan
+/// and the client spell the same Windows file differently
+/// (`file:///D:/a.dart` vs `file:///d%3A/a.dart`), and a raw-string key made
+/// workspace-scanned files miss on every codeAction until they were saved.
+///
+/// The mtime stamp lets the bulk-fix collector detect a file changed on disk
+/// without a didSave (another tool, a git checkout): its offsets are stale,
+/// so it is re-analyzed before any fix is computed.
+final _ledger = LspAnalysisLedger<ScanDiagnostic>();
 
-/// Latest full buffer text from `didChange`, per [lspDocumentKey], for
-/// documents edited since their last save. Every code-action edit is
-/// computed from the file on disk, so when this differs from disk the
-/// buffer is unsaved and the edit positions could land on the wrong lines;
-/// codeAction then offers nothing. Dropped on save and close.
-final _unsavedBufferTexts = <String, String>{};
+/// Latest buffer text from `didOpen`/`didChange` for documents edited since
+/// their last save. Every code-action edit is computed from the file on
+/// disk, so when this differs from disk the buffer is unsaved and the edit
+/// positions could land on the wrong lines; codeAction and Fix All then
+/// offer nothing for it. Dropped on save and close.
+final _buffers = LspUnsavedBuffers();
 
-/// Disk modification time of each file when its diagnostics were last
-/// computed, per [lspDocumentKey]. The bulk-fix collector compares it with
-/// the current mtime: a file changed on disk without a didSave (another
-/// tool, a git checkout) has stale offsets, so it is re-analyzed before any
-/// fix is computed instead of producing edits that land on the wrong text.
-final _analyzedMtimes = <String, DateTime>{};
+/// Re-analyzes a cached file whose disk mtime no longer matches the stamp
+/// its diagnostics were computed from, before any fix uses their offsets.
+final _freshness = LspFileFreshness<ScanDiagnostic>(
+  _ledger,
+  LspFreshnessHooks(
+    isReady: () => _collection != null,
+    uriToPath: _fileUriToPath,
+    analyze: (uri) => _analyzeFile({
+      'textDocument': {'uri': uri},
+    }),
+    forgetIfDeleted: _forgetIfDeleted,
+  ),
+);
+
+/// The server state handed to the extracted code-action and Fix All
+/// handlers; getters, because [_collection] is replaced at runtime.
+final _handlers = LspHandlerContext(
+  collection: () => _collection,
+  collectionBuilding: () => _collectionBuilding,
+  ledger: _ledger,
+  freshness: _freshness,
+  buffers: _buffers,
+  log: _log,
+  trace: _logTrace,
+  inWorkspaceScope: _inWorkspaceScope,
+);
+
+/// Cancels seen for in-flight requests (see [LspRequestCancellation]): the
+/// queue is read so a long Fix All summary can stop while the cancel waits.
+final _cancellation = LspRequestCancellation(_messageQueue);
+
+/// Test-only fault injection; off unless the process environment enables
+/// it (see lsp_test_hooks.dart), so the failed-analysis path is testable
+/// end to end.
+final _testHooks = LspTestHooks.fromEnvironment();
 
 /// Per-rule config loaded from the project's analysis_options.yaml and
 /// analysis_options_custom.yaml. Applied as overrides on top of the tier.
@@ -362,6 +399,11 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       // triggers a full ScanRunner pass and the server is unresponsive for
       // minutes. We buffer the most recent file and analyze it after a quiet
       // period, so the user's actual active file gets analyzed promptly.
+      // The opened text is recorded first (even when analysis is skipped):
+      // a buffer restored with unsaved content at window reload arrives only
+      // here, and without it codeAction/Fix All took the dirty buffer for the
+      // saved file and positioned edits against the wrong text.
+      _buffers.recordOpen(_uri(params), params['textDocument']);
       _handleDidOpen(params);
     case 'textDocument/didChange':
       // Defer to didSave — full-content sync mode means we could analyze
@@ -369,34 +411,51 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       // still recorded so codeAction can tell an unsaved buffer apart from
       // the disk content its edits are computed against.
       _logTrace('didChange: ${_uri(params)}');
-      _recordBufferText(params);
+      _buffers.recordChange(_uri(params), params['contentChanges']);
     case 'textDocument/didSave':
       // Re-analyze the saved file immediately — save is explicit user intent,
       // no debounce. Clear the open-cache so fresh results are computed.
       // The buffer now matches disk, so the unsaved-text record is dropped.
       _log('didSave: ${_uri(params)}');
       _analyzedOnOpen.remove(_uri(params));
-      _unsavedBufferTexts.remove(lspDocumentKey(_uri(params)));
+      _buffers.forget(_uri(params));
       await _analyzeFile(params);
     case 'textDocument/didClose':
-      // Clear diagnostics so stale squiggles don't linger, remove from
-      // the open-cache so the next didOpen re-analyzes, and drop the
-      // diagnostic cache so stale fixes aren't offered.
+      // Remove from the open-cache so the next didOpen re-analyzes, and drop
+      // the buffer text (closing discards any unsaved edits).
+      //
+      // The diagnostic cache, its mtime stamp and the published diagnostics
+      // are KEPT. Deleting them made a workspace Fix All silently omit every
+      // file the user had opened and closed (the summary only walks cached
+      // files), while never-opened workspace-scanned files stayed included.
+      // Staleness is handled by mtime: bulk-fix and codeAction re-analyze a
+      // file whose disk mtime differs from the stamp before using its offsets.
       // Trace-level: VS Code sends a flood of didClose on startup for files
       // from the previous session — _log would spam the output channel.
       _logTrace('didClose: ${_uri(params)}');
       _analyzedOnOpen.remove(_uri(params));
-      // Normalized key: the entry may have been written by the workspace
-      // scan under a different spelling of the same URI.
-      _fileDiagnostics.remove(lspDocumentKey(_uri(params)));
-      _unsavedBufferTexts.remove(lspDocumentKey(_uri(params)));
-      // No cached diagnostics left, so the stamp they were computed at is
-      // meaningless; dropping it forces a fresh analysis on the next bulk run.
-      _analyzedMtimes.remove(lspDocumentKey(_uri(params)));
-      _clearDiagnostics(_uri(params));
+      _buffers.forget(_uri(params));
+      // Exception to keeping the cache: a deleted or renamed-away file (VS
+      // Code closes the old name on rename) has no findings left. Its cache
+      // kept it in every Fix All summary and its squiggles stayed in the
+      // Problems panel, so it is forgotten and its diagnostics cleared.
+      await _forgetIfDeleted(_uri(params));
+      // Second exception: a file the workspace scan never covers (generated
+      // code, a folder outside scanDirectories) was cached only because it
+      // was open. Keeping it made a workspace Fix All edit it; once closed
+      // it is treated like the never-opened files of its kind.
+      _forgetIfOutsideWorkspace(_uri(params));
+    case 'workspace/didChangeWatchedFiles':
+      // The client watches Dart files for deletion only. A file deleted
+      // after it was closed sent no didClose, so its squiggles stayed in the
+      // Problems panel until a Fix All happened to check it.
+      await _forgetDeletedWatched(params);
     case r'$/cancelRequest':
-      // Nothing to cancel — analysis runs to completion.
+      // Recorded for requests that check for cancellation between steps
+      // (the Fix All summary); everything else runs to completion. A cancel
+      // for a request already answered is remembered harmlessly (bounded).
       _logTrace('cancelRequest: id=${params['id'] ?? '(none)'}');
+      _cancellation.noteCanceled(params['id']);
     case r'$/setTrace':
       // LSP spec values: 'off', 'messages', 'verbose'. Only 'verbose'
       // enables high-frequency _logTrace output; 'messages'/'off' suppress.
@@ -424,18 +483,37 @@ Future<void> _handleMessage(Map<String, dynamic> message) async {
       // Quick fixes: match cached diagnostics to the requested range,
       // then run the rule's fix generators to produce real source edits.
       _logTrace('codeAction: ${_uri(params)}');
-      final codeActions = await _handleCodeAction(params);
-      _sendResponse(id, codeActions);
+      await _answer(id, method, () async {
+        _sendResponse(
+          id,
+          await lspCodeActions(_handlers, _uri(params), params),
+        );
+      });
     case 'saropa/bulkFixSummary':
       // Fix All, step 1: cheap counts (fixes, files, rules) for the
-      // confirmation prompt. No fix is computed here.
-      _sendResponse(id, await _handleBulkFixSummary(params));
+      // confirmation prompt. No fix is computed here, but every file in
+      // scope is brought up to date first, which can re-analyze many files,
+      // so the client may cancel it.
+      await _answer(id, method, () async {
+        final summary = await lspBulkFixSummary(
+          _handlers,
+          params,
+          () => _cancellation.isCanceled(id),
+        );
+        if (summary == null) {
+          _sendError(id, lspRequestCanceledCode, 'Request canceled');
+        } else {
+          _sendResponse(id, summary);
+        }
+      });
     case 'saropa/bulkFixCollect':
       // Fix All, step 2: the first real fix per finding for a batch of files.
       // The client sends small batches so it can show progress and cancel
       // between them, and so codeAction/didSave are not starved while a
       // thousand-file workspace is collected.
-      _sendResponse(id, await _handleBulkFixCollect(params));
+      await _answer(id, method, () async {
+        _sendResponse(id, await lspBulkFixCollect(_handlers, params));
+      });
     case 'shutdown':
       // Graceful shutdown — cancel any running or deferred workspace scan,
       // respond, then wait for `exit`.
@@ -505,11 +583,10 @@ String? _extractProjectRoot(Map<String, dynamic> params) {
 
 /// Converts a file:// URI to a local filesystem path. Handles the
 /// platform-specific encoding (e.g. /d%3A/ → d:\ on Windows).
-String _fileUriToPath(String uriStr) {
-  final uri = Uri.parse(uriStr);
-  // Uri.toFilePath handles platform path separators and percent-decoding.
-  return uri.toFilePath();
-}
+String _fileUriToPath(String uriStr) =>
+    // One conversion shared with the extracted handlers in lib/src/lsp/, so
+    // the server and its handlers can never map a URI to different paths.
+    lspUriToPath(uriStr);
 
 /// Reads user-configurable scan settings from the initialize request's
 /// initializationOptions. These settings are passed by the VS Code extension
@@ -695,16 +772,9 @@ Future<void> _analyzeWorkspace(String root) async {
         final relative = p.relative(entity.path, from: root);
         // Skip code-gen output and build artifacts — these are never
         // user-authored and would just produce noise in the Problems panel.
-        // Covers: build_runner (.g.dart), freezed (.freezed.dart),
-        // auto_route (.gr.dart). If a new codegen tool appears, add its
-        // suffix here.
-        if (relative.contains('.g.dart') ||
-            relative.contains('.freezed.dart') ||
-            relative.contains('.gr.dart') ||
-            relative.contains('.dart_tool') ||
-            relative.contains('build${p.separator}')) {
-          continue;
-        }
+        // The patterns live in lsp_workspace_scope.dart so the workspace
+        // Fix All scope and didClose apply exactly the same set.
+        if (lspIsGeneratedOrBuildPath(relative)) continue;
         dartFiles.add(entity.path);
       }
     }
@@ -837,10 +907,13 @@ Future<void> _analyzeWorkspace(String root) async {
 
       final fileUri = Uri.file(p.normalize(p.absolute(filePath))).toString();
 
-      // Skip files that already have published diagnostics (e.g. from a
-      // didSave that raced ahead of the workspace scan).
-      // Normalized lookup: a didSave entry carries the client's spelling.
-      if (_fileDiagnostics.containsKey(lspDocumentKey(fileUri))) {
+      // Skip files whose cached diagnostics are current (e.g. from a didSave
+      // that raced ahead of the workspace scan). Current, not merely cached:
+      // a file is queued here BECAUSE its mtime changed since the last scan,
+      // and the earlier presence-only check let an incremental re-scan keep
+      // diagnostics at offsets of the old text. The mtime was read above.
+      final scannedMtime = _lastScannedMtimes[filePath];
+      if (scannedMtime != null && _ledger.isCurrent(fileUri, scannedMtime)) {
         analyzed++;
         continue;
       }
@@ -850,7 +923,7 @@ Future<void> _analyzeWorkspace(String root) async {
       });
 
       analyzed++;
-      diagnosticCount += _fileDiagnostics[lspDocumentKey(fileUri)]?.length ?? 0;
+      diagnosticCount += _ledger.diagnosticsFor(fileUri)?.length ?? 0;
 
       // Log progress periodically so the Output channel shows the scan is
       // alive — especially useful on large projects where the full scan
@@ -925,8 +998,14 @@ Future<void> _reloadConfigAndReanalyze() async {
   // Re-analyze every file that currently has live diagnostics so the
   // Problems panel reflects the new rule set immediately instead of waiting
   // for the next save.
-  final publishedUris = _fileDiagnostics.keys.toList();
+  // Failed files too: a new config may be exactly what fixes their analysis.
+  final publishedUris = _ledger.workspaceUris();
   for (final uri in publishedUris) {
+    // A file deleted since its analysis is forgotten and its squiggles
+    // cleared instead of re-analyzed: analyzing a missing file recorded a
+    // failure marker that kept the deleted file in Fix All summaries.
+    await _forgetIfDeleted(uri);
+    if (!_ledger.has(uri) && !_ledger.isFailed(uri)) continue;
     await _analyzeFile({
       'textDocument': {'uri': uri},
     });
@@ -1037,33 +1116,26 @@ Future<void> _analyzeFile(Map<String, dynamic> params) async {
     // letter casing, forward slashes, etc.).
     final absPath = p.normalize(p.absolute(filePath));
 
-    // Notify the collection that this file changed so it re-resolves.
-    try {
-      final ctx = _collection!.contextFor(absPath);
-      ctx.changeFile(absPath);
-      await ctx.applyPendingFileChanges();
-    } on StateError {
-      // File is outside the analysis roots or excluded by the project's
-      // analysis_options.yaml — skip silently.
-      _logTrace('file outside analysis roots, skipping: $absPath');
+    // Stamp read BEFORE analysis (analyzeWithStamp guarantees the order; its
+    // unit test covers the mid-analysis write): the mtime was read after the
+    // analysis, so a write landing mid-analysis got the new mtime on old
+    // diagnostics and was never detected as stale. Null = unreadable.
+    final analysis = await analyzeWithStamp(
+      absPath,
+      () => _runRulesOnFile(absPath, root),
+    );
+    final diagnostics = analysis.result;
+    // Outside the analysis roots: nothing analyzed, nothing to cache. Any
+    // earlier entry (from before an exclusion was added) is forgotten and
+    // its squiggles cleared, since no current analysis backs them.
+    if (diagnostics == null) {
+      if (_ledger.has(fileUri) || _ledger.isFailed(fileUri)) {
+        _ledger.forget(fileUri);
+        _publishDiagnostics(fileUri, const []);
+      }
       return;
     }
-
-    // Run all saropa_lints rules against this single file. The tier is read
-    // from the project's analysis_options.yaml so ScanRunner knows which
-    // rules to enable — without it, it falls back to the diagnostics: section
-    // which many projects don't have.
-    // applyExclusionsToFileList: false — the user explicitly opened this file
-    // in the editor, so we must analyze it even if it lives under a path the
-    // CLI scanner would exclude (e.g. example/, bin/, generated/).
-    final runner = ScanRunner(
-      targetPath: root,
-      dartFiles: [absPath],
-      tier: _tier,
-      applyExclusionsToFileList: false,
-      messageSink: (msg) => _log('scan: $msg'),
-    );
-    final diagnostics = await runner.runResolvedWithCollection(_collection!);
+    final stamp = analysis.stamp;
 
     // Cache diagnostics per-file so codeAction can look them up later
     // to produce quick fixes for the correct diagnostic range.
@@ -1074,22 +1146,15 @@ Future<void> _analyzeFile(Map<String, dynamic> params) async {
     // per analysis (one small file) so list edits apply on the next pass.
     // Filtered before caching so codeAction never offers fixes for a hidden
     // finding.
-    final fileDiags = filterAcceptedByNearestRoot(diagnostics ?? const []).kept;
-    // Normalized key so codeAction finds it whichever URI spelling asks.
-    _fileDiagnostics[lspDocumentKey(fileUri)] = fileDiags;
-    // Stamp the analysis with the file's mtime so a later bulk-fix request
-    // can detect an on-disk change that arrived without a didSave.
-    try {
-      _analyzedMtimes[lspDocumentKey(fileUri)] = await File(
-        absPath,
-      ).lastModified();
-    } on Object {
-      // Unreadable stamp: leave it absent, which the bulk path treats as
-      // stale and re-analyzes — the safe direction.
-    }
+    final fileDiags = filterAcceptedByNearestRoot(diagnostics).kept;
+    // Stamped with the pre-analysis mtime so a later bulk-fix or codeAction
+    // request can detect an on-disk change without a didSave. Absent stamp =
+    // treated as stale and re-analyzed (the safe direction). The ledger
+    // normalizes the key so codeAction finds it whichever URI spelling asks.
+    _ledger.recordSuccess(fileUri, fileDiags, stamp);
 
     // Convert ScanDiagnostics to LSP Diagnostic objects and publish.
-    final lspDiagnostics = fileDiags.map(_scanDiagnosticToLsp).toList();
+    final lspDiagnostics = fileDiags.map(scanDiagnosticToLsp).toList();
 
     _publishDiagnostics(fileUri, lspDiagnostics);
     _log(
@@ -1100,47 +1165,151 @@ Future<void> _analyzeFile(Map<String, dynamic> params) async {
   } on Object catch (e, st) {
     _log('analysis failed for $filePath: $e');
     _logTrace('stack trace: $st');
+    // A failed refresh must not leave earlier diagnostics (and their stamp)
+    // behind: fixes would be computed at offsets of a file that changed.
+    // Dropping them alone lost the file silently (no squiggle update, no
+    // Fix All count, no retry), so the ledger keeps a failure marker that
+    // the Fix All summary retries and reports, and the now-unbacked
+    // squiggles are cleared instead of pointing at old offsets.
+    _ledger.recordFailure(fileUri);
+    _publishDiagnostics(fileUri, const []);
   }
 }
 
-/// Converts a [ScanDiagnostic] to an LSP-compatible Diagnostic map.
-/// LSP line/column are 0-based; ScanDiagnostic uses 1-based.
-Map<String, dynamic> _scanDiagnosticToLsp(ScanDiagnostic d) {
-  return {
-    'range': {
-      'start': {'line': d.line - 1, 'character': d.column - 1},
-      'end': {'line': d.endLine - 1, 'character': d.endColumn - 1},
-    },
-    'severity': _lspSeverity(d.severity),
-    'code': d.ruleName,
-    'source': 'saropa_lints',
-    'message': d.problemMessage ?? d.ruleName,
-    // Correction message shown as a related hint when available.
-    if (d.correctionMessage != null)
-      'relatedInformation': [
-        {
-          'location': {
-            'uri': Uri.file(d.filePath).toString(),
-            'range': {
-              'start': {'line': d.line - 1, 'character': d.column - 1},
-              'end': {'line': d.endLine - 1, 'character': d.endColumn - 1},
-            },
-          },
-          'message': d.correctionMessage,
-        },
-      ],
-  };
+/// Forgets [uri] and clears its published diagnostics when the file no
+/// longer exists (deleted, or renamed away). Kept otherwise. Non-file URIs
+/// are left alone: there is no disk copy to check.
+Future<void> _forgetIfDeleted(String uri) async {
+  final String path;
+  try {
+    // Scheme checked first: a malformed or `(unknown)` URI would otherwise
+    // parse as a relative path that never exists and be "forgotten".
+    if (Uri.parse(uri).scheme != 'file') return;
+    path = _fileUriToPath(uri);
+  } on Object {
+    return;
+  }
+  if (await File(path).exists()) return;
+  _ledger.forget(uri);
+  _analyzedOnOpen.remove(uri);
+  _buffers.forget(uri);
+  _publishDiagnostics(uri, const []);
 }
 
-/// Maps ScanDiagnostic severity strings to LSP DiagnosticSeverity ints.
-/// LSP: 1=Error, 2=Warning, 3=Information, 4=Hint.
-int _lspSeverity(String severity) {
-  return switch (severity.toUpperCase()) {
-    'ERROR' => 1,
-    'WARNING' => 2,
-    'INFO' => 3,
-    _ => 4, // HINT or unknown → Hint
-  };
+/// True when [uri] is a file the workspace scan covers (under a configured
+/// scan directory, not generated or built). False for non-file URIs and
+/// before the project root is known: excluding is the safe direction for a
+/// workspace-wide edit.
+bool _inWorkspaceScope(String uri) {
+  final root = _projectRoot;
+  if (root == null) return false;
+  try {
+    if (Uri.parse(uri).scheme != 'file') return false;
+    return lspInWorkspaceScan(
+      p.absolute(_fileUriToPath(uri)),
+      root: p.absolute(root),
+      scanDirs: _scanDirectories,
+    );
+  } on Object {
+    return false;
+  }
+}
+
+/// Forgets a just-closed [uri] the workspace scan does not cover and clears
+/// its squiggles, matching never-opened files of the same kind. Files with
+/// no cached entry are left alone (nothing to clear, no stray publish).
+void _forgetIfOutsideWorkspace(String uri) {
+  if (!_ledger.has(uri) && !_ledger.isFailed(uri)) return;
+  if (_inWorkspaceScope(uri)) return;
+  _logTrace('didClose: outside the workspace scan, forgotten: $uri');
+  _ledger.forget(uri);
+  _publishDiagnostics(uri, const []);
+}
+
+/// Handles `workspace/didChangeWatchedFiles`: every reported deletion (LSP
+/// FileChangeType 3) is forgotten once the file is confirmed gone. The
+/// existence check stays authoritative, so a delete followed by an
+/// immediate re-create keeps the entry.
+Future<void> _forgetDeletedWatched(Map<String, dynamic> params) async {
+  const deleted = 3;
+  final changes = params['changes'];
+  if (changes is! List) return;
+  for (final change in changes) {
+    if (change is! Map || change['type'] != deleted) continue;
+    final uri = change['uri'];
+    if (uri is String) await _forgetIfDeleted(uri);
+  }
+}
+
+/// JSON-RPC "internal error" code, sent when a request handler throws.
+const _internalErrorCode = -32603;
+
+/// Runs the request handler [body] for request [id] so the request is
+/// ALWAYS answered: a throw used to reach only the queue's catch, which
+/// logged it and sent nothing, so the client waited forever (a Fix All
+/// stuck on its progress notification). The cancel record of [id] is
+/// dropped in every case, including the throw, so a reused id is not seen
+/// as canceled.
+Future<void> _answer(
+  Object? id,
+  String? method,
+  Future<void> Function() body,
+) async {
+  try {
+    await body();
+  } on Object catch (e, st) {
+    _log('request $method (id=$id) failed: $e');
+    _logTrace('stack trace: $st');
+    _sendError(id, _internalErrorCode, 'Internal error in $method: $e');
+  } finally {
+    _cancellation.finish(id);
+  }
+}
+
+/// Re-resolves [absPath] and runs every enabled rule on it. Null when the
+/// file is outside the analysis roots (or excluded by the project's
+/// analysis_options.yaml), so the caller caches nothing for it.
+///
+/// Only the changeFile step maps a StateError to "outside the roots", as
+/// before the extraction: a StateError from the rules themselves still
+/// reaches the caller's failure handler, which drops the stale cache entry.
+Future<List<ScanDiagnostic>?> _runRulesOnFile(
+  String absPath,
+  String root,
+) async {
+  // Notify the collection that this file changed so it re-resolves.
+  try {
+    final ctx = _collection!.contextFor(absPath);
+    ctx.changeFile(absPath);
+    await ctx.applyPendingFileChanges();
+  } on StateError {
+    // File is outside the analysis roots or excluded by the project's
+    // analysis_options.yaml — skip silently.
+    _logTrace('file outside analysis roots, skipping: $absPath');
+    return null;
+  }
+
+  // Test seam: lets an end-to-end test make this analysis fail on demand
+  // (no-op unless the test environment variable is set). Placed after the
+  // roots check so "outside the roots" keeps meaning null, never a failure.
+  await _testHooks.beforeAnalysis(absPath);
+
+  // Run all saropa_lints rules against this single file. The tier is read
+  // from the project's analysis_options.yaml so ScanRunner knows which
+  // rules to enable — without it, it falls back to the diagnostics: section
+  // which many projects don't have.
+  // applyExclusionsToFileList: false — the user explicitly opened this file
+  // in the editor, so we must analyze it even if it lives under a path the
+  // CLI scanner would exclude (e.g. example/, bin/, generated/).
+  final runner = ScanRunner(
+    targetPath: root,
+    dartFiles: [absPath],
+    tier: _tier,
+    applyExclusionsToFileList: false,
+    messageSink: (msg) => _log('scan: $msg'),
+  );
+  // A null scan result means no findings, not "outside the roots".
+  return await runner.runResolvedWithCollection(_collection!) ?? const [];
 }
 
 /// Sends a textDocument/publishDiagnostics notification to the client.
@@ -1149,12 +1318,6 @@ void _publishDiagnostics(String uri, List<Map<String, dynamic>> diagnostics) {
     'uri': uri,
     'diagnostics': diagnostics,
   });
-}
-
-/// Clears diagnostics for a file by publishing an empty array.
-void _clearDiagnostics(String uri) {
-  _publishDiagnostics(uri, []);
-  _logTrace('cleared diagnostics for $uri');
 }
 
 /// Sends the WP4 `saropa/scanProgress` notification (custom, non-standard
@@ -1189,465 +1352,6 @@ void _sendScanProgress({
       done: done,
     ),
   );
-}
-
-// ---------------------------------------------------------------------------
-// Quick fixes (textDocument/codeAction)
-// ---------------------------------------------------------------------------
-
-/// Produces LSP CodeAction objects for diagnostics that overlap the requested
-/// range: first the rules' real fixes, then "Ignore <rule> for this line" /
-/// "Ignore <rule> for this file" for every overlapping finding.
-///
-/// Returns nothing while the buffer has unsaved edits: every edit here is
-/// positioned against the file on disk, so on a modified buffer it could
-/// land on the wrong lines.
-Future<List<Map<String, dynamic>>> _handleCodeAction(
-  Map<String, dynamic> params,
-) async {
-  final fileUri = _uri(params);
-  final filePath = _fileUriToPath(fileUri);
-
-  // The range the editor is asking about (cursor position or selection).
-  final range = params['range'] as Map<String, dynamic>?;
-  if (range == null) return [];
-
-  // Look up cached diagnostics for this file. Normalized key: the cache may
-  // have been filled by the workspace scan under another URI spelling.
-  final cached = _fileDiagnostics[lspDocumentKey(fileUri)];
-  if (cached == null || cached.isEmpty) return [];
-
-  if (_collection == null) return [];
-
-  final overlapping = _overlappingDiagnostics(cached, range);
-  if (overlapping.isEmpty) return [];
-
-  // Disk content doubles as the unsaved-buffer check and the base text the
-  // ignore edits are computed from. Null = unreadable or buffer unsaved.
-  final diskContent = await _readContentIfSaved(fileUri, filePath);
-  if (diskContent == null) return [];
-
-  // Real fixes first, ignore actions last: VS Code keeps the server's order
-  // within one provider, so suppression never outranks an actual fix.
-  final actions = [
-    ...await _fixActions(filePath, overlapping),
-    ..._ignoreActions(fileUri, diskContent, overlapping),
-  ];
-  _log('codeAction: ${actions.length} action(s) for ${p.basename(filePath)}');
-  return actions;
-}
-
-/// Cached diagnostics whose lines overlap the LSP [range] (0-based lines).
-List<ScanDiagnostic> _overlappingDiagnostics(
-  List<ScanDiagnostic> cached,
-  Map<String, dynamic> range,
-) {
-  final startLine = _rangeField(range, 'start', 'line');
-  final endLine = _rangeField(range, 'end', 'line');
-  return cached.where((d) {
-    // ScanDiagnostic uses 1-based lines; LSP range is 0-based.
-    final dStartLine = d.line - 1;
-    final dEndLine = d.endLine - 1;
-    return dEndLine >= startLine && dStartLine <= endLine;
-  }).toList();
-}
-
-/// Records the full text of a `didChange` (full sync: the last content
-/// change carries the whole document) for the unsaved-buffer check.
-void _recordBufferText(Map<String, dynamic> params) {
-  final changes = params['contentChanges'];
-  if (changes is! List || changes.isEmpty) return;
-  final last = changes.last;
-  final text = last is Map ? last['text'] : null;
-  if (text is String) _unsavedBufferTexts[lspDocumentKey(_uri(params))] = text;
-}
-
-/// The file's disk content, or null when it cannot be read or when the
-/// editor buffer holds unsaved edits that differ from it.
-///
-/// Comparing text (not just "a didChange arrived") keeps actions available
-/// after an edit is undone back to the saved state. Known gap: a buffer
-/// restored with unsaved content at window reload arrives via didOpen,
-/// whose text is not recorded, so that case is not detected.
-Future<String?> _readContentIfSaved(String fileUri, String filePath) async {
-  final String disk;
-  try {
-    disk = await File(filePath).readAsString();
-  } on Object catch (e) {
-    _logTrace('codeAction: cannot read $filePath: $e');
-    return null;
-  }
-  final buffer = _unsavedBufferTexts[lspDocumentKey(fileUri)];
-  if (buffer != null && buffer != disk) {
-    _logTrace('codeAction: unsaved edits in $filePath, offering nothing');
-    return null;
-  }
-  return disk;
-}
-
-/// "Ignore <rule> for this line" (one per rule and line) and "Ignore <rule>
-/// for this file" (one per rule) for [overlapping]. Never `isPreferred`:
-/// suppressing a finding is a deliberate choice, never the default fix.
-List<Map<String, dynamic>> _ignoreActions(
-  String fileUri,
-  String content,
-  List<ScanDiagnostic> overlapping,
-) {
-  final planner = IgnoreEditPlanner(content);
-  final lineActions = <String, Map<String, dynamic>>{};
-  final fileActions = <String, Map<String, dynamic>>{};
-  for (final diag in overlapping) {
-    final rule = diag.ruleName;
-    // Keyed so two findings of one rule on one line yield one action.
-    lineActions.putIfAbsent('$rule:${diag.line}', () {
-      final edit = planner.lineIgnore(rule, diag.line - 1);
-      return _ignoreAction(fileUri, ignoreLineActionTitle(rule), edit, diag);
-    });
-    fileActions.putIfAbsent(rule, () {
-      final edit = planner.fileIgnore(rule);
-      return _ignoreAction(fileUri, ignoreFileActionTitle(rule), edit, diag);
-    });
-  }
-  // putIfAbsent stores the empty map for "no safe edit"; drop those.
-  return [
-    ...lineActions.values,
-    ...fileActions.values,
-  ].where((a) => a.isNotEmpty).toList();
-}
-
-/// One quickfix CodeAction inserting [edit]; an empty map when [edit] is
-/// null (no safe placement, e.g. the line starts inside a string literal).
-Map<String, dynamic> _ignoreAction(
-  String fileUri,
-  String title,
-  IgnoreInsertion? edit,
-  ScanDiagnostic diag,
-) {
-  if (edit == null) return const {};
-  final position = {'line': edit.line, 'character': edit.character};
-  return {
-    'title': title,
-    'kind': 'quickfix',
-    'diagnostics': [_scanDiagnosticToLsp(diag)],
-    'edit': {
-      'documentChanges': [
-        {
-          // The client's own URI, so the edit targets the open document.
-          'textDocument': {'uri': fileUri, 'version': null},
-          'edits': [
-            {
-              'range': {'start': position, 'end': position},
-              'newText': edit.text,
-            },
-          ],
-        },
-      ],
-    },
-  };
-}
-
-/// Real quick fixes from each overlapping rule's fix generators. For each
-/// diagnostic we build a CorrectionProducerContext over the resolved file
-/// and run the fix to get source edits. Empty when resolution fails.
-Future<List<Map<String, dynamic>>> _fixActions(
-  String filePath,
-  List<ScanDiagnostic> overlapping,
-) async {
-  // Resolve the file once — all fixes share the same resolved unit.
-  final absPath = p.normalize(p.absolute(filePath));
-  ResolvedUnitResult resolvedUnit;
-  ResolvedLibraryResult resolvedLibrary;
-  try {
-    final ctx = _collection!.contextFor(absPath);
-    final unitResult = await ctx.currentSession.getResolvedUnit(absPath);
-    if (unitResult is! ResolvedUnitResult) return [];
-    resolvedUnit = unitResult;
-
-    final libResult = await ctx.currentSession.getResolvedLibrary(absPath);
-    if (libResult is! ResolvedLibraryResult) return [];
-    resolvedLibrary = libResult;
-  } on Object catch (e) {
-    _log('codeAction resolve failed: $e');
-    return [];
-  }
-
-  final actions = <Map<String, dynamic>>[];
-  for (final diag in overlapping) {
-    actions.addAll(await _fixActionsFor(diag, resolvedUnit, resolvedLibrary));
-  }
-  return actions;
-}
-
-/// Runs every fix generator of [diag]'s rule and converts each non-empty
-/// result to a CodeAction.
-Future<List<Map<String, dynamic>>> _fixActionsFor(
-  ScanDiagnostic diag,
-  ResolvedUnitResult resolvedUnit,
-  ResolvedLibraryResult resolvedLibrary,
-) async {
-  // The rule's fix generators; the context-building lives in the shared
-  // runner so this single-finding path and the bulk "Fix All" path can
-  // never compute a fix differently.
-  final generators = fixGeneratorsFor(diag.ruleName);
-  if (generators.isEmpty) return const [];
-
-  final actions = <Map<String, dynamic>>[];
-  // Run each fix generator for this rule.
-  for (final generator in generators) {
-    try {
-      final fix = await runFixGenerator(
-        generator,
-        diag,
-        resolvedUnit,
-        resolvedLibrary,
-      );
-      // Null = the fix declined this code shape; offer the others.
-      if (fix == null) continue;
-
-      // Convert analyzer SourceChange to LSP CodeAction with WorkspaceEdit.
-      final title = fix.title;
-      final lspEdits = await _sourceChangeToWorkspaceEdit(fix.change);
-      actions.add({
-        'title': title,
-        'kind': 'quickfix',
-        'diagnostics': [_scanDiagnosticToLsp(diag)],
-        'edit': lspEdits,
-      });
-    } on Object catch (e) {
-      // Non-fatal — skip this fix, offer others if available.
-      _logTrace('fix failed for ${diag.ruleName}: $e');
-    }
-  }
-  return actions;
-}
-
-/// Converts an analyzer SourceChange to an LSP WorkspaceEdit map. Each
-/// SourceFileEdit becomes a documentChanges entry with TextEdits. Typed
-/// directly against `analyzer_plugin`'s protocol_common SourceChange —
-/// those are plain hand-written classes (no protobuf/codegen), so the
-/// import carries no extra dependency weight over the `dynamic` casts this
-/// replaced.
-Future<Map<String, dynamic>> _sourceChangeToWorkspaceEdit(
-  SourceChange sourceChange,
-) async {
-  final documentChanges = <Map<String, dynamic>>[];
-
-  for (final fileEdit in sourceChange.edits) {
-    final filePath = fileEdit.file;
-    final fileUri = Uri.file(filePath).toString();
-
-    // Read the file content once to convert offsets to line:column.
-    // Uses async readAsString to avoid blocking an OS thread — sync file
-    // reads contribute to thread-pool exhaustion under load.
-    String? content;
-    try {
-      content = await File(filePath).readAsString();
-    } on Object {
-      // Skip this file edit if unreadable — non-fatal.
-      continue;
-    }
-
-    final textEdits = <Map<String, dynamic>>[];
-    for (final edit in fileEdit.edits) {
-      final startOffset = edit.offset;
-      final endOffset = startOffset + edit.length;
-      textEdits.add({
-        'range': {
-          'start': offsetToLspPosition(content, startOffset),
-          'end': offsetToLspPosition(content, endOffset),
-        },
-        'newText': edit.replacement,
-      });
-    }
-
-    documentChanges.add({
-      'textDocument': {'uri': fileUri, 'version': null},
-      'edits': textEdits,
-    });
-  }
-
-  return {'documentChanges': documentChanges};
-}
-
-// ---------------------------------------------------------------------------
-// Bulk quick fixes (saropa/bulkFixSummary, saropa/bulkFixCollect)
-// ---------------------------------------------------------------------------
-
-/// Counts fixable findings for the "Fix All" confirmation prompt.
-///
-/// Params: `uris` (optional list; absent = every file with cached
-/// diagnostics) and `rule` (optional rule-name filter). A listed file with
-/// no cached diagnostics is analyzed first, so "Fix All in This File" works
-/// on a file the workspace scan has not reached yet.
-///
-/// Response: `ready` (false while the analyzer warms up), `fixes`, `files`
-/// (URIs holding at least one fixable finding), `byRule` (rule -> count),
-/// `withoutFix` (findings in scope whose rule has no quick fix) and
-/// `analyzedFiles` (how many files the server holds results for, so the
-/// client can say the count covers analyzed files only).
-Future<Map<String, Object?>> _handleBulkFixSummary(
-  Map<String, dynamic> params,
-) async {
-  if (_collection == null) {
-    return {'ready': false, 'warmingUp': _collectionBuilding};
-  }
-  final rule = params['rule'] as String?;
-  final uris = _paramUris(params);
-  for (final uri in uris ?? const <String>[]) {
-    if (_fileDiagnostics.containsKey(lspDocumentKey(uri))) continue;
-    await _analyzeFile({
-      'textDocument': {'uri': uri},
-    });
-  }
-  final keys = uris?.map(lspDocumentKey).toList() ?? _fileDiagnostics.keys;
-  final files = <String>[];
-  final byRule = <String, int>{};
-  var fixes = 0;
-  var withoutFix = 0;
-  for (final key in keys) {
-    final inScope = (_fileDiagnostics[key] ?? const <ScanDiagnostic>[])
-        .where((d) => rule == null || d.ruleName == rule)
-        .toList();
-    final fixable = fixableDiagnostics(inScope);
-    withoutFix += inScope.length - fixable.length;
-    if (fixable.isEmpty) continue;
-    files.add(key);
-    fixes += fixable.length;
-    for (final d in fixable) {
-      byRule[d.ruleName] = (byRule[d.ruleName] ?? 0) + 1;
-    }
-  }
-  return {
-    'ready': true,
-    'fixes': fixes,
-    'files': files,
-    'byRule': byRule,
-    'withoutFix': withoutFix,
-    'analyzedFiles': _fileDiagnostics.length,
-  };
-}
-
-/// Computes the first working fix per fixable finding in `uris` (optionally
-/// only `rule`), resolves overlaps within the batch, and returns
-/// `candidates` (wire shape in bulk_fix_lsp_json.dart) and `skipped`
-/// (rule, uri, line, reason). Ignore-comment actions are never part of
-/// this path: only rule fix generators are run.
-Future<Map<String, Object?>> _handleBulkFixCollect(
-  Map<String, dynamic> params,
-) async {
-  final collection = _collection;
-  if (collection == null) {
-    return {'ready': false, 'candidates': const [], 'skipped': const []};
-  }
-  final rule = params['rule'] as String?;
-  final candidates = <BulkFixCandidate>[];
-  final skipped = <BulkFixSkip>[];
-  // Disk text per normalized path, read once: the unsaved-buffer check
-  // and the offset-to-position conversion must see the same content.
-  final contents = <String, String>{};
-  for (final uri in _paramUris(params) ?? const <String>[]) {
-    await _refreshIfStale(uri);
-    final diags = fixableDiagnostics(
-      _fileDiagnostics[lspDocumentKey(uri)] ?? const [],
-      ruleFilter: rule,
-    );
-    if (diags.isEmpty) continue;
-    final path = _fileUriToPath(uri);
-    final disk = await _readContentIfSaved(uri, path);
-    if (disk == null) {
-      // Unsaved buffer (or unreadable file): disk-based edits could land
-      // on the wrong lines, so every finding here is reported, not fixed.
-      skipped.addAll(skipAllFindings(diags, BulkFixSkipReason.unsavedBuffer));
-      continue;
-    }
-    contents[p.normalize(path)] = disk;
-    final result = await collectFileFixes(
-      collection: collection,
-      filePath: path,
-      diagnostics: diags,
-      onError: _logTrace,
-    );
-    candidates.addAll(result.candidates);
-    skipped.addAll(result.skipped);
-    // Yield between files so queued notifications are not starved.
-    await Future<void>.delayed(Duration.zero);
-  }
-  return _bulkCollectResponse(candidates, skipped, contents);
-}
-
-/// Plans [candidates] (overlap -> skipped) and serializes the result.
-Map<String, Object?> _bulkCollectResponse(
-  List<BulkFixCandidate> candidates,
-  List<BulkFixSkip> skipped,
-  Map<String, String> contents,
-) {
-  final plan = planBulkFixes(candidates);
-  final all = [...skipped, ...plan.skipped];
-  final out = <Map<String, Object?>>[];
-  for (final c in plan.accepted) {
-    final json = candidateToJson(c, (path) => _diskText(contents, path));
-    if (json != null) {
-      out.add(json);
-    } else {
-      // A cross-file edit into a file that cannot be read: not applicable.
-      all.add(
-        BulkFixSkip(
-          ruleName: c.ruleName,
-          filePath: c.filePath,
-          line: c.line,
-          reason: BulkFixSkipReason.unresolved,
-        ),
-      );
-    }
-  }
-  _log('bulkFixCollect: ${out.length} fix(es), ${all.length} skipped');
-  return {
-    'ready': true,
-    'candidates': out,
-    'skipped': all.map(skipToJson).toList(),
-  };
-}
-
-/// Disk text of [path] from [contents], reading (and caching) files a fix
-/// edits that were not themselves in the batch. Null when unreadable.
-String? _diskText(Map<String, String> contents, String path) {
-  final key = p.normalize(path);
-  final cached = contents[key];
-  if (cached != null) return cached;
-  try {
-    return contents[key] = File(key).readAsStringSync();
-  } on Object {
-    return null;
-  }
-}
-
-/// Re-analyzes [uri] when its cached diagnostics are missing or older than
-/// the file on disk. Without this, a file changed outside the editor would
-/// get fixes computed from stale offsets.
-Future<void> _refreshIfStale(String uri) async {
-  final key = lspDocumentKey(uri);
-  final stamp = _analyzedMtimes[key];
-  DateTime? current;
-  try {
-    current = await File(_fileUriToPath(uri)).lastModified();
-  } on Object {
-    // Deleted or unreadable: nothing to refresh; the collector reports it.
-    return;
-  }
-  if (stamp != null && stamp == current && _fileDiagnostics.containsKey(key)) {
-    return;
-  }
-  await _analyzeFile({
-    'textDocument': {'uri': uri},
-  });
-}
-
-/// The `uris` string list from bulk-fix params, or null when absent (the
-/// whole-workspace scope). Non-string entries are dropped.
-List<String>? _paramUris(Map<String, dynamic> params) {
-  final raw = params['uris'];
-  if (raw is! List) return null;
-  return raw.whereType<String>().toList();
 }
 
 // ---------------------------------------------------------------------------
@@ -1727,11 +1431,4 @@ String? _readTierFromConfig(String projectRoot) {
 String _uri(Map<String, dynamic> params) {
   final td = params['textDocument'] as Map<String, dynamic>?;
   return td?['uri'] as String? ?? '(unknown)';
-}
-
-/// Extracts a nested integer field from an LSP range object.
-/// e.g. _rangeField(range, 'start', 'line') reads range.start.line.
-int _rangeField(Map<String, dynamic> range, String pos, String field) {
-  final position = range[pos] as Map<String, dynamic>?;
-  return position?[field] as int? ?? 0;
 }

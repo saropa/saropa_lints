@@ -45,13 +45,31 @@ export interface BulkFixCandidate {
   readonly edits: readonly WireEdit[];
 }
 
-/** Why a fixable finding was not offered. */
-export type BulkFixSkipReason = 'overlap' | 'fixFailed' | 'unsavedBuffer' | 'unresolved';
+/**
+ * Why a fixable finding was not offered. The first four come from the
+ * server; the last two are decided by the extension: `changedDuringRun` when
+ * a file it is about to edit changed after its fixes were collected (edits
+ * would land on the wrong text), and `previewLimit` when the run produced
+ * more fixes than one Refactor Preview can show (the rest are listed, never
+ * silently dropped, and a re-run picks them up).
+ */
+export type BulkFixSkipReason =
+  | 'overlap'
+  | 'fixFailed'
+  | 'unsavedBuffer'
+  | 'unresolved'
+  | 'changedDuringRun'
+  | 'previewLimit';
 
 /** A fixable finding that was not offered, with the reason. */
 export interface BulkFixSkip {
+  /** Rule of the finding; empty for a whole-file skip without a rule filter. */
   readonly rule: string;
   readonly uri: string;
+  /**
+   * 1-based line of the finding; 0 for a whole-file skip (a file the server
+   * had no analysis of when collecting, reported as `unresolved`).
+   */
   readonly line: number;
   readonly reason: BulkFixSkipReason;
 }
@@ -68,6 +86,11 @@ export interface BulkFixSummary {
   readonly withoutFix?: number;
   /** Files the server holds results for (coverage of a workspace run). */
   readonly analyzedFiles?: number;
+  /**
+   * Files in scope whose analysis failed even after a retry: their fixes are
+   * unknown. Reported so a failure is never a silent omission.
+   */
+  readonly failedFiles?: number;
 }
 
 /** Response of `saropa/bulkFixCollect`. */
@@ -75,6 +98,13 @@ export interface BulkFixCollectResult {
   readonly ready: boolean;
   readonly candidates: readonly BulkFixCandidate[];
   readonly skipped: readonly BulkFixSkip[];
+  /**
+   * File URI -> the exact text the edit positions in that file were
+   * computed from, for every file an offered fix edits (see
+   * `snapshotMatchesServerText` in bulkFixTextCompare.ts). Absent from
+   * servers that predate it.
+   */
+  readonly fileTexts?: Readonly<Record<string, string>>;
 }
 
 /** What a run covers. `uri` is set for the file scope, `rule` for the rule scope. */
@@ -109,7 +139,8 @@ export interface BulkFixProvider {
    * says so instead of presenting a partial count as complete.
    */
   scanProgress?(): ScanProgressSnapshot | undefined;
-  summarize(scope: BulkFixScope): Promise<BulkFixSummary>;
+  /** Counts for the prompt; [token] cancels a slow count (many stale files). */
+  summarize(scope: BulkFixScope, token?: CancellationLike): Promise<BulkFixSummary>;
   collect(
     uris: readonly string[],
     scope: BulkFixScope,

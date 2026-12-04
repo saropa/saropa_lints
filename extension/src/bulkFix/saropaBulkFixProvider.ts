@@ -14,6 +14,7 @@ import type {
   CancellationLike,
 } from './bulkFixTypes';
 import type { ScanProgressSnapshot } from '../scanProgressMath';
+import { l10n } from '../i18n/runtime';
 
 /** Oldest server bulk-fix protocol this client understands. */
 const MIN_PROTOCOL = 1;
@@ -50,8 +51,10 @@ export class SaropaBulkFixProvider implements BulkFixProvider {
     return this._getClient()?.lastScanProgress;
   }
 
-  async summarize(scope: BulkFixScope): Promise<BulkFixSummary> {
-    return this._request<BulkFixSummary>('saropa/bulkFixSummary', scopeParams(scope));
+  async summarize(scope: BulkFixScope, token?: CancellationLike): Promise<BulkFixSummary> {
+    // The token is forwarded so a cancel reaches the server as
+    // `$/cancelRequest`; the summary can re-analyze many files.
+    return this._request<BulkFixSummary>('saropa/bulkFixSummary', scopeParams(scope), token);
   }
 
   async collect(
@@ -66,13 +69,20 @@ export class SaropaBulkFixProvider implements BulkFixProvider {
       ready: result?.ready ?? false,
       candidates: result?.candidates ?? [],
       skipped: result?.skipped ?? [],
+      // Passed through so the snapshot can be checked against the text the
+      // server actually used; {} (no checks) from an older server.
+      fileTexts: result?.fileTexts ?? {},
     };
   }
 
-  /** Sends [method]; throws when the server is gone so the caller can say so. */
+  /**
+   * Sends [method]; throws when the server is gone so the caller can say so.
+   * The message reaches the user verbatim (the "Fix All failed: {reason}"
+   * notification), so it is localized rather than a hardcoded English string.
+   */
   private async _request<R>(method: string, params: object, token?: CancellationLike): Promise<R> {
     const client = this._getClient();
-    if (!client) throw new Error('Saropa Lints language server is not running');
+    if (!client) throw new Error(l10n('bulkFix.serverNotRunning'));
     return client.sendRequest<R>(method, params, token);
   }
 }

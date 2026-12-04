@@ -63,7 +63,8 @@ class BulkFixEdit {
 
   /// True when [other] would make exactly the same change. Two fixes that
   /// both add the same import produce identical edits; applying it once is
-  /// correct, so the planner dedupes instead of reporting an overlap.
+  /// correct, so the planner does not report an overlap and the appliers
+  /// write it once.
   bool sameChangeAs(BulkFixEdit other) =>
       filePath == other.filePath &&
       offset == other.offset &&
@@ -112,8 +113,9 @@ class BulkFixCandidate {
   /// Producer that made the candidate ([bulkFixSourceSaropa] today).
   final String source;
 
-  /// Copy with [edits] replaced; used when the planner drops edits another
-  /// accepted fix already makes.
+  /// Copy with [edits] replaced. The planner no longer strips shared edits
+  /// (each candidate keeps its full list so dependents stay self-contained);
+  /// kept for callers that narrow a candidate's edits.
   BulkFixCandidate withEdits(List<BulkFixEdit> newEdits) => BulkFixCandidate(
     ruleName: ruleName,
     filePath: filePath,
@@ -136,13 +138,15 @@ class BulkFixSkip {
     required this.reason,
   });
 
-  /// Rule whose finding was skipped.
+  /// Rule whose finding was skipped; empty for a whole-file skip made
+  /// without a rule filter.
   final String ruleName;
 
   /// File holding the finding.
   final String filePath;
 
-  /// 1-based line of the finding.
+  /// 1-based line of the finding; 0 when the skip covers the whole file (no
+  /// analysis of it existed at collect time, so its findings are unknown).
   final int line;
 
   /// Why it was skipped.

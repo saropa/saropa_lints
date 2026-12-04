@@ -72,9 +72,69 @@ void main() {
     expect(mainFile.readAsStringSync(), isNot(_source));
   });
 
+  test('a real run keeps the UTF-8 BOM and places the fix as without it', () {
+    // Reference: the same source fixed without a BOM.
+    expect(runFix([]).exitCode, 0);
+    final expected = mainFile.readAsBytesSync();
+    mainFile.writeAsBytesSync([0xEF, 0xBB, 0xBF, ..._source.codeUnits]);
+    final result = runFix([]);
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    final bytes = mainFile.readAsBytesSync();
+    expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
+    // The writer applies the analyzer's offsets to the BOM-less text. If
+    // the analyzer counted the BOM as a character, every edit would land
+    // one character early; identical bytes after the BOM prove the two
+    // agree on where offset 0 is.
+    expect(bytes.skip(3).toList(), expected);
+  });
+
+  test(
+    'a file that cannot be written makes the run exit 1',
+    () {
+      // Read-only fixture: the fix is computed but the write fails. Before,
+      // the run still exited 0 and CI read a partial run as success.
+      _setReadOnly(mainFile.path, readOnly: true);
+      addTearDown(() => _setReadOnly(mainFile.path, readOnly: false));
+      final result = runFix([]);
+      expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+      expect(result.stdout as String, contains('Failed to write 1 file(s).'));
+      expect(mainFile.readAsStringSync(), _source);
+    },
+    // Root (uid 0) writes through read-only permissions, so the write would
+    // succeed and the test would fail for a reason unrelated to the CLI.
+    // Reported as skipped, with the reason, rather than passing vacuously.
+    skip: _runningAsRoot()
+        ? 'running as root: read-only permissions are not enforced'
+        : false,
+  );
+
   test('an unknown flag is a usage error, not a whole-project run', () {
     final result = runFix(['--no-such-flag']);
     expect(result.exitCode, 2);
     expect(mainFile.readAsStringSync(), _source);
   });
+}
+
+/// True on POSIX when the test process runs as root. Windows has no uid 0;
+/// its read-only attribute binds administrators too, so it never skips.
+bool _runningAsRoot() {
+  if (Platform.isWindows) return false;
+  try {
+    final result = Process.runSync('id', ['-u']);
+    return result.exitCode == 0 && (result.stdout as String).trim() == '0';
+  } on ProcessException {
+    // No `id` tool: assume an ordinary user; a root run then fails loudly
+    // instead of being hidden.
+    return false;
+  }
+}
+
+/// Toggles the read-only attribute of [path] with the platform's own tool,
+/// since dart:io has no portable permission setter.
+void _setReadOnly(String path, {required bool readOnly}) {
+  if (Platform.isWindows) {
+    Process.runSync('attrib', [readOnly ? '+R' : '-R', path]);
+  } else {
+    Process.runSync('chmod', [readOnly ? '444' : '644', path]);
+  }
 }

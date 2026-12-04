@@ -10,15 +10,16 @@ import * as assert from 'assert';
 import {
   BulkFixAccumulator,
   editedFileCount,
-  groupByRule,
-  ruleCount,
-  ruleFromArg,
   skipCounts,
   toBatches,
   uriKey,
   wireEditsConflict,
 } from '../../bulkFix/bulkFixModel';
+import { groupByRule, ruleCount, ruleFromArg } from '../../bulkFix/bulkFixGrouping';
 import { SaropaBulkFixProvider, scopeParams, type BulkFixLspClient } from '../../bulkFix/saropaBulkFixProvider';
+import { dropChangedCandidates, editedUris, partitionSharedEdits } from '../../bulkFix/bulkFixApplyPlan';
+import { changedKeys } from '../../bulkFix/bulkFixTextCompare';
+import { l10n } from '../../i18n/runtime';
 import type { BulkFixCandidate, WireEdit } from '../../bulkFix/bulkFixTypes';
 
 /** Edit on [uri] from (line, s) to (line, e). */
@@ -58,8 +59,16 @@ describe('bulkFixModel', () => {
       { rule: 'r9', uri: 'file:///b.dart', line: 4, reason: 'unsavedBuffer' },
     ]);
     assert.deepStrictEqual(acc.accepted.map((c) => c.rule), ['r1', 'r2']);
-    assert.strictEqual(acc.accepted[1].edits.length, 1, 'duplicate import dropped from r2');
-    assert.deepStrictEqual(skipCounts(acc.skipped), { overlap: 1, fixFailed: 0, unsavedBuffer: 1, unresolved: 0 });
+    // r2 keeps the shared import: unchecking r1 must not strip what r2 needs.
+    assert.strictEqual(acc.accepted[1].edits.length, 2, 'shared import kept on r2');
+    assert.deepStrictEqual(skipCounts(acc.skipped), {
+      overlap: 1,
+      fixFailed: 0,
+      unsavedBuffer: 1,
+      unresolved: 0,
+      changedDuringRun: 0,
+      previewLimit: 0,
+    });
   });
 
   it('groupByRule sorts by rule and keeps the largest alternative count', () => {
@@ -129,12 +138,86 @@ describe('SaropaBulkFixProvider', () => {
     const provider = new SaropaBulkFixProvider(() => client);
     const result = await provider.collect(['file:///a.dart', 'file:///b.dart'], { kind: 'rule', rule: 'r' });
     assert.deepStrictEqual(client.calls, [['saropa/bulkFixCollect', { rule: 'r', uris: ['file:///a.dart', 'file:///b.dart'] }]]);
-    assert.deepStrictEqual(result, { ready: true, candidates: [], skipped: [] });
+    assert.deepStrictEqual(result, { ready: true, candidates: [], skipped: [], fileTexts: {} });
   });
 
   it('collect defaults a malformed reply instead of throwing', async () => {
     const client = fakeClient({ sendRequest: async <R>() => null as unknown as R });
     const result = await new SaropaBulkFixProvider(() => client).collect([], { kind: 'workspace' });
-    assert.deepStrictEqual(result, { ready: false, candidates: [], skipped: [] });
+    assert.deepStrictEqual(result, { ready: false, candidates: [], skipped: [], fileTexts: {} });
+  });
+
+  it('summarize forwards the cancellation token to the server request', async () => {
+    // Regression: the summary could re-analyze many files with no way to
+    // stop it; the token is what turns a cancel into `$/cancelRequest`.
+    let seen: unknown;
+    const client = fakeClient({
+      sendRequest: async <R>(_m: string, _p: object, token?: unknown) => {
+        seen = token;
+        return { ready: true } as unknown as R;
+      },
+    });
+    const token = { isCancellationRequested: false };
+    await new SaropaBulkFixProvider(() => client).summarize({ kind: 'workspace' }, token);
+    assert.strictEqual(seen, token);
+  });
+
+  it('a missing server fails with the localized message', async () => {
+    // Regression: a hardcoded English string reached the user verbatim.
+    await assert.rejects(
+      new SaropaBulkFixProvider(() => undefined).summarize({ kind: 'workspace' }),
+      (err: Error) => err.message === l10n('bulkFix.serverNotRunning') && !err.message.startsWith('bulkFix.'),
+    );
+  });
+});
+
+describe('bulkFixApplyPlan', () => {
+  const a = 'file:///a.dart';
+  const shared = edit(a, 0, 0, 0, "import 'x.dart';\n");
+
+  it('partitionSharedEdits lists a shared import once, owned by no fix', () => {
+    const r1 = cand('r1', [shared, edit(a, 3, 0, 1)]);
+    const r2 = cand('r2', [shared, edit(a, 5, 0, 1)]);
+    const part = partitionSharedEdits([r1, r2]);
+    assert.strictEqual(part.shared.length, 1);
+    assert.strictEqual(part.shared[0].users, 2);
+    assert.deepStrictEqual(part.own.map((o) => o.edits.length), [1, 1]);
+  });
+
+  it('partitionSharedEdits keeps a single-user edit with its fix', () => {
+    // r2 alone (r1 dropped): the import is now r2's own edit, not shared.
+    const part = partitionSharedEdits([cand('r2', [shared, edit(a, 5, 0, 1)])]);
+    assert.strictEqual(part.shared.length, 0);
+    assert.strictEqual(part.own[0].edits.length, 2);
+  });
+
+  it('changedKeys flags edited, unreadable and never-snapshotted files', () => {
+    const snapshot = new Map([
+      ['k1', 'same'],
+      ['k2', 'old'],
+      ['k3', 'gone'],
+    ]);
+    const current = new Map<string, string | undefined>([
+      ['k1', 'same'],
+      ['k2', 'new'],
+      ['k3', undefined],
+      ['k4', 'dirty at collection'],
+    ]);
+    assert.deepStrictEqual([...changedKeys(snapshot, current)].sort(), ['k2', 'k3', 'k4']);
+  });
+
+  it('dropChangedCandidates skips fixes touching a changed file and says why', () => {
+    const b = 'file:///b.dart';
+    const result = dropChangedCandidates(
+      [cand('r1', [edit(a, 1, 0, 1)]), cand('r2', [edit(b, 1, 0, 1)])],
+      new Set([uriKey(b)]),
+    );
+    assert.deepStrictEqual(result.kept.map((c) => c.rule), ['r1']);
+    assert.deepStrictEqual(result.skipped.map((s) => [s.rule, s.reason]), [['r2', 'changedDuringRun']]);
+  });
+
+  it('editedUris returns one spelling per file', () => {
+    const list = [cand('a', [edit('file:///D:/b.dart', 0, 0, 1), edit('file:///d%3A/b.dart', 2, 0, 1)])];
+    assert.strictEqual(editedUris(list).length, 1);
   });
 });

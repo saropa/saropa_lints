@@ -139,13 +139,15 @@ Future<List<Diagnostic>> _errors(
   ];
 }
 
-/// Runs [rule] on [source], applies its fix to the first report, and returns
-/// the new source, or null when the fix declines. Both versions must compile.
+/// Runs [rule] on [source], applies its fix to report [reportIndex] (the
+/// first by default), and returns the new source, or null when the fix
+/// declines. Both versions must compile.
 Future<String?> _fix(
   SaropaLintRule rule,
   String source, {
   String stem = 'a',
   String languageVersion = '3.11',
+  int reportIndex = 0,
 }) async {
   final dir = _createProject(languageVersion);
   try {
@@ -167,7 +169,9 @@ Future<String?> _fix(
       final context = collection.contextFor(path);
       final library = await context.currentSession.getResolvedLibrary(path);
       library as ResolvedLibraryResult;
-      final report = reports.first;
+      // Indexed so a test can fix a later finding against the SAME source,
+      // the way Fix All computes every fix before applying any.
+      final report = reports[reportIndex];
       final producerContext = CorrectionProducerContext.createResolved(
         libraryResult: library,
         unitResult: library.units.single,
@@ -343,6 +347,21 @@ void main() {
         await _fix(rule, source, languageVersion: '3.5'),
         source.replaceFirst('b, c)', '__, c)'),
       );
+    });
+    test('two unused parameters get distinct names under Fix All', () async {
+      // Regression: both fixes, computed against the same source, picked
+      // `_`, so applying both was a duplicate definition below Dart 3.7.
+      const source =
+          '${_flutter}final int Function(int, int) f = (a, b) => 1;\n';
+      final first = await _fix(rule, source, languageVersion: '3.5');
+      final second = await _fix(
+        rule,
+        source,
+        languageVersion: '3.5',
+        reportIndex: 1,
+      );
+      expect(first, source.replaceFirst('(a, b)', '(_, b)'));
+      expect(second, source.replaceFirst('(a, b)', '(a, __)'));
     });
     test('no fix for a named parameter', () async {
       await _expectNoFix(rule, _flutter, 'final f = ({int? a}) => 1;\n');

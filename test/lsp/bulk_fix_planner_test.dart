@@ -78,8 +78,10 @@ void main() {
       expect(plan.skipped.single.line, 2);
     });
 
-    test('identical edits are deduplicated, not skipped', () {
-      // Two fixes adding the same import: apply it once, accept both.
+    test('identical edits are not skipped and stay on every dependent', () {
+      // Two fixes adding the same import: accept both, and each keeps the
+      // import so dropping one fix (unchecked in the preview) cannot strip
+      // the import the other fix needs.
       final import = _edit(0, 0, "import 'x.dart';\n");
       final plan = planBulkFixes([
         _cand('r1', [import, _edit(20, 1, 'a')]),
@@ -87,8 +89,30 @@ void main() {
       ]);
       expect(plan.accepted, hasLength(2));
       expect(plan.skipped, isEmpty);
-      final allEdits = plan.accepted.expand((c) => c.edits).toList();
-      expect(allEdits.where((e) => e.offset == 0), hasLength(1));
+      for (final c in plan.accepted) {
+        expect(c.edits.where((e) => e.offset == 0), hasLength(1));
+      }
+    });
+
+    test('a shared edit is written once when both dependents apply', () {
+      final import = _edit(0, 0, 'I;');
+      final plan = planBulkFixes([
+        _cand('r1', [import, _edit(2, 1, 'A')]),
+        _cand('r2', [import, _edit(4, 1, 'B')]),
+      ]);
+      final all = plan.accepted.expand((c) => c.edits).toList();
+      expect(applyBulkFixEdits('xxxxxx', all), 'I;xxAxBx');
+    });
+
+    test('the second dependent alone still carries the shared edit', () {
+      // Regression: the shared edit used to belong only to the first
+      // candidate, so applying the second alone lost the import.
+      final import = _edit(0, 0, 'I;');
+      final plan = planBulkFixes([
+        _cand('r1', [import, _edit(2, 1, 'A')]),
+        _cand('r2', [import, _edit(4, 1, 'B')]),
+      ]);
+      expect(applyBulkFixEdits('xxxxxx', plan.accepted[1].edits), 'I;xxxxBx');
     });
 
     test('seed edits from an earlier batch block overlapping candidates', () {
@@ -149,6 +173,58 @@ void main() {
         reason: BulkFixSkipReason.unsavedBuffer,
       );
       expect(skipToJson(s)['reason'], 'unsavedBuffer');
+    });
+  });
+
+  group('large runs', () {
+    test('plans and applies 5,000 fixes in one file sharing an import', () {
+      // A rule firing on every line of a generated file: thousands of
+      // candidates in one file, all adding the same import. Checks the plan
+      // and the applied text stay correct at that size, and that neither
+      // step degrades into minutes of work.
+      const lines = 5000;
+      // A header line first: an insertion at 0 touching a replacement at 0
+      // is a conflict by design, and this test is about scale, not that.
+      const header = '//h\n';
+      final content = header + List.filled(lines, 'abc;\n').join();
+      const import = "import 'log.dart';\n";
+      final candidates = [
+        for (var i = 0; i < lines; i++)
+          _cand('per_line', [
+            _edit(0, 0, import),
+            _edit(header.length + i * 5, 3, 'xyz'),
+          ], line: i + 2),
+      ];
+      final watch = Stopwatch()..start();
+      final plan = planBulkFixes(candidates);
+      final fixed = applyBulkFixEdits(content, [
+        for (final c in plan.accepted) ...c.edits,
+      ]);
+      watch.stop();
+      expect(plan.accepted, hasLength(lines));
+      expect(plan.skipped, isEmpty);
+      // The shared import is written once, every line is rewritten.
+      expect(fixed, import + header + List.filled(lines, 'xyz;\n').join());
+      // Generous bound so a slow CI machine does not flake.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
+    });
+
+    test('dedups 60,000 edits by key, not by pairwise scan', () {
+      // Regression: applyBulkFixEdits checked each edit against every kept
+      // edit (`unique.any`), quadratic in the edit count; 10,000 distinct
+      // edits each repeated 6 times (a shared import per fix) took seconds.
+      const distinct = 10000;
+      final content = List.filled(distinct, 'a').join();
+      final edits = [
+        for (var copy = 0; copy < 6; copy++)
+          for (var i = 0; i < distinct; i++) _edit(i, 1, 'b'),
+      ];
+      final watch = Stopwatch()..start();
+      final fixed = applyBulkFixEdits(content, edits);
+      watch.stop();
+      // Each duplicate applied once: every 'a' becomes exactly one 'b'.
+      expect(fixed, List.filled(distinct, 'b').join());
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
     });
   });
 }

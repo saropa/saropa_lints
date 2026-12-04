@@ -24,6 +24,7 @@
 ///
 /// Exit codes:
 ///   0 — finished (fixes applied, listed, or none found)
+///   1 — at least one file could not be written (the others were)
 ///   2 — usage error, or no saropa_lints configuration found
 library;
 
@@ -36,6 +37,7 @@ import 'package:saropa_lints/src/accepted/accepted_findings_roots.dart'
 import 'package:saropa_lints/src/bulk_fix/bulk_fix_collector.dart';
 import 'package:saropa_lints/src/bulk_fix/bulk_fix_models.dart';
 import 'package:saropa_lints/src/bulk_fix/bulk_fix_planner.dart';
+import 'package:saropa_lints/src/bulk_fix/bulk_fix_writer.dart';
 
 /// Parsed command-line options.
 class _FixArgs {
@@ -72,8 +74,10 @@ Future<void> main(List<String> args) async {
   }
   final plan = await _collect(collection, diagnostics, parsed.rule);
   _printPlan(root, plan, dryRun: parsed.dryRun);
-  if (!parsed.dryRun) _applyPlan(plan);
-  exit(0);
+  // A failed write used to still exit 0, so CI scripts treated a partial run
+  // as fully applied. Exit 1 when any file could not be written.
+  final failed = parsed.dryRun ? 0 : _applyPlan(plan);
+  exit(failed > 0 ? 1 : 0);
 }
 
 /// Parses [args]; null on an unknown flag or a flag missing its value.
@@ -201,8 +205,9 @@ String _reasonText(BulkFixSkipReason reason) => switch (reason) {
   BulkFixSkipReason.unresolved => 'file could not be analyzed',
 };
 
-/// Writes the accepted edits, one file at a time.
-void _applyPlan(BulkFixPlan plan) {
+/// Writes the accepted edits, one file at a time. Returns the number of
+/// files that could not be written.
+int _applyPlan(BulkFixPlan plan) {
   final byFile = <String, List<BulkFixEdit>>{};
   for (final c in plan.accepted) {
     for (final e in c.edits) {
@@ -210,19 +215,23 @@ void _applyPlan(BulkFixPlan plan) {
     }
   }
   var written = 0;
+  var failed = 0;
   for (final entry in byFile.entries) {
-    final file = File(entry.key);
-    try {
-      file.writeAsStringSync(
-        applyBulkFixEdits(file.readAsStringSync(), entry.value),
-      );
+    // The writer keeps a UTF-8 BOM and dedupes shared edits (an import two
+    // fixes both add); a plain read/write string round trip dropped the BOM.
+    final error = writeBulkFixEdits(entry.key, entry.value);
+    if (error == null) {
       written++;
-    } on FileSystemException catch (e) {
-      // Report and continue: one read-only file must not abort the rest.
-      stderr.writeln('Could not write ${entry.key}: ${e.message}');
+    } else {
+      // Report and continue: one read-only file must not abort the rest,
+      // but it is counted so the run does not exit 0 as if all succeeded.
+      failed++;
+      stderr.writeln('Could not write ${entry.key}: $error');
     }
   }
   print('Wrote $written file(s).');
+  if (failed > 0) print('Failed to write $failed file(s).');
+  return failed;
 }
 
 /// Prints the help text.

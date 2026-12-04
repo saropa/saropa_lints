@@ -39,15 +39,20 @@ BulkFixPlan planBulkFixes(
     for (final edit in kept) {
       (taken[edit.filePath] ??= []).add(edit);
     }
-    // An all-duplicate candidate is still "applied": another fix already
-    // makes its exact change, so the finding is resolved by the same edit.
-    accepted.add(candidate.withEdits(kept));
+    // The candidate keeps its FULL edit list, shared edits included. Earlier
+    // the shared edit (typically an added import) was stripped from every
+    // candidate but the first, so in the VS Code preview unchecking that
+    // first fix also removed the import the other fixes depend on. Shared
+    // edits are now deduplicated where they are applied (applyBulkFixEdits,
+    // and the extension's preview), so every dependent stays self-contained.
+    accepted.add(candidate);
   }
   return BulkFixPlan(accepted: accepted, skipped: skipped);
 }
 
-/// The candidate's edits minus exact duplicates of accepted edits, or null
-/// when any edit conflicts with an accepted one.
+/// The candidate's edits minus exact duplicates of accepted edits (only these
+/// need registering as newly taken), or null when any edit conflicts with an
+/// accepted one.
 List<BulkFixEdit>? _nonDuplicateEdits(
   BulkFixCandidate candidate,
   Map<String, List<BulkFixEdit>> taken,
@@ -101,9 +106,22 @@ BulkFixSkip _overlapSkip(BulkFixCandidate c) => BulkFixSkip(
 ///
 /// Applied from the highest offset down so earlier offsets stay valid
 /// while later text is rewritten — the same order the analyzer uses for a
-/// SourceFileEdit.
+/// SourceFileEdit. Exact duplicates are applied once: accepted candidates
+/// each carry their shared edits (two fixes adding the same import), so the
+/// combined list holds that edit once per candidate.
 String applyBulkFixEdits(String content, List<BulkFixEdit> edits) {
-  final sorted = [...edits]..sort((a, b) => b.offset.compareTo(a.offset));
+  // Keyed by the same fields as [BulkFixEdit.sameChangeAs] (a record has
+  // value equality and hashing). The earlier pairwise `unique.any` scan was
+  // quadratic, so a file with thousands of fixes stalled the CLI write.
+  final seen = <(String, int, int, String)>{};
+  final unique = <BulkFixEdit>[];
+  for (final edit in edits) {
+    // Same change already queued: applying it again would insert it twice.
+    final key = (edit.filePath, edit.offset, edit.length, edit.replacement);
+    if (!seen.add(key)) continue;
+    unique.add(edit);
+  }
+  final sorted = unique..sort((a, b) => b.offset.compareTo(a.offset));
   var result = content;
   for (final edit in sorted) {
     // Clamp defensively: a fix computed against a since-changed file must

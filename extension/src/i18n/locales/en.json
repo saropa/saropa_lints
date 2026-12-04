@@ -15,6 +15,7 @@
       "coverage": "The workspace scan is turned off, so only the {count} files the language server has analyzed are included.",
       "scanRunning": "The workspace scan is still running ({done} of {total} files). Files not yet scanned are not included.",
       "large": "Large set: collecting the fixes can take several minutes. It can be canceled from the progress notification.",
+      "failedFiles": "Files that could not be analyzed (their fixes are not included): {count}. The language server output names them.",
       "review": "Review Fixes"
     },
     "dirty": {
@@ -31,12 +32,14 @@
     "empty": {
       "workspace": "No saropa_lints quick fixes are available in the workspace.",
       "file": "No saropa_lints quick fixes are available in {file}.",
-      "rule": "No quick fixes are available for {rule}."
+      "rule": "No quick fixes are available for {rule}.",
+      "failedFiles": "No quick fixes found, but {count} file(s) could not be analyzed, so their fixes are unknown. The language server output names them."
     },
     "nothingProduced": "None of the fixable findings produced an edit (skipped: {count}). Open the details for the reason per finding.",
     "noFile": "Open a Dart file to fix its saropa_lints findings.",
     "warming": "The Saropa Lints language server is still preparing the analyzer. Try Fix All again in a moment.",
     "requestFailed": "Fix All failed: {reason}",
+    "serverNotRunning": "The Saropa Lints language server is not running.",
     "lspOff": {
       "message": "Fix All needs the Saropa Lints language server, which is not running. Start the server, or preview the fixes in a terminal with the command-line tool.",
       "start": "Start Language Server",
@@ -51,13 +54,25 @@
       "count": "Quick fixes: {count}"
     },
     "preview": {
-      "discarded": "Fix All discarded. No files changed."
+      "discarded": "Fix All discarded. No files changed.",
+      "sharedLabel": "Shared edits",
+      "sharedDescription": "Needed by {count} fixes; keep checked while any of them is applied"
+    },
+    "previewCap": {
+      "message": "This run produced {total} fixes. One Refactor Preview shows at most {cap}, so {held} fixes in {files} files are held back. They are listed in the details; run Fix All again after applying to fix them.",
+      "open": "Open Preview"
+    },
+    "guard": {
+      "changedWhileOpen": "{file} changed while the Fix All preview is open. Its fixes were positioned on the earlier text and can land in the wrong place. Discard the preview and run Fix All again.",
+      "discard": "Discard Preview",
+      "discardManually": "Select Discard in the Refactor Preview panel, then run Fix All again."
     },
     "result": {
-      "applied": "Fix All finished. Applied: {applied} · Files: {files} · Skipped: {skipped}. Fixes left unchecked in the preview were not applied.",
+      "applied": "Fix All finished. Fixes offered: {offered} · Files changed: {files} · Skipped: {skipped}. Fixes left unchecked in the preview were not applied.",
       "saveAll": "Save All",
       "showDetails": "Show Details",
-      "saved": "Saropa Lints: fixed files saved."
+      "saved": "Saropa Lints: fixed files saved.",
+      "changedWhileOpen": "Fix All applied, but files changed while the preview was open: {count}. Fixes in them can be misplaced. Review them, or revert the refactoring with Edit > Undo."
     },
     "details": {
       "offeredHeader": "Offered in the Refactor Preview: {count}",
@@ -65,13 +80,17 @@
       "ruleLineAlternatives": "{rule}: {count} (first of {alternatives} fixes used)",
       "fixLine": "    {location}  {title}",
       "skippedHeader": "Skipped: {count}",
-      "skipLine": "    {location}  {rule}: {reason}"
+      "skipLine": "    {location}  {rule}: {reason}",
+      "changedWhileOpenHeader": "Changed while the preview was open (review these files): {count}",
+      "fileLine": "    {location}"
     },
     "reason": {
       "overlap": "overlaps another fix; run Fix All again after applying",
       "fixFailed": "the fix does not apply to this code",
       "unsavedBuffer": "the file has unsaved changes",
-      "unresolved": "the file could not be analyzed"
+      "unresolved": "the file could not be analyzed",
+      "changedDuringRun": "the file changed after its fixes were collected; run Fix All again",
+      "previewLimit": "held back: the run exceeded the preview limit; run Fix All again after applying"
     }
   },
   "pubGuard": {

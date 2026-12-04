@@ -200,8 +200,14 @@ export class SaropaLspClient implements vscode.Disposable {
     // workspace scan at all. These mirror the saropaLints.lspServer.*
     // settings in package.json.
     const lspConfig = vscode.workspace.getConfiguration('saropaLints.lspServer');
+    // Deletions only (create and change ignored): the server forgets a Dart
+    // file deleted after it was closed and clears its Problems entries,
+    // which no didClose reports. Disposed with the client's disposables.
+    const deleteWatcher = vscode.workspace.createFileSystemWatcher('**/*.dart', true, true, false);
+    this._disposables.push(deleteWatcher);
     const clientOptions: LanguageClientOptions = {
       documentSelector: [{ scheme: 'file', language: 'dart' }],
+      synchronize: { fileEvents: deleteWatcher },
       outputChannel: this._outputChannel,
       outputChannelName: OUTPUT_CHANNEL_NAME,
       initializationOptions: {
@@ -347,7 +353,9 @@ export class SaropaLspClient implements vscode.Disposable {
   async sendRequest<R>(method: string, params: object, token?: vscode.CancellationToken): Promise<R> {
     const client = this._client;
     if (!client?.isRunning()) {
-      throw new Error('Saropa Lints language server is not running');
+      // Shown to the user through the Fix All failure notification, so it
+      // goes through l10n() (shared key with the bulk-fix provider).
+      throw new Error(l10n('bulkFix.serverNotRunning'));
     }
     return client.sendRequest<R>(method, params, token);
   }

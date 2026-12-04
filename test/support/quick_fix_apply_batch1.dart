@@ -51,6 +51,22 @@ Future<(String, ResolvedLibraryResult)> _resolve(String source) async {
   return (path, result);
 }
 
+/// The single diagnostic in [diagnostics] whose range contains [offset].
+///
+/// Selecting by position instead of report order: a test that picked "index
+/// 1" depended on the rule visiting the outer catch clause before the inner
+/// one, and would silently test the wrong clause if that order changed.
+HarnessDiagnostic _diagnosticAt(
+  List<HarnessDiagnostic> diagnostics,
+  int offset,
+) {
+  final hits = diagnostics
+      .where((d) => d.offset <= offset && offset < d.offset + d.length)
+      .toList();
+  expect(hits, hasLength(1), reason: 'exactly one finding must cover $offset');
+  return hits.single;
+}
+
 /// Messages of the compile errors in [library].
 List<String> _errors(ResolvedLibraryResult library) => [
   for (final d in library.units.single.diagnostics)
@@ -58,17 +74,25 @@ List<String> _errors(ResolvedLibraryResult library) => [
       d.problemMessage.messageText(includeUrl: false),
 ];
 
-/// Applies the fix of [createRule] to its first diagnostic in [source].
+/// Applies the fix of [createRule] to diagnostic [index] (report order, the
+/// first by default) in [source], or, when [at] is given, to the one
+/// diagnostic whose range contains source offset [at].
 ///
 /// Returns [source] unchanged when the fix declines. Fails when the rule does
 /// not report at all, so a "no fix" case can never pass vacuously.
 Future<String> applyRuleFix(
   SaropaLintRule Function() createRule,
-  String source,
-) async {
+  String source, {
+  int index = 0,
+  int? at,
+}) async {
   final diagnostics = await runRuleResolved(createRule(), source);
-  expect(diagnostics, isNotEmpty, reason: 'rule must report the fixture');
-  final target = diagnostics.first;
+  // Index must exist, so a test aimed at a later finding cannot pass by
+  // silently fixing nothing.
+  expect(diagnostics.length, greaterThan(index), reason: 'rule must report');
+  final target = at == null
+      ? diagnostics[index]
+      : _diagnosticAt(diagnostics, at);
 
   final (path, library) = await _resolve(source);
   final session = _collection.contextFor(path).currentSession;
