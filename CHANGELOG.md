@@ -68,7 +68,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.15.1] — Unreleased
 
-Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management and security. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
+Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
 
 ### Fixed
 
@@ -112,6 +112,12 @@ Many rules that reported correct code are fixed, across accessibility, widgets, 
 - `require_notify_listeners` skips dispose, timer and ticker handling, value-returning lazy loads, private state that listeners cannot read, and methods that notify through a helper.
 - `prefer_static_method` skips methods using `Enum.name` or an extension member on the current object.
 - `avoid_clip_path_in_animated_builder` skips reveal transitions whose animated clip is removed on completion.
+- `avoid_skipped_tests` no longer reports a skip decided by a host check such as `Platform.isWindows`, written inline or in a helper in the same file, because the test still runs on other hosts.
+- `require_test_description_convention` accepts short descriptions built on verbs such as "adds", "removes", "rewrites" or "unwraps", which already state the expected behavior.
+
+### Internal
+
+- Language server tests share their session startup through `setUp`.
 
 ---
 

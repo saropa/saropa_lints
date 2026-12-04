@@ -3974,12 +3974,18 @@ class AvoidFocusedTestsRule extends SaropaLintRule {
 /// Warns when a test is disabled via `skip:` (test/testWidgets/group) or a
 /// file-level `@Skip(...)` annotation.
 ///
-/// Since: v15.2.11 | Rule version: v1
+/// Since: v15.2.11 | Rule version: v2
 ///
 /// A `skip:` argument — whether `true` or a string reason — means the test
 /// never runs while CI still reports success for the suite. Left in
 /// committed code, the test silently rots: the code it once verified can
 /// regress with nobody noticing, because the "test" no longer exercises it.
+///
+/// A skip gated on an external condition is not reported: a
+/// `fromEnvironment` flag, `Platform.environment`, or a host check such as
+/// `Platform.isWindows`, written inline, held in a const, or returned by a
+/// helper declared in the same file. Such a test still runs wherever the
+/// condition does not hold, so it is not silently rotting.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -4020,7 +4026,7 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_skipped_tests',
-    '[avoid_skipped_tests] A test, testWidgets, or group call passes a skip: argument (or the file carries a top-level @Skip annotation) that is not explicitly false, which disables the test entirely while the suite keeps reporting a green CI run. The code the test was meant to protect can regress silently because nothing is left exercising it, so the skip either needs a tracked follow-up ticket or the test must be fixed and re-enabled. {v1}',
+    '[avoid_skipped_tests] A test, testWidgets, or group call passes a skip: argument (or the file carries a top-level @Skip annotation) that is not explicitly false, which disables the test entirely while the suite keeps reporting a green CI run. The code the test was meant to protect can regress silently because nothing is left exercising it, so the skip either needs a tracked follow-up ticket or the test must be fixed and re-enabled. {v2}',
     correctionMessage:
         'Remove the skip argument (or the @Skip annotation) and fix the test, or track its re-enablement with a ticket instead of leaving it silently disabled.',
     severity: DiagnosticSeverity.WARNING,
@@ -4049,10 +4055,11 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
           final Expression value = arg.argumentExpression;
           final bool isExplicitlyFalse =
               value is BooleanLiteral && value.value == false;
-          // An opt-in gate (`skip: !bool.fromEnvironment('X')`, or a const
-          // initialized from one) is an intentional, externally-controlled
-          // switch — the test runs when the flag is supplied — so it is not
-          // a silently rotting disabled test.
+          // An opt-in gate (`skip: !bool.fromEnvironment('X')`) or a host
+          // gate (`skip: Platform.isWindows`) is an intentional,
+          // externally-controlled switch — the test still runs when the flag
+          // is supplied or on another host — so it is not a silently rotting
+          // disabled test.
           if (!isExplicitlyFalse && !_dependsOnEnvironment(value, node)) {
             // Flag the `skip:` argument itself for a precise error location.
             reporter.atNode(arg);
@@ -4072,42 +4079,53 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
   }
 
   /// True when [expr] is computed from a compile-time/process environment
-  /// source: `bool/String/int.fromEnvironment`, `hasEnvironment`, or
-  /// `Platform.environment`. Identifiers in [expr] are followed to their
-  /// const initializers so
-  /// `const enabled = bool.fromEnvironment('X'); ... skip: !enabled` is
-  /// recognized. Resolved elements are used first (scope-correct, works across
-  /// files); only an unresolved identifier falls back to a same-file name
-  /// match. String/bool literals contain no such reference, so a plain
-  /// `skip: true` or `skip: 'reason'` is still reported.
+  /// source (`bool/String/int.fromEnvironment`, `hasEnvironment`,
+  /// `Platform.environment`) or a host check (`Platform.isWindows` and the
+  /// like). Identifiers in [expr] are followed to their const initializers and
+  /// to same-file function/method/getter bodies, so both
+  /// `const enabled = bool.fromEnvironment('X'); ... skip: !enabled` and
+  /// `skip: _runningAsRoot()` are recognized. Resolved elements are used first
+  /// (scope-correct; constants also work across files); only an unresolved
+  /// identifier falls back to a same-file name match. String/bool literals
+  /// contain no such reference, so a plain `skip: true` or `skip: 'reason'`
+  /// is still reported.
   static bool _dependsOnEnvironment(Expression expr, AstNode context) {
     final Set<Object> visited = <Object>{};
-    // Name -> initializers for unresolved identifiers; built at most once.
-    Map<String, List<Expression>>? byName;
+    // Declarations of this file, indexed by name; built at most once and only
+    // when [expr] actually references an identifier.
+    _SameFileDeclarations? decls;
     final List<AstNode> pending = <AstNode>[expr];
     while (pending.isNotEmpty) {
       final _EnvRefVisitor finder = _EnvRefVisitor();
       pending.removeLast().accept(finder);
       if (finder.found) return true;
       for (final SimpleIdentifier ref in finder.identifiers) {
-        Element? el = ref.element;
+        if (decls == null) {
+          decls = _SameFileDeclarations();
+          context.root.accept(decls);
+        }
+        final Element? target = ref.element;
+        // A helper declared here may be where the host check lives. With a
+        // resolved reference the declaration must be that exact element, so
+        // an unrelated same-named method cannot exempt a skip. `visited`
+        // stops recursive helpers from looping.
+        for (final Declaration d in decls.executablesNamed(ref.name)) {
+          if (target != null && d.declaredFragment?.element != target) continue;
+          if (visited.add(d)) pending.add(d);
+        }
         // A top-level/static const is referenced through its getter.
-        if (el is PropertyAccessorElement) el = el.variable;
+        final Element? el = target is PropertyAccessorElement
+            ? target.variable
+            : target;
         if (el is VariableElement) {
           // `visited` stops cycles and repeated work on shared variables.
           if (!visited.add(el)) continue;
           final Expression? init = el.constantInitializer;
           if (init != null) pending.add(init);
-        } else if (el == null) {
+        } else if (el == null && visited.add(ref.name)) {
           // Unresolved (e.g. analysis without full resolution): match by
           // name within this file only.
-          if (!visited.add(ref.name)) continue;
-          if (byName == null) {
-            final _VarInitFinder decls = _VarInitFinder();
-            context.root.accept(decls);
-            byName = decls.initializersByName;
-          }
-          pending.addAll(byName[ref.name] ?? const <Expression>[]);
+          pending.addAll(decls.initializersByName[ref.name] ?? const []);
         }
       }
     }
@@ -4115,9 +4133,24 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
   }
 }
 
-/// Scans a subtree for environment-sourced values and collects the simple
-/// identifiers it mentions so the caller can chase them to declarations.
+/// Scans a subtree for environment-sourced or host-dependent values and
+/// collects the simple identifiers it mentions so the caller can chase them to
+/// declarations.
 class _EnvRefVisitor extends RecursiveAstVisitor<void> {
+  /// `dart:io` `Platform` members whose value is decided by the machine
+  /// running the tests, not by the source: a skip built on one is a gate.
+  static const Set<String> _hostMembers = <String>{
+    'environment',
+    'isAndroid',
+    'isFuchsia',
+    'isIOS',
+    'isLinux',
+    'isMacOS',
+    'isWindows',
+    'operatingSystem',
+    'operatingSystemVersion',
+  };
+
   bool found = false;
   final List<SimpleIdentifier> identifiers = <SimpleIdentifier>[];
 
@@ -4143,9 +4176,9 @@ class _EnvRefVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    // `Platform.environment` (dart:io).
+    // `Platform.environment`, `Platform.isWindows`, ... (dart:io).
     if (node.prefix.name == 'Platform' &&
-        node.identifier.name == 'environment') {
+        _hostMembers.contains(node.identifier.name)) {
       found = true;
     }
     super.visitPrefixedIdentifier(node);
@@ -4160,7 +4193,7 @@ class _EnvRefVisitor extends RecursiveAstVisitor<void> {
     final bool targetIsPlatform =
         (target is SimpleIdentifier && target.name == 'Platform') ||
         (target is PrefixedIdentifier && target.identifier.name == 'Platform');
-    if (node.propertyName.name == 'environment' && targetIsPlatform) {
+    if (targetIsPlatform && _hostMembers.contains(node.propertyName.name)) {
       found = true;
     }
     super.visitPropertyAccess(node);
@@ -4173,11 +4206,18 @@ class _EnvRefVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Maps every variable name in a unit to its initializers (top-level, field,
-/// or local — name match only, used for unresolved identifiers).
-class _VarInitFinder extends RecursiveAstVisitor<void> {
+/// Indexes a unit's declarations by name: variable initializers (top-level,
+/// field, or local — name match only, used for unresolved identifiers) and the
+/// functions, methods and getters a `skip:` expression may delegate to.
+class _SameFileDeclarations extends RecursiveAstVisitor<void> {
   final Map<String, List<Expression>> initializersByName =
       <String, List<Expression>>{};
+  final Map<String, List<Declaration>> _executablesByName =
+      <String, List<Declaration>>{};
+
+  /// Functions, methods and getters declared in this unit under [name].
+  List<Declaration> executablesNamed(String name) =>
+      _executablesByName[name] ?? const <Declaration>[];
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
@@ -4187,38 +4227,20 @@ class _VarInitFinder extends RecursiveAstVisitor<void> {
     }
     super.visitVariableDeclaration(node);
   }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    (_executablesByName[node.name.lexeme] ??= <Declaration>[]).add(node);
+    super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    (_executablesByName[node.name.lexeme] ??= <Declaration>[]).add(node);
+    super.visitMethodDeclaration(node);
+  }
 }
 
-/// Warns when null-aware operators (`?.`, `??`, `??=`) or the null-assertion
-/// operator (`!`) are used inside `_test.dart` files.
-///
-/// Since: v15.2.11 | Rule version: v1
-///
-/// Tests exist to assert exact behavior, not to degrade gracefully. A `?.`
-/// or `??` in a test can silently let a `null` pass through to a matcher —
-/// hiding the very bug the test was written to catch — and a bare `!` just
-/// converts that same hidden `null` into an unrelated, confusing crash
-/// instead of a clear assertion failure that names the missing value.
-///
-/// Example of **bad** code:
-/// ```dart
-/// test('has a name', () {
-///   final user = repository.find(1);
-///   expect(user?.name, 'Alice'); // LINT — null silently becomes null
-/// });
-/// ```
-///
-/// Example of **good** code:
-/// ```dart
-/// test('has a name', () {
-///   final user = repository.find(1);
-///   expect(user, isNotNull);
-///   expect(user!.name, 'Alice'); // fine after an explicit assertion — but
-///   // prefer asserting the non-null user variable directly, e.g.:
-///   final foundUser = repository.find(1) ?? fail('user not found');
-///   expect(foundUser.name, 'Alice');
-/// });
-/// ```
 class NoOptionalOperatorsInTestsRule extends SaropaLintRule {
   NoOptionalOperatorsInTestsRule() : super(code: _code);
 

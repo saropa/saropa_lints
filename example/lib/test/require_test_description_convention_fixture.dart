@@ -185,3 +185,10 @@ void _goodLongMultiWord() {
     expect(1, equals(1));
   });
 }
+
+// GOOD: Short, but states the behavior with a transformation verb.
+void _goodShortTransformationVerb() {
+  test('unwraps .toJS', () {
+    expect(1, equals(1));
+  });
+}

@@ -3442,7 +3442,7 @@ class _TestCallCollector extends RecursiveAstVisitor<void> {
 
 /// Warns when test descriptions don't follow conventions.
 ///
-/// Since: v2.5.0 | Updated: v4.13.0 | Rule version: v3
+/// Since: v2.5.0 | Updated: v4.13.0 | Rule version: v4
 ///
 /// Alias: test_description, test_naming_convention
 ///
@@ -3493,7 +3493,7 @@ class RequireTestDescriptionConventionRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_test_description_convention',
-    '[require_test_description_convention] Test description should explain what is being tested and expected behavior. Test descriptions should explain WHAT is being tested and WHAT the expected behavior is. This helps with test maintenance and debugging. {v3}',
+    '[require_test_description_convention] Test description should explain what is being tested and expected behavior. Test descriptions should explain WHAT is being tested and WHAT the expected behavior is. This helps with test maintenance and debugging. {v4}',
     correctionMessage:
         'Use format: "should [action] when [condition]" or "[Subject].[method] [expectation]".',
     severity: DiagnosticSeverity.INFO,
@@ -3543,6 +3543,18 @@ class RequireTestDescriptionConventionRule extends SaropaLintRule {
     'sorts',
     'merges',
     'splits',
+    // Code- and data-transformation verbs. Without them a complete statement
+    // of behavior such as "rewrites to ~/" or "unwraps .toJS" was reported
+    // as undescriptive only because it is short.
+    'adds',
+    'inserts',
+    'removes',
+    'replaces',
+    'rewrites',
+    'wraps',
+    'unwraps',
+    'keeps',
+    'preserves',
   ];
 
   /// Word-boundary patterns for each indicator word, precomputed once.

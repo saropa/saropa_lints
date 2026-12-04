@@ -26,8 +26,10 @@ const _rule = 'prefer_logger_over_print';
 void main() {
   late Directory dir;
   late String project;
+  // Server on [project] whose startup scan has already published main.dart.
+  late _LspSession lsp;
 
-  setUp(() {
+  setUp(() async {
     dir = Directory.systemTemp.createTempSync('saropa_lsp_action_');
     // Resolve 8.3 short names so the server's paths and ours agree.
     project = dir.resolveSymbolicLinksSync();
@@ -42,16 +44,18 @@ void main() {
       'saropa_lints:\n  tier: pedantic\n',
     );
     _write(project, 'lib/main.dart', "void f() {\n  print('a');\n}\n");
+    // Every test acts on a diagnosed file, so the shared arrange lives here:
+    // a code action requested before the diagnostics arrive would be empty.
+    lsp = await _LspSession.start(project);
+    await lsp.waitForDiagnostics('main.dart');
   });
 
   tearDown(() => safeDeleteDir(dir));
 
   test('workspace-scanned file gets fixes for a VS Code-encoded URI', () async {
-    final lsp = await _LspSession.start(project);
     // The file is never opened or saved: its diagnostics come only from
     // the startup workspace scan, which is the path that keyed the cache
     // with Uri.file() instead of the client's URI form.
-    await lsp.waitForDiagnostics('main.dart');
     final mainPath = p.join(project, 'lib', 'main.dart');
     final actions = await lsp.codeActions(vsCodeStyleUri(mainPath), line: 1);
     expect(actions, isNotEmpty);
@@ -60,16 +64,12 @@ void main() {
   test('control: the same file gets fixes for a Dart-form URI', () async {
     // Proves the fixture yields actions at all, so a failure of the test
     // above can only come from the URI form, not from the rule or its fix.
-    final lsp = await _LspSession.start(project);
-    await lsp.waitForDiagnostics('main.dart');
     final mainUri = Uri.file(p.join(project, 'lib', 'main.dart')).toString();
     final actions = await lsp.codeActions(mainUri, line: 1);
     expect(actions, isNotEmpty);
   });
 
   test('ignore actions follow the real fix and are never preferred', () async {
-    final lsp = await _LspSession.start(project);
-    await lsp.waitForDiagnostics('main.dart');
     final mainUri = Uri.file(p.join(project, 'lib', 'main.dart')).toString();
     final actions = await lsp.codeActions(mainUri, line: 1);
     final titles = actions.map((a) => a['title']).toList();
@@ -84,8 +84,6 @@ void main() {
 
   for (final scope in ['line', 'file']) {
     test('applying the $scope ignore suppresses the finding', () async {
-      final lsp = await _LspSession.start(project);
-      await lsp.waitForDiagnostics('main.dart');
       final mainPath = p.join(project, 'lib', 'main.dart');
       final mainUri = Uri.file(mainPath).toString();
       final actions = await lsp.codeActions(mainUri, line: 1);
@@ -108,8 +106,6 @@ void main() {
   }
 
   test('an unsaved buffer gets no actions', () async {
-    final lsp = await _LspSession.start(project);
-    await lsp.waitForDiagnostics('main.dart');
     final mainUri = Uri.file(p.join(project, 'lib', 'main.dart')).toString();
     // A line inserted above the finding: disk-based edits would misplace.
     lsp.send({

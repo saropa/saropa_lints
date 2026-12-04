@@ -178,6 +178,36 @@ void _goodEnvGatedSkipPlatform() {
   test('renders golden', () {}, skip: Platform.environment['CI'] == null);
 }
 
+// GOOD: Should NOT trigger avoid_skipped_tests — host check; the test still
+// runs on every other operating system.
+void _goodHostGatedSkip() {
+  test('renders golden', () {}, skip: Platform.isWindows);
+}
+
+bool _isUnsupportedHost() {
+  if (Platform.isWindows) return false;
+  return Platform.operatingSystem == 'fuchsia';
+}
+
+// GOOD: Should NOT trigger avoid_skipped_tests — the host check lives in a
+// same-file helper and the reason string applies only when it holds.
+void _goodHostGatedSkipViaHelper() {
+  test(
+    'renders golden',
+    () {},
+    skip: _isUnsupportedHost() ? 'unsupported host' : false,
+  );
+}
+
+String? _alwaysSkipReason() => 'flaky';
+
+// BAD: Should trigger avoid_skipped_tests — a helper with no environment or
+// host check disables the test everywhere.
+// expect_lint: avoid_skipped_tests
+void _badSkippedViaHelper() {
+  test('computes total', () {}, skip: _alwaysSkipReason()); // LINT
+}
+
 // BAD: Should trigger avoid_skipped_tests — a same-named local that is NOT
 // env-derived must not be exempted by an unrelated env const elsewhere.
 // expect_lint: avoid_skipped_tests

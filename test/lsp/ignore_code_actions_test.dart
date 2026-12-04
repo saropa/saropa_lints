@@ -138,7 +138,8 @@ void main() {
     });
   });
 
-  test('titles', () {
+  // Pins the exact lightbulb labels, since editors show them verbatim.
+  test('action titles name the rule and the line or file scope', () {
     expect(ignoreLineActionTitle('r'), 'Ignore r for this line');
     expect(ignoreFileActionTitle('r'), 'Ignore r for this file');
   });

@@ -54,141 +54,299 @@ void main() {
     expect((caps['experimental']! as Map)['saropaBulkFix'], 1);
   });
 
-  test('summary counts the fixable finding by rule and file', () async {
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    final summary = await lsp.request('saropa/bulkFixSummary', {});
-    expect(summary['ready'], isTrue);
-    expect((summary['byRule']! as Map)[_rule], greaterThanOrEqualTo(1));
-    expect((summary['files']! as List).single, endsWith('main.dart'));
-  });
+  // Tests that act on the unchanged fixture once the startup scan has
+  // published it. Tests that must prepare files or server options first start
+  // their own session outside this group.
+  group('after the startup scan', () {
+    late _Session lsp;
 
-  test('summary with a rule filter excludes other rules', () async {
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    final summary = await lsp.request('saropa/bulkFixSummary', {
-      'rule': 'no_such_rule_for_bulk_fix_test',
-    });
-    expect(summary['fixes'], 0);
-  });
-
-  test('collect returns the real fix, never an ignore action', () async {
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    final result = await lsp.request('saropa/bulkFixCollect', {
-      'uris': [mainUri],
-      'rule': _rule,
-    });
-    final candidates = (result['candidates']! as List).cast<Map>();
-    expect(candidates, isNotEmpty);
-    expect(candidates.first['rule'], _rule);
-    expect(candidates.first['edits'], isNotEmpty);
-    expect(
-      candidates.map((c) => c['title'] as String),
-      everyElement(isNot(startsWith('Ignore'))),
-    );
-  });
-
-  test('collect skips a file with unsaved edits and says why', () async {
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    // A line inserted above the finding: disk-based edits would misplace.
-    lsp.send({
-      'method': 'textDocument/didChange',
-      'params': {
-        'textDocument': {'uri': mainUri, 'version': 2},
-        'contentChanges': [
-          {'text': "// new\nvoid f() {\n  print('a');\n}\n"},
-        ],
-      },
-    });
-    final result = await lsp.request('saropa/bulkFixCollect', {
-      'uris': [mainUri],
-    });
-    expect(result['candidates'], isEmpty);
-    final reasons = (result['skipped']! as List).map(
-      (s) => (s as Map)['reason'],
-    );
-    expect(reasons, everyElement('unsavedBuffer'));
-    expect(reasons, isNotEmpty);
-  });
-
-  test('a closed file stays in the workspace Fix All summary', () async {
-    // Regression: didClose deleted the cached diagnostics, so a workspace
-    // Fix All silently omitted every file that had been opened and closed.
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    lsp.send({
-      'method': 'textDocument/didClose',
-      'params': {
-        'textDocument': {'uri': mainUri},
-      },
-    });
-    final summary = await lsp.request('saropa/bulkFixSummary', {});
-    expect((summary['files']! as List).single, endsWith('main.dart'));
-  });
-
-  test('a buffer restored unsaved via didOpen is skipped, not fixed', () async {
-    // Regression: only didChange text was recorded, so a dirty buffer that
-    // arrived through didOpen (window reload) passed as saved.
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    lsp.send({
-      'method': 'textDocument/didOpen',
-      'params': {
-        'textDocument': {
-          'uri': mainUri,
-          'languageId': 'dart',
-          'version': 1,
-          'text': "// unsaved\nvoid f() {\n  print('a');\n}\n",
-        },
-      },
-    });
-    final result = await lsp.request('saropa/bulkFixCollect', {
-      'uris': [mainUri],
-    });
-    expect(result['candidates'], isEmpty);
-    final reasons = (result['skipped']! as List).map(
-      (s) => (s as Map)['reason'],
-    );
-    expect(reasons, isNotEmpty);
-    expect(reasons, everyElement('unsavedBuffer'));
-  });
-
-  test(
-    'codeAction re-analyzes a file changed on disk without didSave',
-    () async {
-      // Regression: cached diagnostics kept their old lines after an on-disk
-      // change (git checkout), so the fix landed on the wrong text.
-      final lsp = await _Session.start(project);
+    setUp(() async {
+      lsp = await _Session.start(project);
       await lsp.waitForDiagnostics('main.dart');
-      final file = File(p.join(project, 'lib', 'main.dart'))
-        ..writeAsStringSync("// a\n// b\nvoid f() {\n  print('a');\n}\n");
-      // Force a distinct mtime even on coarse-grained file systems.
-      file.setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
-      final actions = await lsp.requestList('textDocument/codeAction', {
-        'textDocument': {'uri': mainUri},
-        'range': {
-          'start': {'line': 3, 'character': 2},
-          'end': {'line': 3, 'character': 2},
-        },
-        'context': {'diagnostics': <Object?>[]},
+    });
+
+    test('summary counts the fixable finding by rule and file', () async {
+      final summary = await lsp.request('saropa/bulkFixSummary', {});
+      expect(summary['ready'], isTrue);
+      expect((summary['byRule']! as Map)[_rule], greaterThanOrEqualTo(1));
+      expect((summary['files']! as List).single, endsWith('main.dart'));
+    });
+
+    test('summary with a rule filter excludes other rules', () async {
+      final summary = await lsp.request('saropa/bulkFixSummary', {
+        'rule': 'no_such_rule_for_bulk_fix_test',
       });
-      final fix = actions.cast<Map>().firstWhere(
-        (a) => !(a['title'] as String).startsWith('Ignore'),
+      expect(summary['fixes'], 0);
+    });
+
+    test('collect returns the real fix, never an ignore action', () async {
+      final result = await lsp.request('saropa/bulkFixCollect', {
+        'uris': [mainUri],
+        'rule': _rule,
+      });
+      final candidates = (result['candidates']! as List).cast<Map>();
+      expect(candidates, isNotEmpty);
+      expect(candidates.first['rule'], _rule);
+      expect(candidates.first['edits'], isNotEmpty);
+      expect(
+        candidates.map((c) => c['title'] as String),
+        everyElement(isNot(startsWith('Ignore'))),
       );
-      final changes = (fix['edit'] as Map)['documentChanges'] as List;
-      // Start lines of every edit (an import insertion may sit at line 0).
-      final lines = [
-        for (final change in changes)
-          for (final e in (change as Map)['edits'] as List)
-            (((e as Map)['range'] as Map)['start'] as Map)['line'],
-      ];
-      // The print() call is now on line 3 (0-based); the old cache said 1.
-      expect(lines, contains(3));
-      expect(lines, isNot(contains(1)));
-    },
-  );
+    });
+
+    test('collect skips a file with unsaved edits and says why', () async {
+      // A line inserted above the finding: disk-based edits would misplace.
+      lsp.send({
+        'method': 'textDocument/didChange',
+        'params': {
+          'textDocument': {'uri': mainUri, 'version': 2},
+          'contentChanges': [
+            {'text': "// new\nvoid f() {\n  print('a');\n}\n"},
+          ],
+        },
+      });
+      final result = await lsp.request('saropa/bulkFixCollect', {
+        'uris': [mainUri],
+      });
+      expect(result['candidates'], isEmpty);
+      final reasons = (result['skipped']! as List).map(
+        (s) => (s as Map)['reason'],
+      );
+      expect(reasons, everyElement('unsavedBuffer'));
+      expect(reasons, isNotEmpty);
+    });
+
+    test('a closed file stays in the workspace Fix All summary', () async {
+      // Regression: didClose deleted the cached diagnostics, so a workspace
+      // Fix All silently omitted every file that had been opened and closed.
+      lsp.send({
+        'method': 'textDocument/didClose',
+        'params': {
+          'textDocument': {'uri': mainUri},
+        },
+      });
+      final summary = await lsp.request('saropa/bulkFixSummary', {});
+      expect((summary['files']! as List).single, endsWith('main.dart'));
+    });
+
+    test(
+      'a buffer restored unsaved via didOpen is skipped, not fixed',
+      () async {
+        // Regression: only didChange text was recorded, so a dirty buffer that
+        // arrived through didOpen (window reload) passed as saved.
+        lsp.send({
+          'method': 'textDocument/didOpen',
+          'params': {
+            'textDocument': {
+              'uri': mainUri,
+              'languageId': 'dart',
+              'version': 1,
+              'text': "// unsaved\nvoid f() {\n  print('a');\n}\n",
+            },
+          },
+        });
+        final result = await lsp.request('saropa/bulkFixCollect', {
+          'uris': [mainUri],
+        });
+        expect(result['candidates'], isEmpty);
+        final reasons = (result['skipped']! as List).map(
+          (s) => (s as Map)['reason'],
+        );
+        expect(reasons, isNotEmpty);
+        expect(reasons, everyElement('unsavedBuffer'));
+      },
+    );
+
+    test(
+      'codeAction re-analyzes a file changed on disk without didSave',
+      () async {
+        // Regression: cached diagnostics kept their old lines after an on-disk
+        // change (git checkout), so the fix landed on the wrong text.
+        final file = File(p.join(project, 'lib', 'main.dart'))
+          ..writeAsStringSync("// a\n// b\nvoid f() {\n  print('a');\n}\n");
+        // Force a distinct mtime even on coarse-grained file systems.
+        file.setLastModifiedSync(
+          DateTime.now().add(const Duration(minutes: 1)),
+        );
+        final actions = await lsp.requestList('textDocument/codeAction', {
+          'textDocument': {'uri': mainUri},
+          'range': {
+            'start': {'line': 3, 'character': 2},
+            'end': {'line': 3, 'character': 2},
+          },
+          'context': {'diagnostics': <Object?>[]},
+        });
+        final fix = actions.cast<Map>().firstWhere(
+          (a) => !(a['title'] as String).startsWith('Ignore'),
+        );
+        final changes = (fix['edit'] as Map)['documentChanges'] as List;
+        // Start lines of every edit (an import insertion may sit at line 0).
+        final lines = [
+          for (final change in changes)
+            for (final e in (change as Map)['edits'] as List)
+              (((e as Map)['range'] as Map)['start'] as Map)['line'],
+        ];
+        // The print() call is now on line 3 (0-based); the old cache said 1.
+        expect(lines, contains(3));
+        expect(lines, isNot(contains(1)));
+      },
+    );
+
+    test(
+      'collect returns the exact text every edited file was positioned on',
+      () async {
+        // Regression: the client could only snapshot after the batch returned,
+        // so a save during collection went unnoticed. The server now sends the
+        // text itself (no hash to collide or drift between Dart and TypeScript).
+        final result = await lsp.request('saropa/bulkFixCollect', {
+          'uris': [mainUri],
+          'rule': _rule,
+        });
+        final texts = (result['fileTexts']! as Map).cast<String, Object?>();
+        final disk = File(
+          p.join(project, 'lib', 'main.dart'),
+        ).readAsStringSync();
+        final mainText = texts.entries
+            .firstWhere((e) => e.key.endsWith('main.dart'))
+            .value;
+        expect(mainText, disk);
+        expect(result.containsKey('fileStamps'), isFalse);
+      },
+    );
+
+    test(
+      'a canceled summary answers with the request-canceled error',
+      () async {
+        _touch(project, "void f() {\n  print('b');\n}\n");
+        // Cancel queued before the request: the summary must see it at its
+        // first check instead of re-analyzing and answering normally.
+        const id = 900;
+        lsp.send({
+          'method': r'$/cancelRequest',
+          'params': {'id': id},
+        });
+        lsp.send({'id': id, 'method': 'saropa/bulkFixSummary', 'params': {}});
+        final reply = await lsp.response(id);
+        expect((reply['error']! as Map)['code'], -32800);
+        // The server keeps working: a fresh summary still answers.
+        final next = await lsp.request('saropa/bulkFixSummary', {});
+        expect(next['ready'], isTrue);
+      },
+    );
+
+    test(
+      'a deleted file is forgotten and its squiggles cleared on didClose',
+      () async {
+        // Regression: didClose kept the cache of a deleted or renamed file, so
+        // it stayed in every Fix All summary and in the Problems panel.
+        File(p.join(project, 'lib', 'main.dart')).deleteSync();
+        lsp.send({
+          'method': 'textDocument/didClose',
+          'params': {
+            'textDocument': {'uri': mainUri},
+          },
+        });
+        await lsp.waitForDiagnostics('main.dart', empty: true);
+        final summary = await lsp.request('saropa/bulkFixSummary', {});
+        expect(summary['files'], isEmpty);
+        expect(summary['analyzedFiles'], 0);
+      },
+    );
+
+    test('a file deleted without didClose leaves the summary', () async {
+      // Same leak through the summary's freshness check (git, terminal rm).
+      File(p.join(project, 'lib', 'main.dart')).deleteSync();
+      final summary = await lsp.request('saropa/bulkFixSummary', {});
+      expect(summary['files'], isEmpty);
+      await lsp.waitForDiagnostics('main.dart', empty: true);
+    });
+
+    test('summary re-analyzes a cached file changed on disk', () async {
+      // Regression: the summary skipped any cached file (and never checked
+      // the workspace scope), so it counted the findings of the old text.
+      final before = await lsp.request('saropa/bulkFixSummary', {});
+      final beforeCount = (before['byRule']! as Map)[_rule] as int;
+      _touch(project, "void f() {\n  print('a');\n  print('b');\n}\n");
+      final listed = await lsp.request('saropa/bulkFixSummary', {
+        'uris': [mainUri],
+      });
+      expect((listed['byRule']! as Map)[_rule], beforeCount + 1);
+      _touch(
+        project,
+        "void f() {\n  print('a');\n  print('b');\n  print('c');\n}\n",
+      );
+      final workspace = await lsp.request('saropa/bulkFixSummary', {});
+      expect((workspace['byRule']! as Map)[_rule], beforeCount + 2);
+      expect(workspace['failedFiles'], 0);
+    });
+
+    test('collect reports a file it has no analysis for as skipped', () async {
+      // Regression: a requested file with no cached analysis (deleted, failed
+      // or excluded since the summary) was silently omitted from the result.
+      File(p.join(project, 'lib', 'main.dart')).deleteSync();
+      final result = await lsp.request('saropa/bulkFixCollect', {
+        'uris': [mainUri],
+        'rule': _rule,
+      });
+      expect(result['candidates'], isEmpty);
+      final skip = (result['skipped']! as List).cast<Map>().single;
+      expect(skip['reason'], 'unresolved');
+      expect(skip['uri'] as String, endsWith('main.dart'));
+      expect(skip['line'], 0);
+    });
+
+    test(
+      'collect sends the analyzer text its edits were positioned on',
+      () async {
+        // Regression: fileTexts was a fresh disk read, so a change the analyzer
+        // had not seen matched the client's snapshot while the edits still
+        // belonged to the older text. The mtime is restored so the server's
+        // freshness check cannot notice the rewrite; only the text differs.
+        final file = File(p.join(project, 'lib', 'main.dart'));
+        final analyzed = file.readAsStringSync();
+        final mtime = file.lastModifiedSync();
+        file
+          ..writeAsStringSync("// pad\nvoid f() {\n  print('a');\n}\n")
+          ..setLastModifiedSync(mtime);
+        final result = await lsp.request('saropa/bulkFixCollect', {
+          'uris': [mainUri],
+          'rule': _rule,
+        });
+        final texts = (result['fileTexts']! as Map).cast<String, Object?>();
+        final sent = texts.entries.firstWhere(
+          (e) => e.key.endsWith('main.dart'),
+        );
+        expect(sent.value, analyzed);
+      },
+    );
+
+    test(
+      'a file deleted after close is cleared on the watcher event',
+      () async {
+        // Regression: a closed file deleted later sent no didClose, so its
+        // squiggles stayed in the Problems panel until a Fix All checked it.
+        lsp.send({
+          'method': 'textDocument/didClose',
+          'params': {
+            'textDocument': {'uri': mainUri},
+          },
+        });
+        File(p.join(project, 'lib', 'main.dart')).deleteSync();
+        lsp.send({
+          'method': 'workspace/didChangeWatchedFiles',
+          'params': {
+            'changes': [
+              {'uri': mainUri, 'type': 3},
+            ],
+          },
+        });
+        // Bounded: the old server ignored the notification and never cleared.
+        await lsp
+            .waitForDiagnostics('main.dart', empty: true)
+            .timeout(const Duration(seconds: 30));
+      },
+    );
+  });
 
   test(
     'a saved file with mixed CRLF/LF breaks is not read as unsaved',
@@ -206,28 +364,6 @@ void main() {
       });
       expect(result['candidates'], isNotEmpty);
       expect(result['skipped'], isEmpty);
-    },
-  );
-
-  test(
-    'collect returns the exact text every edited file was positioned on',
-    () async {
-      // Regression: the client could only snapshot after the batch returned,
-      // so a save during collection went unnoticed. The server now sends the
-      // text itself (no hash to collide or drift between Dart and TypeScript).
-      final lsp = await _Session.start(project);
-      await lsp.waitForDiagnostics('main.dart');
-      final result = await lsp.request('saropa/bulkFixCollect', {
-        'uris': [mainUri],
-        'rule': _rule,
-      });
-      final texts = (result['fileTexts']! as Map).cast<String, Object?>();
-      final disk = File(p.join(project, 'lib', 'main.dart')).readAsStringSync();
-      final mainText = texts.entries
-          .firstWhere((e) => e.key.endsWith('main.dart'))
-          .value;
-      expect(mainText, disk);
-      expect(result.containsKey('fileStamps'), isFalse);
     },
   );
 
@@ -250,77 +386,6 @@ void main() {
     final repaired = await lsp.request('saropa/bulkFixSummary', {});
     expect(repaired['failedFiles'], 0);
     expect((repaired['files']! as List).single, endsWith('main.dart'));
-  });
-
-  test('a canceled summary answers with the request-canceled error', () async {
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    _touch(project, "void f() {\n  print('b');\n}\n");
-    // Cancel queued before the request: the summary must see it at its
-    // first check instead of re-analyzing and answering normally.
-    const id = 900;
-    lsp.send({
-      'method': r'$/cancelRequest',
-      'params': {'id': id},
-    });
-    lsp.send({'id': id, 'method': 'saropa/bulkFixSummary', 'params': {}});
-    final reply = await lsp.response(id);
-    expect((reply['error']! as Map)['code'], -32800);
-    // The server keeps working: a fresh summary still answers.
-    final next = await lsp.request('saropa/bulkFixSummary', {});
-    expect(next['ready'], isTrue);
-  });
-
-  test(
-    'a deleted file is forgotten and its squiggles cleared on didClose',
-    () async {
-      // Regression: didClose kept the cache of a deleted or renamed file, so
-      // it stayed in every Fix All summary and in the Problems panel.
-      final lsp = await _Session.start(project);
-      await lsp.waitForDiagnostics('main.dart');
-      File(p.join(project, 'lib', 'main.dart')).deleteSync();
-      lsp.send({
-        'method': 'textDocument/didClose',
-        'params': {
-          'textDocument': {'uri': mainUri},
-        },
-      });
-      await lsp.waitForDiagnostics('main.dart', empty: true);
-      final summary = await lsp.request('saropa/bulkFixSummary', {});
-      expect(summary['files'], isEmpty);
-      expect(summary['analyzedFiles'], 0);
-    },
-  );
-
-  test('a file deleted without didClose leaves the summary', () async {
-    // Same leak through the summary's freshness check (git, terminal rm).
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    File(p.join(project, 'lib', 'main.dart')).deleteSync();
-    final summary = await lsp.request('saropa/bulkFixSummary', {});
-    expect(summary['files'], isEmpty);
-    await lsp.waitForDiagnostics('main.dart', empty: true);
-  });
-
-  test('summary re-analyzes a cached file changed on disk', () async {
-    // Regression: the summary skipped any cached file (and never checked
-    // the workspace scope), so it counted the findings of the old text.
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    final before = await lsp.request('saropa/bulkFixSummary', {});
-    final beforeCount = (before['byRule']! as Map)[_rule] as int;
-    _touch(project, "void f() {\n  print('a');\n  print('b');\n}\n");
-    final listed = await lsp.request('saropa/bulkFixSummary', {
-      'uris': [mainUri],
-    });
-    expect((listed['byRule']! as Map)[_rule], beforeCount + 1);
-    _touch(
-      project,
-      "void f() {\n  print('a');\n  print('b');\n  print('c');\n}\n",
-    );
-    final workspace = await lsp.request('saropa/bulkFixSummary', {});
-    expect((workspace['byRule']! as Map)[_rule], beforeCount + 2);
-    expect(workspace['failedFiles'], 0);
   });
 
   test(
@@ -351,23 +416,6 @@ void main() {
           .timeout(const Duration(seconds: 60));
     },
   );
-
-  test('collect reports a file it has no analysis for as skipped', () async {
-    // Regression: a requested file with no cached analysis (deleted, failed
-    // or excluded since the summary) was silently omitted from the result.
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    File(p.join(project, 'lib', 'main.dart')).deleteSync();
-    final result = await lsp.request('saropa/bulkFixCollect', {
-      'uris': [mainUri],
-      'rule': _rule,
-    });
-    expect(result['candidates'], isEmpty);
-    final skip = (result['skipped']! as List).cast<Map>().single;
-    expect(skip['reason'], 'unresolved');
-    expect(skip['uri'] as String, endsWith('main.dart'));
-    expect(skip['line'], 0);
-  });
 
   test('a closed file outside the workspace scan leaves Fix All', () async {
     // Regression: didClose kept the cache of a file the workspace scan never
@@ -406,57 +454,6 @@ void main() {
         .timeout(const Duration(seconds: 60));
     final closed = await lsp.request('saropa/bulkFixSummary', {});
     expect((closed['files']! as List).single, endsWith('main.dart'));
-  });
-
-  test(
-    'collect sends the analyzer text its edits were positioned on',
-    () async {
-      // Regression: fileTexts was a fresh disk read, so a change the analyzer
-      // had not seen matched the client's snapshot while the edits still
-      // belonged to the older text. The mtime is restored so the server's
-      // freshness check cannot notice the rewrite; only the text differs.
-      final lsp = await _Session.start(project);
-      await lsp.waitForDiagnostics('main.dart');
-      final file = File(p.join(project, 'lib', 'main.dart'));
-      final analyzed = file.readAsStringSync();
-      final mtime = file.lastModifiedSync();
-      file
-        ..writeAsStringSync("// pad\nvoid f() {\n  print('a');\n}\n")
-        ..setLastModifiedSync(mtime);
-      final result = await lsp.request('saropa/bulkFixCollect', {
-        'uris': [mainUri],
-        'rule': _rule,
-      });
-      final texts = (result['fileTexts']! as Map).cast<String, Object?>();
-      final sent = texts.entries.firstWhere((e) => e.key.endsWith('main.dart'));
-      expect(sent.value, analyzed);
-    },
-  );
-
-  test('a file deleted after close is cleared on the watcher event', () async {
-    // Regression: a closed file deleted later sent no didClose, so its
-    // squiggles stayed in the Problems panel until a Fix All checked it.
-    final lsp = await _Session.start(project);
-    await lsp.waitForDiagnostics('main.dart');
-    lsp.send({
-      'method': 'textDocument/didClose',
-      'params': {
-        'textDocument': {'uri': mainUri},
-      },
-    });
-    File(p.join(project, 'lib', 'main.dart')).deleteSync();
-    lsp.send({
-      'method': 'workspace/didChangeWatchedFiles',
-      'params': {
-        'changes': [
-          {'uri': mainUri, 'type': 3},
-        ],
-      },
-    });
-    // Bounded: the old server ignored the notification and never cleared.
-    await lsp
-        .waitForDiagnostics('main.dart', empty: true)
-        .timeout(const Duration(seconds: 30));
   });
 
   test('a request whose handler throws still gets an error response', () async {
