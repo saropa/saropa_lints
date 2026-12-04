@@ -208,8 +208,10 @@ void _falsePositive2() {
 // DevTools console) that is purpose-built to carry a stackTrace field —
 // it never renders to end-user-visible UI, so it is not the leak this
 // rule targets. Distinguished from the same-named local `log()` helper
-// below (still flagged in `_bad3`) by resolving the call's library URI.
-// See bugs/avoid_stack_trace_in_production_false_positive_cli_tool.md.
+// below (still flagged in `_bad3`) by the call's library URI when resolved,
+// and by the import prefix when unresolved.
+// See plans/history/2026.09/2026.09.05/avoid_stack_trace_in_production_false_positive_cli_tool.md
+// and plans/history/2026.12/2026.12.03/avoid_stack_trace_in_production_false_positive_unresolved_developer_log.md.
 void _falsePositive3() {
   try {
     fetchData();

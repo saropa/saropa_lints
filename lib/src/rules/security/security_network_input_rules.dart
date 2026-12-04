@@ -14,6 +14,8 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 
 import '../../catch_body_logging_utils.dart';
+// Unresolved-scan fallback for recognizing dart:developer's log().
+import '../../developer_log_binding_utils.dart';
 import '../../parameter_reference_utils.dart';
 import '../../platform_path_utils.dart';
 import '../../saropa_lint_rule.dart';
@@ -5108,31 +5110,27 @@ class RequireCatchLoggingRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// require_secure_storage_error_handling
+// avoid_stack_trace_in_production
 // =============================================================================
 
-/// Secure storage operations can fail and need error handling.
+/// Stack traces must not reach user-visible output.
 ///
-/// Since: v4.1.5 | Updated: v4.13.0 | Rule version: v3
+/// Rule version: v2
 ///
-/// Secure storage may fail on some devices due to:
-/// - Biometric unavailable
-/// - Device not secure
-/// - Storage corrupted
-/// - Permission issues
+/// `dart:developer`'s `log()` is exempt. With type resolution the exemption
+/// follows the called element; without it (the default scan) it follows the
+/// file's imports and declarations.
 ///
 /// **BAD:**
 /// ```dart
-/// final value = await secureStorage.read(key: 'token');
+/// print(stackTrace);
 /// ```
 ///
 /// **GOOD:**
 /// ```dart
-/// try {
-///   final value = await secureStorage.read(key: 'token');
-/// } on PlatformException catch (e) {
-///   // Handle storage failure
-/// }
+/// import 'dart:developer' as developer;
+///
+/// developer.log('Failed', error: e, stackTrace: stackTrace);
 /// ```
 class AvoidStackTraceInProductionRule extends SaropaLintRule {
   AvoidStackTraceInProductionRule() : super(code: _code);
@@ -5163,7 +5161,7 @@ class AvoidStackTraceInProductionRule extends SaropaLintRule {
         'package versions, and line numbers that leak implementation details '
         'to users and potential attackers. This violates OWASP M10 '
         '(Extraneous Functionality) and aids in crafting targeted exploits '
-        'against your application architecture. {v1}',
+        'against your application architecture. {v2}',
     correctionMessage:
         'Send stack traces to a crash reporter (Crashlytics, Sentry) '
         'instead of displaying them. Guard debug output with kDebugMode.',
@@ -5210,11 +5208,7 @@ class AvoidStackTraceInProductionRule extends SaropaLintRule {
       // the "user-visible output" leak this rule targets. A same-named
       // local `log()` (e.g. a custom logger) still falls through and is
       // checked normally.
-      if (methodName == 'log' &&
-          node.methodName.element?.library?.uri.toString() ==
-              'dart:developer') {
-        return;
-      }
+      if (methodName == 'log' && _isDartDeveloperLog(node)) return;
 
       // Check if any argument references a stack trace
       if (!_hasStackTraceArg(node.argumentList)) return;
@@ -5241,6 +5235,17 @@ class AvoidStackTraceInProductionRule extends SaropaLintRule {
 
       reporter.atNode(node);
     });
+  }
+
+  /// Whether [node], a call named `log`, targets `dart:developer`.
+  ///
+  /// A resolved element is authoritative. Unresolved passes have none, which
+  /// previously dropped the exemption and reported every `stackTrace:`
+  /// argument, so the binding is then read from the file's syntax instead.
+  bool _isDartDeveloperLog(MethodInvocation node) {
+    final Element? element = node.methodName.element;
+    if (element == null) return isSyntacticDartDeveloperLog(node);
+    return element.library?.uri.toString() == 'dart:developer';
   }
 
   bool _hasStackTraceArg(ArgumentList argList) {

@@ -90,6 +90,7 @@ Two rules that reported correct code are fixed, and left/right alignment finding
 
 - `require_field_dispose` no longer reports `MenuController` or `OverlayPortalController` fields, which have no `dispose()` method to call; no action required.
 - `prefer_single_container` no longer reports widget pairs that one `Container` cannot reproduce (such as `Align` wrapping `SizedBox`), and highlights only the outer widget name; no action required.
+- `avoid_stack_trace_in_production` no longer reports `dart:developer`'s `log()` in scans without type resolution (the default scan), so results match a resolved scan; no action required.
 - Language server: quick fixes no longer go missing on Windows for files reported by the startup workspace scan; no action required.
 - `awesome_notifications_missing_pragma_annotation` and `awesome_notifications_non_static_listener` never reported anything and now do, so expect new warnings; annotate static handlers and make instance handlers static or top-level.
 - `avoid_border_all` now reports in type-resolved analysis, where it previously stayed silent, so expect new findings; apply the quick fix or suppress the rule.
