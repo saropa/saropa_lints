@@ -19,6 +19,7 @@ Copyright: (c) 2025-2026 Saropa
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -28,6 +29,7 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple
 
 
@@ -283,12 +285,83 @@ def extension_version_sync_error(
     return None
 
 
-def check_manifest_nls_keys(project_dir: Path) -> bool:
+def _load_english_manifest() -> ModuleType:
+    """Import extension/scripts/i18n/english_manifest.py by file path.
+
+    That folder is not a package on sys.path. It is loaded from this checkout;
+    the extension root to inspect is passed to its functions, so tests can
+    point them at a fixture. Stdlib only: no MT engine or cache is imported.
+    """
+    path = (Path(__file__).resolve().parents[2]
+            / "extension" / "scripts" / "i18n" / "english_manifest.py")
+    spec = importlib.util.spec_from_file_location("english_manifest", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _english_copy_drift(ext_dir: Path) -> list[str]:
+    """Names of out-of-sync English manifest copies; empty if undeterminable."""
+    try:
+        return _load_english_manifest().english_manifest_drift(ext_dir)
+    # A broken manifest or locale list is a different failure: the verifier has
+    # already printed it, so fall back to the plain prompt instead of crashing.
+    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+        print_warning(f"Could not check the English manifest copies: {exc}")
+        return []
+
+
+def _sync_english_copies(ext_dir: Path) -> None:
+    """Copy package.nls.json over the drifted copies and name each file written."""
+    try:
+        written = _load_english_manifest().sync_english_manifests(ext_dir)
+    # E.g. a locked or read-only file: report it and let the check run again.
+    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+        print_warning(f"Sync failed: {exc}")
+        return
+    for name in written:
+        print_success(f"Wrote {name} (English copy)")
+
+
+def _prompt_manifest_failure(ext_dir: Path, offer_sync: bool) -> bool:
+    """Ask what to do after a failed manifest check; True means run it again.
+
+    Sync is offered only when an English copy is out of sync and *offer_sync*
+    is set. It is False for an already built .vsix: syncing would make the check
+    pass on the checkout while the archive still ships the stale copy.
+    Every prompt defaults to Abort, including in non-interactive mode, so
+    unattended input cannot loop forever or rewrite files. No Ignore choice.
+    """
+    drifted = _english_copy_drift(ext_dir)
+    can_sync = offer_sync and bool(drifted)
+    if drifted and not offer_sync:
+        print_warning(
+            "English manifest copies are out of sync, and the .vsix is already "
+            f"built. Run: {_load_english_manifest().SYNC_COMMAND} "
+            "then repackage the .vsix (mode 6)."
+        )
+    prompt = ("  [S]ync English copies / [R]etry / [A]bort [s/r/A]: "
+              if can_sync else "  Retry after fixing? [r/A]: ")
+    try:
+        raw = safe_input(prompt, "a").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    if can_sync and raw.startswith("s"):
+        _sync_english_copies(ext_dir)
+        # The verifier decides whether the sync fixed everything.
+        return True
+    return raw.startswith("r")
+
+
+def check_manifest_nls_keys(project_dir: Path, *, offer_sync: bool = False) -> bool:
     """Blocking manifest key check; True when publishing may continue.
 
     Runs verify-manifest-nls-keys.mjs on its own because a broken manifest ships
     a literal %key% in the VS Code UI. It must not be folded into the locale
-    catalog report below, which only warns. No "ignore" choice: Retry or Abort.
+    catalog report below, which only warns. No "ignore" choice. *offer_sync*
+    is for packaging, where rewriting the English copies still reaches the .vsix.
     """
     ext_dir = _extension_dir(project_dir)
     script = ext_dir / "scripts" / "verify-manifest-nls-keys.mjs"
@@ -303,12 +376,7 @@ def check_manifest_nls_keys(project_dir: Path) -> bool:
         if r.returncode == 0:
             return True
         print_warning("Manifest NLS key check FAILED; the problems are listed above.")
-        try:
-            # Empty input aborts, so unattended input cannot loop forever.
-            raw = safe_input("  Retry after fixing? [r/A]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            return False
-        if not raw.startswith("r"):
+        if not _prompt_manifest_failure(ext_dir, offer_sync):
             return False
 
 
@@ -842,7 +910,8 @@ def prepare_extension_package(project_dir: Path, version: str) -> bool:
     Marketplace (see extension_version_for's docstring).
     """
     # First, so an abort leaves package.json, changelog and README untouched.
-    if not check_manifest_nls_keys(project_dir):
+    # Sync may be offered here because the .vsix is built after this check.
+    if not check_manifest_nls_keys(project_dir, offer_sync=True):
         return False
     # Warnings only, so there is no result to check.
     report_locale_catalog_findings(project_dir)

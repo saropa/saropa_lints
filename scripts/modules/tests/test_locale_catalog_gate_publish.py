@@ -4,6 +4,7 @@ Subprocess and prompt are mocked, so nothing here runs a real check.
 """
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -184,6 +185,63 @@ class TestManifestCheck(unittest.TestCase):
 
     def test_retry_runs_the_check_again(self) -> None:
         self.assertTrue(self._check([1, 0], ["r"]))
+
+    def _drifted_check(
+        self, codes: list[int], answers: list[str], offer_sync: bool = True,
+    ) -> tuple[bool, str, mock.Mock, mock.Mock]:
+        """Run the check on a fixture extension whose zh-tw copy is stale.
+
+        Returns (result, copy text afterwards, prompt mock, warning mock).
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ext = Path(td) / "extension"
+            (ext / "scripts" / "i18n").mkdir(parents=True)
+            (ext / "scripts" / "i18n" / "english_manifest_locales.json").write_text(
+                json.dumps({"locales": ["zh-tw"]}), encoding="utf-8")
+            (ext / "package.nls.json").write_text('{"a": "new"}', encoding="utf-8")
+            copy = ext / "package.nls.zh-tw.json"
+            copy.write_text('{"a": "old"}', encoding="utf-8")
+            with mock.patch.object(ep, "run_command", side_effect=[_result(c) for c in codes]), \
+                    mock.patch.object(ep, "safe_input", side_effect=answers) as prompt, \
+                    mock.patch.object(ep, "print_success"), \
+                    mock.patch.object(ep, "print_warning") as warn:
+                result = ep.check_manifest_nls_keys(Path(td), offer_sync=offer_sync)
+            return result, copy.read_text(encoding="utf-8"), prompt, warn
+
+    def test_sync_rewrites_the_copy_and_runs_the_check_again(self) -> None:
+        result, text, prompt, _ = self._drifted_check([1, 0], ["s"])
+        self.assertTrue(result)
+        self.assertEqual(text, '{"a": "new"}')
+        self.assertIn("[S]ync", prompt.call_args.args[0])
+
+    def test_remaining_failure_after_sync_gets_the_plain_prompt(self) -> None:
+        result, _, prompt, _ = self._drifted_check([1, 1], ["s", ""])
+        self.assertFalse(result)
+        self.assertNotIn("[S]ync", prompt.call_args.args[0])
+
+    def test_sync_prompt_defaults_to_abort(self) -> None:
+        result, text, prompt, _ = self._drifted_check([1], [""])
+        self.assertFalse(result)
+        self.assertEqual(text, '{"a": "old"}')
+        # The second argument is what non-interactive mode answers with.
+        self.assertEqual(prompt.call_args.args[1], "a")
+
+    def test_sync_prompt_has_no_ignore(self) -> None:
+        result, text, _, _ = self._drifted_check([1], ["i"])
+        self.assertFalse(result)
+        self.assertEqual(text, '{"a": "old"}')
+
+    def test_built_vsix_gets_no_sync_and_is_told_to_repackage(self) -> None:
+        result, text, prompt, warn = self._drifted_check([1], ["s"], offer_sync=False)
+        self.assertFalse(result)
+        self.assertEqual(text, '{"a": "old"}')
+        self.assertNotIn("[S]ync", prompt.call_args.args[0])
+        self.assertIn("repackage", warn.call_args.args[0])
+
+    def test_only_packaging_offers_sync(self) -> None:
+        with mock.patch.object(ep, "check_manifest_nls_keys", return_value=False) as check:
+            ep.prepare_extension_package(Path("unused"), "1.2.3")
+        self.assertTrue(check.call_args.kwargs["offer_sync"])
 
     def test_failed_check_stops_before_any_file_is_written(self) -> None:
         with mock.patch.object(ep, "check_manifest_nls_keys", return_value=False), \
