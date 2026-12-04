@@ -403,5 +403,9 @@
   "config.property.scan.maxIssues.markdownDescription": "Maximum non-error issues a scan reports. **0** (default) reports everything; errors are never capped. Set a number only if the Problems panel becomes slow on a very large project. Does not affect the analyzer plugin's own `max_issues` limit (set that in `analysis_options_custom.yaml`).",
   "config.property.scan.notifyOnPressure.markdownDescription": "Show a notification, with one-click fixes, when a scan slows itself down or a heavy scan is skipped because the computer is low on memory.",
   "config.property.packageVibrancy.registries.name.description": "Display name for this registry",
-  "config.property.packageVibrancy.registries.packages.description": "Package names hosted on this registry"
+  "config.property.packageVibrancy.registries.packages.description": "Package names hosted on this registry",
+  "command.runConfigAudit.title": "Saropa Lints: Check Config Files",
+  "command.runConfigAuditAllFolders.title": "Saropa Lints: Re-check Config Files in All Folders",
+  "config.property.configAudit.enabled.markdownDescription": "When **on** (default), **Check Config Files** audits `.vscode/settings.json`, `.vscode/launch.json` and the project's ARB files with `dart run saropa_lints:config_audit` and shows the findings in the Problems panel, with quick fixes where the change is safe. Turning it off clears those findings.",
+  "config.property.configAudit.runOnSave.markdownDescription": "When **on** (default), saving one of the audited files re-runs the config audit, but only after **Check Config Files** has run once in this window. Saves are grouped and runs never overlap; a run takes several seconds on a large project and shows its progress in the status bar."
 }

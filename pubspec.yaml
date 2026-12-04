@@ -73,6 +73,11 @@ executables:
   # review, dismiss, done). Same dispatcher as `saropa_lints package-api`,
   # exposed directly so other tools can call `saropa_lints:package_api`.
   package_api: package_api
+  # Config audit: .vscode settings/launch files and ARB localization files
+  # (misplaced Dart launch properties, duplicate keys, legacy extension
+  # settings, redundant exclude globs, ARB encoding/ICU health). Read-only;
+  # its JSON output is what the VS Code extension consumes.
+  config_audit: config_audit
 
 # Dart SDK constraint (pure Dart package; Flutter topic tag provides discoverability)
 environment:

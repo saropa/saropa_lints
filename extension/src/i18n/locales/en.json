@@ -3525,5 +3525,124 @@
       "fixes": "Fixes ({count})",
       "usedAt": "Used at"
     }
+  },
+  "configAudit": {
+    "progress": {
+      "title": "Checking config files…",
+      "elapsed": "{seconds}s elapsed"
+    },
+    "notify": {
+      "clean": "Config audit: no problems found in {files} file(s).",
+      "found": "Config audit: {total} finding(s) in {files} file(s): {errors} error(s), {warnings} warning(s), {infos} info. {fixable} can be fixed from the light bulb.",
+      "statusClean": "Config audit: no problems",
+      "statusFound": "Config audit: {total} finding(s), see Problems",
+      "queued": "A config audit is already running; this one starts when it finishes.",
+      "cancelled": "Config audit canceled.",
+      "disabled": "The config audit is turned off in settings (Saropa Lints › Config Audit: Enabled).",
+      "fixApplied": "Config audit fix applied. Other fixes in this file return after the next audit run.",
+      "fixStale": "The file changed after the config audit ran, so the fix was not applied. Run the audit again for current fixes.",
+      "fixDependencyStale": "{file} changed after the config audit ran, and this fix depends on it, so the fix was not applied. Run the audit again for current fixes.",
+      "fixFailed": "The config audit fix could not be applied to the file.",
+      "skippedFiles": "Config audit could not check {count} file(s): {files}. See the Output panel for the reasons.",
+      "statusSkipped": "Config audit: {total} finding(s); not checked: {files}",
+      "saveRunSkipped": "Config audit not re-run: {reason}",
+      "unsavedFiles": "{count} audited file(s) have unsaved changes. The config audit reads files from disk, so save them first.",
+      "notRunUnsaved": "Config audit not run: audited files have unsaved changes.",
+      "saveFailed": "Config audit not run: {count} audited file(s) could not be saved.",
+      "savePartial": "{failed} of {total} audited file(s) could not be saved. The config audit checks the files as they are on disk.",
+      "inFolder": "{folder}: {message}",
+      "notRunNoFolder": "Config audit not run: no folder was chosen.",
+      "discardedRemoved": "Config audit results for {folder} were discarded because the folder left the workspace.",
+      "discardedDisabled": "Config audit results were discarded because the config audit was turned off.",
+      "notRunDisabled": "Config audit not run: it was turned off in settings.",
+      "notRunRemoved": "Config audit not run for {folder}: the folder left the workspace."
+    },
+    "error": {
+      "noWorkspace": "No Dart/Flutter workspace found. Open a project with pubspec.yaml first.",
+      "missingDep": "Add saropa_lints to pubspec.yaml before running the config audit.",
+      "failed": "Config audit failed: {message}",
+      "badOutput": "The config audit output could not be read. See the Output panel.",
+      "unsafePath": "the project path cannot be passed safely to the shell",
+      "runError": "Config audit stopped unexpectedly: {message}"
+    },
+    "action": {
+      "showProblems": "Show Problems",
+      "showOutput": "Show Output",
+      "openSettings": "Open Settings",
+      "rerun": "Run Config Audit",
+      "saveAndRun": "Save and Run"
+    },
+    "quickFix": {
+      "rerun": "Run the config audit again (file changed since the last run)"
+    },
+    "pick": {
+      "placeholder": "Choose the folder whose config files to check",
+      "outsideProject": "{file} is not inside a Dart project, so no audit checks it. Choose a folder to check instead"
+    },
+    "sidebar": {
+      "label": "Check config files",
+      "description": "VS Code settings, launch and ARB files",
+      "allFoldersLabel": "Re-check all folders",
+      "allFoldersDescription": "Config files in {count} projects"
+    },
+    "batch": {
+      "progressTitle": "Re-checking config files in all folders",
+      "progress": "{done} of {total} projects checked",
+      "cancelling": "Canceling: stopping the project being checked…",
+      "alreadyRunning": "Re-check all folders is already running. Cancel it or wait for its summary before starting another.",
+      "summary": "Config audit re-checked {checked} of {total} project(s), {findings} finding(s): {folders}.",
+      "summaryNone": "Config audit re-checked none of {total} project(s).",
+      "withFailed": "{summary} Failed: {folders}. See the Output panel.",
+      "withNotRun": "{summary} Not checked: {folders}.",
+      "folderCount": "{folder} ({count})",
+      "folderCountSkipped": "{folder} ({count}; {skipped} file(s) could not be checked)",
+      "notRunItem": "{folder} ({reason})",
+      "reason": {
+        "cancelled": "canceled",
+        "disabled": "config audit turned off",
+        "removed": "folder left the workspace"
+      },
+      "output": {
+        "header": "Config audit, all folders: {checked} of {total} project(s) re-checked, {findings} finding(s).",
+        "checked": "  {folder}: {count} finding(s)",
+        "checkedSkipped": "  {folder}: {count} finding(s); {skipped} file(s) could not be checked",
+        "failed": "  {folder}: failed: {message}",
+        "notRun": "  {folder}: not checked ({reason})",
+        "noProject": "  {folder}: no Dart project (pubspec.yaml) found, not checked"
+      }
+    },
+    "output": {
+      "header": "Config audit: {files} file(s) scanned, {total} finding(s).",
+      "byCheck": "  {check}: {count}",
+      "skipped": "  Skipped {file}: {reason}"
+    },
+    "arbHealth": {
+      "missingOther": "Message '{key}': the {kind} on '{argument}' has no 'other' part; ICU requires 'other' as the fallback.",
+      "overriddenPluralPart": "Message '{key}': plural part '{part}' is overridden by the later part '{laterPart}' and never used.",
+      "invalidJson": "Invalid JSON: {detail}.",
+      "invalidUtf8": "File is not valid UTF-8 (decoding fails at byte offset {byteOffset}); ARB files must be UTF-8.",
+      "replacementCharacter": "Message '{key}' contains U+FFFD (replacement character), a sign the text was mis-decoded.",
+      "placeholderUnknown": "Message '{key}' uses placeholder(s) not in the template message: {placeholders}.",
+      "placeholderMissing": "Message '{key}' does not use template placeholder(s): {placeholders}."
+    },
+    "duplicateJsonKeys": {
+      "shadowedDifferent": "Duplicate key '{key}' is overridden by the copy on line {winnerLine}, which has a different value.",
+      "shadowedSame": "Duplicate key '{key}' repeats the copy on line {winnerLine} with the same value.",
+      "fixRemove": "Remove the overridden copy of '{key}'"
+    },
+    "misplacedDartLaunchSetting": {
+      "remove": "'{property}' is not declared by the Dart-Code launch configuration schema (checked against Dart-Code {schemaVersion}); remove it from this configuration.",
+      "move": "'{property}' is not declared by the Dart-Code launch configuration schema (checked against Dart-Code {schemaVersion}); set '{setting}' in .vscode/settings.json instead.",
+      "fixRemove": "Remove '{property}' from this launch configuration"
+    },
+    "conflictingNamespaces": {
+      "different": "Legacy setting '{legacyKey}' is left next to '{currentKey}' with a different value; edit the current key and remove the legacy one.",
+      "same": "Legacy setting '{legacyKey}' duplicates '{currentKey}' with the same value and can be removed.",
+      "fixRemove": "Remove legacy setting '{legacyKey}'"
+    },
+    "redundantExcludeGlob": {
+      "covered": "'{glob}' in {setting} is already covered by '{coveredBy}'.",
+      "fixRemove": "Remove '{glob}' from {setting}"
+    }
   }
 }

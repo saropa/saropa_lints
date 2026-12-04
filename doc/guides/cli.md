@@ -14,6 +14,7 @@ dart run saropa_lints:baseline      # Generate/update a violation baseline
 dart run saropa_lints:rule_count    # Live rule count per tier
 dart run saropa_lints:project_health  # File/folder size map (bytes + LOC)
 dart run saropa_lints audit           # Full audit (all rules, SARIF output)
+dart run saropa_lints:config_audit    # VS Code settings/launch + ARB file checks
 ```
 
 ---
@@ -298,6 +299,45 @@ Walk a Dart project and report file/folder size (bytes + LOC split into code/com
 dart run saropa_lints:project_health
 dart run saropa_lints:project_health --help
 ```
+
+---
+
+## config_audit
+
+Checks files the Dart analyzer never reads: `.vscode/settings.json`, `.vscode/launch.json` and the project's ARB files (found through `l10n.yaml` `arb-dir`, then `lib/l10n`, then `l10n/`). Read-only; it never edits the project.
+
+```bash
+dart run saropa_lints:config_audit
+dart run saropa_lints:config_audit --path ../my_app --output json
+dart run saropa_lints:config_audit --disable redundant_exclude_glob,arb_icu_and_encoding_health
+dart run saropa_lints:config_audit --list-checks
+```
+
+| Check | Finds |
+|---|---|
+| `misplaced_dart_launch_setting` | `evaluateGettersInDebugViews`, `evaluateToStringInDebugViews`, `debugExternalPackageLibraries` (use `dart.*` in `settings.json`) and `sendLogsToClient` (remove) in `"type": "dart"` launch configurations; the Dart-Code 3.148.0 launch schema does not declare them |
+| `duplicate_json_keys` | Repeated keys in any object of `settings.json` / `launch.json` (the last copy wins) |
+| `conflicting_extension_setting_namespaces` | Legacy `saropaLogCapture.*` settings next to their `saropaCapture.*` replacement, and whether the values differ |
+| `redundant_exclude_glob` | `files.watcherExclude` / `files.exclude` / `search.exclude` entries provably covered by a broader `true` entry in the same map; skipped when a `false` or `{"when": ...}` entry may overlap |
+| `arb_icu_and_encoding_health` | Invalid UTF-8, invalid JSON, U+FFFD, plural/select without `other`, plural parts gen-l10n overrides (`=1` with `one`), placeholders that differ from the template ARB in the same folder |
+
+Disable checks per project in `analysis_options_custom.yaml`:
+
+```yaml
+config_audit:
+  disabled_checks:
+    - redundant_exclude_glob
+```
+
+ARB messages are read with the project's `l10n.yaml` `use-escaping` and `relax-syntax` settings, as `flutter gen-l10n` reads them, so quoted or relaxed braces are not reported as placeholders; a message the reader cannot interpret exactly as gen-l10n does is skipped, not reported.
+
+`--output json` prints `schemaVersion` 1.1.0: each finding has `checkId`, `severity`, `file`, 1-based `line`/`column`/`endLine`/`endColumn`, `offset`/`length` (UTF-16, BOM excluded), `messageKey`, English `message`, `args` for localization, and an optional `fix` with text edits that are safe to apply and `dependsOn`, the other files the fix is safe only while unchanged. `fileFingerprints` (added in 1.1.0) maps each parsed `.vscode` file to a fingerprint of the exact text the audit read (`utf16-fnv1a32:<length>:<hex>`), so a consumer can confirm a `dependsOn` file still holds that text before applying a fix. `skippedFiles` lists files and folders that were not audited (invalid JSONC, unreadable) with the reason. Full schema: `lib/src/cli/config_audit/audit_finding.dart`.
+
+`--path` accepts relative paths, including `../my_app`; they are resolved against the current folder.
+
+Exit codes: 0 = no findings, 1 = findings, 2 = usage, path or I/O error, 3 = no findings but some files could not be read or parsed (see `skippedFiles`).
+
+In VS Code, the Saropa Lints extension runs this check from **Check Config Files** (Actions sidebar, or the editor title bar of an audited file) and shows the findings in the Problems panel with the safe fixes as quick fixes. Files it could not check are named in a warning. In a multi-root workspace it audits the project of the clicked or active file, and **Re-check Config Files in All Folders** (an Actions row, **Re-check all folders**, when there are two or more Dart projects) audits every project in turn with one save prompt, cancellable "N of M" progress and one per-folder summary; per-project details go to the Output panel. Settings: `saropaLints.configAudit.enabled` and `saropaLints.configAudit.runOnSave`.
 
 ---
 

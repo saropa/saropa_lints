@@ -23,7 +23,7 @@ Future<UnusedL10nResult> analyzeUnusedL10n({
   required String projectPath,
   String? arbDirOverride,
 }) async {
-  final arbPaths = _discoverArbPaths(projectPath, arbDirOverride);
+  final arbPaths = discoverArbPaths(projectPath, arbDirOverride);
   if (arbPaths.isEmpty) {
     return const UnusedL10nResult(arbPaths: [], unusedKeys: []);
   }
@@ -54,42 +54,93 @@ Future<UnusedL10nResult> analyzeUnusedL10n({
   );
 }
 
+/// Told about a folder that could not be listed: its [path] and the [reason].
+typedef ArbSkipHandler = void Function(String path, String reason);
+
+/// Default [ArbSkipHandler]: a stderr note, so a skipped folder is never silent.
+void _warnSkippedFolder(String path, String reason) =>
+    stderr.writeln('l10n: skipped unreadable folder $path: $reason');
+
 /// Resolves `.arb` paths from an override, `l10n.yaml`, or conventional folders under [projectPath].
-List<String> _discoverArbPaths(String projectPath, String? override) {
-  if (override != null && override.isNotEmpty) {
+///
+/// Public so `config_audit`'s ARB health check finds exactly the same files
+/// as `cross_file unused-l10n`; one discovery rule for both tools. A folder
+/// that cannot be listed is reported to [onSkipped] and passed over.
+List<String> discoverArbPaths(
+  String projectPath,
+  String? override, [
+  ArbSkipHandler onSkipped = _warnSkippedFolder,
+]) {
+  if (override != null && override.trim().isNotEmpty) {
     final dir = Directory(p.normalize(p.join(projectPath, override)));
-    if (dir.existsSync()) {
-      return dir
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.arb'))
-          .map((f) => f.path)
-          .toList();
-    }
+    if (dir.existsSync()) return listArbFilesUnder(dir, onSkipped);
   }
-  final l10nYaml = File(p.join(projectPath, 'l10n.yaml'));
-  if (l10nYaml.existsSync()) {
-    try {
-      final doc = loadYaml(l10nYaml.readAsStringSync());
-      if (doc is YamlMap) {
-        final arbDir = doc['arb-dir'] ?? doc['arb_dir'];
-        if (arbDir is String) {
-          return _discoverArbPaths(projectPath, arbDir);
-        }
-      }
-    } on Object catch (e) {
-      stderr.writeln('cross_file unused-l10n: skipped malformed l10n.yaml: $e');
-    }
-  }
+  final String? arbDir = _l10nYamlArbDir(projectPath);
+  if (arbDir != null) return discoverArbPaths(projectPath, arbDir, onSkipped);
   final candidates = [
     Directory(p.join(projectPath, 'lib', 'l10n')),
     Directory(p.join(projectPath, 'l10n')),
   ];
   final out = <String>[];
   for (final dir in candidates) {
-    if (!dir.existsSync()) continue;
-    for (final e in dir.listSync(recursive: true)) {
-      if (e is File && e.path.endsWith('.arb')) out.add(e.path);
+    if (dir.existsSync()) out.addAll(listArbFilesUnder(dir, onSkipped));
+  }
+  return out;
+}
+
+/// The `l10n.yaml` `arb-dir` under [projectPath] when it names an existing
+/// folder, else null (no file, malformed file, empty or missing folder).
+///
+/// Recursing on this value is only safe when it is non-empty and exists:
+/// a missing `arb-dir` used to fall through to the same l10n.yaml branch and
+/// recurse forever (stack overflow), and an empty one (`arb-dir: ""`) joined
+/// to the project folder itself, which exists, and did the same. Both now
+/// fall back to the conventional candidates, as gen-l10n's default does.
+String? _l10nYamlArbDir(String projectPath) {
+  final l10nYaml = File(p.join(projectPath, 'l10n.yaml'));
+  if (!l10nYaml.existsSync()) return null;
+  try {
+    final doc = loadYaml(l10nYaml.readAsStringSync());
+    if (doc is! YamlMap) return null;
+    final arbDir = doc['arb-dir'] ?? doc['arb_dir'];
+    if (arbDir is! String || arbDir.trim().isEmpty) return null;
+    final exists = Directory(
+      p.normalize(p.join(projectPath, arbDir)),
+    ).existsSync();
+    return exists ? arbDir : null;
+  } on Object catch (e) {
+    stderr.writeln('cross_file unused-l10n: skipped malformed l10n.yaml: $e');
+    return null;
+  }
+}
+
+/// `.arb` files under [dir], recursively.
+///
+/// Bug fix: `listSync(recursive: true)` threw on the first unreadable
+/// subfolder and aborted the whole run. Each folder is now listed on its own;
+/// one that cannot be listed goes to [onSkipped] and the walk continues.
+/// Folders are tracked by resolved path so a symlink cycle cannot loop.
+List<String> listArbFilesUnder(Directory dir, ArbSkipHandler onSkipped) {
+  final out = <String>[];
+  final seen = <String>{};
+  final pending = <Directory>[dir];
+  while (pending.isNotEmpty) {
+    final next = pending.removeLast();
+    final List<FileSystemEntity> entries;
+    try {
+      // Already walked through another link: skip, do not loop.
+      if (!seen.add(next.resolveSymbolicLinksSync())) continue;
+      entries = next.listSync();
+    } on FileSystemException catch (e) {
+      onSkipped(next.path, e.osError?.message ?? e.message);
+      continue;
+    }
+    for (final e in entries) {
+      if (e is Directory) {
+        pending.add(e);
+      } else if (e is File && e.path.endsWith('.arb')) {
+        out.add(e.path);
+      }
     }
   }
   return out;
@@ -97,7 +148,14 @@ List<String> _discoverArbPaths(String projectPath, String? override) {
 
 /// Returns user message keys from an ARB JSON map (skips `@meta` entries and malformed files).
 Set<String> _readArbKeys(String arbPath) {
-  final text = File(arbPath).readAsStringSync();
+  final String text;
+  try {
+    text = File(arbPath).readAsStringSync();
+  } on FileSystemException catch (e) {
+    // One unreadable ARB must not abort the whole unused-key report.
+    stderr.writeln('cross_file unused-l10n: skipped unreadable $arbPath: $e');
+    return const {};
+  }
   final Object? decoded;
   try {
     decoded = jsonDecode(text);

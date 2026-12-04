@@ -233,6 +233,7 @@ import { createRelatedRuleTelemetry } from './relatedRuleTelemetry';
 import { registerCrossFileCommands } from './cross-file-commands';
 import { registerStaleIgnoreCommands } from './stale-ignore-commands';
 import { registerAcceptedFindingsCommands } from './accepted-findings-commands';
+import { registerConfigAudit } from './configAudit/configAuditController';
 import { registerBaselineExplainCommand } from './baselineExplainCommand';
 import { registerBugArchivalCheck } from './extensionChecks/bugArchivalCheck';
 import { registerDocPlacementCheck } from './extensionChecks/docPlacementCheck';
@@ -812,6 +813,10 @@ export function activate(context: vscode.ExtensionContext): SaropaLintsApi {
   // Accepted-findings list (saropa_accepted.yaml): "Check Accepted Findings"
   // command plus the "Accept <rule> in this file…" lightbulb on findings.
   context.subscriptions.push(registerAcceptedFindingsCommands(context));
+  // Config audit: "Check Config Files" over .vscode settings/launch and ARB
+  // files (dart run saropa_lints:config_audit), with quick fixes and
+  // run-on-save once it has run.
+  registerConfigAudit(context);
   // "Which baseline settings hide findings in this file?" (editor/explorer menus).
   context.subscriptions.push(registerBaselineExplainCommand());
   registerAuditCommand(context);

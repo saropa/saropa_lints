@@ -253,10 +253,13 @@ dart run saropa_lints:cross_file       # Unused files, circular deps, import sta
 dart run saropa_lints:baseline         # Baseline existing violations for brownfield adoption
 dart run saropa_lints:quality_gate     # CI pass/fail from violations.json
 dart run saropa_lints:project_vibrancy # Function-level code-health scoring
+dart run saropa_lints:config_audit     # VS Code settings/launch + ARB file checks
 dart run saropa_lints audit            # Full audit with SARIF output for GitHub
 ```
 
-**Rating request:** after a run in a terminal, `scan`, `audit`, `severity_report`, `baseline`, `cross_file`, `project_health` and `project_vibrancy` print a short request to rate Saropa Lints on stderr; stdout is unchanged, and nothing is printed when stderr is piped (CI, the VS Code extension) or with `--quiet`. To turn it off, pass `--no-rate-prompt` or add `rate_prompt: false` to the project's `analysis_options_custom.yaml`.
+**Config audit in VS Code:** **Check Config Files** in the extension's Actions sidebar runs `config_audit` and lists its findings in the Problems panel, with safe fixes as quick fixes; after the first run, saving an audited file re-checks it (`saropaLints.configAudit.runOnSave`). In a multi-root workspace each folder keeps its own results, and the command asks which folder to check when no open file points at one. **Re-check all folders** (shown under it when the workspace has two or more Dart projects) checks every project in turn and ends with one per-folder summary.
+
+**Rating request:** after a run in a terminal, `scan`, `audit`, `severity_report`, `baseline`, `cross_file`, `config_audit`, `project_health` and `project_vibrancy` print a short request to rate Saropa Lints on stderr; stdout is unchanged, and nothing is printed when stderr is piped (CI, the VS Code extension) or with `--quiet`. To turn it off, pass `--no-rate-prompt` or add `rate_prompt: false` to the project's `analysis_options_custom.yaml`.
 
 **Accepted findings:** a `saropa_accepted.yaml` file beside a package's `pubspec.yaml` hides reviewed findings without `// ignore:` comments. Each Dart file uses the list of its nearest `pubspec.yaml`, so a nested package such as `example/` keeps its own list. Each entry needs `rule`, `file` (relative to that package) and `reason`; `kind` (`accepted` or `false_positive`) is optional. An optional `max:` (a positive whole number) limits how many findings the entry hides: the first `max` by position in the file stay hidden and the rest report again; findings silenced by `// ignore:` or the baseline do not count toward it. Without `max` the entry is unlimited. Versions that do not know `max` treat such an entry as invalid, so it hides nothing there. `dart run saropa_lints scan --check-accepted` checks every list under the scan target and fails on stale or invalid entries.
 

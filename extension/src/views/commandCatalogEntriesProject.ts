@@ -437,6 +437,28 @@ export const projectCatalogEntries: readonly CatalogEntry[] = [
     icon: 'checklist',
   },
   {
+    // Config audit (dart run saropa_lints:config_audit): editor and ARB files
+    // the Dart analyzer never reads. Also on the Actions sidebar and the
+    // editor title bar of the audited files.
+    command: 'saropaLints.runConfigAudit',
+    title: 'Check Config Files',
+    description: 'Audit .vscode/settings.json, .vscode/launch.json and ARB files; findings go to the Problems panel with safe quick fixes.',
+    category: 'Analysis',
+    icon: 'json',
+  },
+  {
+    // Same audit for every Dart project of a multi-root workspace, one after
+    // another through the same run queue, ending in one summary. Also on the
+    // Actions sidebar when the workspace holds 2+ projects, and on the banner
+    // view's title bar when the first folder holds none (enabled by the
+    // all-folders `saropaLints.configAudit.hasProject` key, not the first-folder one).
+    command: 'saropaLints.runConfigAuditAllFolders',
+    title: 'Re-check Config Files in All Folders',
+    description: 'Run the config audit for every Dart project in the workspace, with one save prompt, cancellable progress and one summary of findings per folder.',
+    category: 'Analysis',
+    icon: 'json',
+  },
+  {
     // Read-only CLI report for the active Dart file; menus pass the clicked file.
     command: 'saropaLints.explainBaseline',
     title: 'Explain Baseline for This File',

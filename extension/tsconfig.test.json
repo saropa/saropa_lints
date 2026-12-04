@@ -360,7 +360,19 @@
     "src/test/views/configDashboardSuppressionsStrip.test.ts",
     "src/test/views/baselineExplainSurface.test.ts",
     "src/ruleMigration/migrateController.ts",
-    "src/test/views/acceptedChecklist.test.ts"
+    "src/test/views/acceptedChecklist.test.ts",
+    "src/configAudit/configAuditContract.ts",
+    "src/configAudit/configAuditText.ts",
+    "src/configAudit/configAuditMessages.ts",
+    "src/configAudit/configAuditMapping.ts",
+    "src/configAudit/configAuditScheduler.ts",
+    "src/configAudit/configAuditDecisions.ts",
+    "src/configAudit/configAuditSaveFlow.ts",
+    "src/configAudit/configAuditPaths.ts",
+    "src/configAudit/configAuditRootIndex.ts",
+    "src/configAudit/configAuditSnapshot.ts",
+    "src/configAudit/configAuditBatchCore.ts",
+    "src/test/configAudit/**/*.ts"
   ],
   "exclude": ["node_modules", ".vscode-test", "out", "dist"]
 }

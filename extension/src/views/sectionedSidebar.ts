@@ -82,6 +82,8 @@ import { getWhatsNewSidebarSummary, OPEN_WHATS_NEW_COMMAND } from '../vibrancy/p
 import { OVERVIEW_EMBEDDED_CONFIG_KINDS } from '../overviewEmbeddedConfigKinds';
 import { loadSuppressions, isPathHidden, isRuleHidden } from '../suppressionsStore';
 import { l10n } from '../i18n/runtime';
+import { RUN_ALL_COMMAND } from '../configAudit/configAuditBatchCore';
+import { workspaceProjects } from '../configAudit/configAuditWorkspace';
 import { projectNeedsExternalEngine, readProjectDartVersion } from '../externalEngine/externalEngine';
 // `SecurityHotspotReviewStateService` / `countSecurityHotspotReviewStates`
 // were dropped from this import (WP5): the Hotspots row moved to the
@@ -688,7 +690,7 @@ function buildActionItems(): LeafItem[] {
     // "Pick UI language" is intentionally NOT here — it's a select on the
     // Rules & Tiers Extension tab, not a run action.
     //
-    // Exactly 3 rows now (PLAN_ext_ui_sidebar_reset.md §3 ACTIONS target):
+    // Exactly 4 rows now (PLAN_ext_ui_sidebar_reset.md §3 ACTIONS target, plus the config audit row):
     // every row here RUNS something now, with a visible outcome (progress,
     // toast, diff) — the section's one job per §2's table. Two rows that
     // used to live here moved out because they don't run anything:
@@ -726,6 +728,19 @@ function buildActionItems(): LeafItem[] {
             'trash',
             new vscode.ThemeColor('charts.red'),
         ),
+        // Config audit sits beside the stale-ignore row because both are
+        // project audits that run a CLI and report into Problems; it runs
+        // with visible progress and ends in a toast, which is what an
+        // Actions row must do. It covers files the analyzer never reads
+        // (.vscode settings/launch, ARB), so no other row overlaps it.
+        new LeafItem(
+            l10n('configAudit.sidebar.label'),
+            l10n('configAudit.sidebar.description'),
+            'saropaLints.runConfigAudit',
+            'json',
+            new vscode.ThemeColor('charts.yellow'),
+        ),
+        ...buildConfigAuditAllFoldersItem(),
         new LeafItem(
             l10n('sidebar.actions.updateConfigLabel'),
             l10n('sidebar.actions.updateConfigDescription'),
@@ -746,11 +761,11 @@ function buildActionItems(): LeafItem[] {
         // everyone else. It remains discoverable via the command palette,
         // the command catalog, the CLI flag, and the guide.
     ];
-    // Conditional 4th row: only when the project's own Dart SDK is below the
+    // Conditional 5th row: only when the project's own Dart SDK is below the
     // engine floor (e.g. FVM-pinned Flutter 3.32 = Dart 3.8). Those projects
     // cannot get live diagnostics from the current engine, so this is their
     // only way to run it; on every other project the row would be noise, which
-    // keeps the standard Actions list at exactly 3 rows.
+    // keeps the standard Actions list at exactly 4 rows.
     const root = getProjectRoot();
     if (root && projectNeedsExternalEngine(readProjectDartVersion(root))) {
         items.push(new LeafItem(
@@ -762,6 +777,25 @@ function buildActionItems(): LeafItem[] {
         ));
     }
     return items;
+}
+
+/**
+ * Conditional "Re-check all folders" row, directly under "Check config
+ * files": only when the workspace holds 2+ Dart projects (same discovery
+ * rule the command uses), because with one project it would repeat the row
+ * above. The sidebar is rebuilt when workspace folders change, so the row
+ * appears and disappears with them. Returns 0 or 1 rows for spreading.
+ */
+function buildConfigAuditAllFoldersItem(): LeafItem[] {
+    const count = workspaceProjects().roots.length;
+    if (count < 2) return [];
+    return [new LeafItem(
+        l10n('configAudit.sidebar.allFoldersLabel'),
+        l10n('configAudit.sidebar.allFoldersDescription', { count: String(count) }),
+        RUN_ALL_COMMAND,
+        'json',
+        new vscode.ThemeColor('charts.yellow'),
+    )];
 }
 
 // Help commands (Getting Started, About, pub.dev, AI agent instructions) no

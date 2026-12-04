@@ -56,7 +56,7 @@ import * as securityHotspotReviewState from '../../securityHotspotReviewState';
 // Stubbed in the "Lints Config row" test below — lets the test control
 // the lane value without a real analysis_options_custom.yaml on disk.
 import * as laneConfig from '../../config/laneConfig';
-import { setTestConfig, clearTestConfig } from '../vibrancy/vscode-mock';
+import { setTestConfig, clearTestConfig, mockWorkspaceFolders } from '../vibrancy/vscode-mock';
 // TASK A regression coverage (bugfix): the Code Health / Project Map row
 // descriptions used to be hardcoded static strings even though the plan
 // specified live data — stubbed here so the tests below can assert the
@@ -115,6 +115,8 @@ const RUN_OR_TOGGLE_COMMANDS = [
   'saropaLints.runAnalysis',
   'saropaLints.initializeConfig',
   'saropaLints.findAndFixStaleIgnores',
+  'saropaLints.runConfigAudit',
+  'saropaLints.runConfigAuditAllFolders',
   'saropaLints.migrateConfig',
 ];
 
@@ -323,15 +325,46 @@ describe('Saropa Lints sidebar — multi-panel section providers', () => {
     }
   });
 
-  it('Actions section is exactly Run analysis / Prune ignores / Update config', () => {
+  // The config audit row joined the stale-ignore row as a second project audit.
+  it('Actions section is exactly Run analysis / Prune ignores / Check config files / Update config', () => {
     const actions = providers.find((p) => p.viewId === SECTION_VIEW_IDS.actions)!;
     const items = actions.getChildren().map((n) => actions.getTreeItem(n as never));
     const commands = items.map((i) => i.command?.command);
     assert.deepStrictEqual(
       commands,
-      ['saropaLints.runAnalysis', 'saropaLints.findAndFixStaleIgnores', 'saropaLints.initializeConfig'],
-      'Actions must be exactly these 3 rows, in this order',
+      [
+        'saropaLints.runAnalysis',
+        'saropaLints.findAndFixStaleIgnores',
+        'saropaLints.runConfigAudit',
+        'saropaLints.initializeConfig',
+      ],
+      'Actions must be exactly these 4 rows, in this order',
     );
+  });
+
+  // "Re-check all folders" is only offered when it does more than the row
+  // above it: 2+ Dart projects in the workspace.
+  it('Actions adds Re-check all folders under Check config files only with 2+ projects', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-audit-batch-'));
+    try {
+      const folders = ['app', 'pkg', 'docs'].map((name) => path.join(tmp, name));
+      folders.forEach((dir) => fs.mkdirSync(dir));
+      // docs has no pubspec.yaml, so it is not a project.
+      folders.slice(0, 2).forEach((dir) => fs.writeFileSync(path.join(dir, 'pubspec.yaml'), 'name: x\n'));
+      const actionCommands = (): Array<string | undefined> => {
+        const actions = createSidebarSectionProviders(memento, configProvider).find((p) => p.viewId === SECTION_VIEW_IDS.actions)!;
+        return actions.getChildren().map((n) => actions.getTreeItem(n as never).command?.command);
+      };
+      mockWorkspaceFolders.value = [folders[0], folders[2]].map((fsPath) => ({ uri: { fsPath } }));
+      assert.ok(!actionCommands().includes('saropaLints.runConfigAuditAllFolders'), 'one project: no row');
+      mockWorkspaceFolders.value = folders.map((fsPath) => ({ uri: { fsPath } }));
+      const commands = actionCommands();
+      const at = commands.indexOf('saropaLints.runConfigAudit');
+      assert.strictEqual(commands[at + 1], 'saropaLints.runConfigAuditAllFolders');
+    } finally {
+      mockWorkspaceFolders.value = undefined;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it('stale-ignore rows collapse to one merged find-and-fix row', () => {

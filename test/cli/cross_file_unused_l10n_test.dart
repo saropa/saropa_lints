@@ -37,6 +37,42 @@ void main() {
     },
   );
 
+  // Regression: `arb-dir: ""` joined to the project folder (which exists)
+  // and recursed into the same l10n.yaml branch forever; a missing folder
+  // did the same. Both now fall back to lib/l10n.
+  test('empty or missing arb-dir falls back to lib/l10n', () {
+    final root = Directory.systemTemp.createTempSync('saropa_l10n_');
+    try {
+      final l10nDir = Directory(p.join(root.path, 'lib', 'l10n'))
+        ..createSync(recursive: true);
+      File(p.join(l10nDir.path, 'app_en.arb')).writeAsStringSync('{}');
+      final yaml = File(p.join(root.path, 'l10n.yaml'));
+      for (final content in ['arb-dir: ""\n', 'arb-dir: nope\n']) {
+        yaml.writeAsStringSync(content);
+        expect(discoverArbPaths(root.path, null), hasLength(1));
+      }
+    } finally {
+      safeDeleteDir(root);
+    }
+  });
+
+  // Regression: one folder that could not be listed threw out of the
+  // recursive listing and aborted the run; it is now reported and skipped.
+  test('unlistable folder is reported, not fatal', () {
+    final root = Directory.systemTemp.createTempSync('saropa_l10n_');
+    try {
+      final skipped = <String>[];
+      final found = listArbFilesUnder(
+        Directory(p.join(root.path, 'missing')),
+        (path, reason) => skipped.add(path),
+      );
+      expect(found, isEmpty);
+      expect(skipped.single, endsWith('missing'));
+    } finally {
+      safeDeleteDir(root);
+    }
+  });
+
   test('valid ARB key used in lib is not reported unused', () async {
     // Arrange: one ARB string key referenced as identifier in Dart source.
     final root = Directory.systemTemp.createTempSync('saropa_l10n_');

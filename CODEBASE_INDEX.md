@@ -107,6 +107,7 @@ scripts/
 | [lib/src/native/saropa_context.dart](lib/src/native/saropa_context.dart) | Registry bridge | `SaropaContext` (callback + per-file filtering) |
 | [lib/src/native/saropa_fix.dart](lib/src/native/saropa_fix.dart) | Fix base class | `SaropaFixProducer`, `SaropaFixGenerator` |
 | [bin/package_api.dart](bin/package_api.dart) | Package API 1.0.0 CLI | `dart run saropa_lints:package_api` (same as `saropa_lints package-api`) |
+| [bin/config_audit.dart](bin/config_audit.dart) | Config audit CLI (.vscode settings/launch, ARB files) | `dart run saropa_lints:config_audit`; code in `lib/src/cli/config_audit/` (JSONC reader `jsonc_parser.dart`, JSON schema doc in `audit_finding.dart`) |
 
 ## Package API 1.0.0 (lib/src/package_api/)
 
