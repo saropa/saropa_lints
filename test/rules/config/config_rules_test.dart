@@ -10,6 +10,13 @@ import '../../helpers/fixture_discovery.dart';
 /// Test fixtures: example/lib/config/*
 void main() {
   group('Configuration Rules - Rule Instantiation', () {
+    test('RequireConfigValidationRule', () {
+      final rule = RequireConfigValidationRule();
+      expect(rule.code.lowerCaseName, 'require_config_validation');
+      expect(rule.code.problemMessage, contains('[require_config_validation]'));
+      expect(rule.code.problemMessage.length, greaterThan(50));
+      expect(rule.code.correctionMessage, isNotNull);
+    });
     test('AvoidHardcodedConfigRule', () {
       final rule = AvoidHardcodedConfigRule();
       expect(rule.code.lowerCaseName, 'avoid_hardcoded_config');

@@ -3,6 +3,7 @@
 import 'dart:io' show File;
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../../conditional_import_utils.dart';
 import '../../mode_constants_utils.dart';
@@ -954,7 +955,34 @@ class PreferFlavorConfigurationRule extends SaropaLintRule {
 // require_config_validation
 // =============================================================================
 
-/// Suggests validating config values after load.
+/// Warns when a `--dart-define` value with no `defaultValue` is never checked.
+///
+/// Rule version: v2
+///
+/// `String.fromEnvironment` and `int.fromEnvironment` silently yield `''` or
+/// `0` when the variable is not defined. Without a `defaultValue`, the code
+/// must check for that case, or a forgotten `--dart-define` ships unnoticed.
+///
+/// A variable counts as checked when the same file tests it (`isEmpty`,
+/// `isNotEmpty`, `length`, a comparison, `contains`/`startsWith`, a `switch`),
+/// asserts on it, passes it to a `validate*`/`require*`/`check*`/`verify*`/
+/// `ensure*`/`assert*` function, or calls `bool.hasEnvironment` for the same
+/// name. `bool.fromEnvironment` is not reported: `false` when undefined is the
+/// normal opt-in flag idiom.
+///
+/// **BAD:**
+/// ```dart
+/// const apiUrl = String.fromEnvironment('API_URL');
+/// final client = Client(apiUrl);
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// const apiUrl = String.fromEnvironment('API_URL');
+/// void checkConfig() {
+///   if (apiUrl.isEmpty) throw StateError('API_URL is not defined');
+/// }
+/// ```
 class RequireConfigValidationRule extends SaropaLintRule {
   RequireConfigValidationRule() : super(code: _code);
 
@@ -973,10 +1001,19 @@ class RequireConfigValidationRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => false;
 
+  /// Only files that read a compile-time variable can violate this rule.
+  @override
+  Set<String>? get requiredPatterns => const <String>{'fromEnvironment'};
+
   static const LintCode _code = LintCode(
     'require_config_validation',
-    '[require_config_validation] Config value used without validation.',
-    correctionMessage: 'Validate config (null, range) after loading.',
+    '[require_config_validation] fromEnvironment() value has no defaultValue '
+        'and is never checked in this file. A missing --dart-define silently '
+        'produces an empty string or 0, so the build ships misconfigured and '
+        'fails later at runtime. {v2}',
+    correctionMessage:
+        'Check the value (isEmpty, a comparison, assert, or '
+        'bool.hasEnvironment) or add a defaultValue.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -984,7 +1021,251 @@ class RequireConfigValidationRule extends SaropaLintRule {
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    // Whole-unit pass: the check may appear before or after the declaration.
+    context.addCompilationUnit((CompilationUnit unit) {
+      final _ConfigUsageVisitor usage = _ConfigUsageVisitor();
+      unit.accept(usage);
+      // `hasEnvironment(someVariable)` could cover any name, so stay silent.
+      if (usage.hasDynamicEnvironmentCheck) return;
+      for (final _EnvironmentRead read in usage.reads) {
+        if (usage.checkedNames.contains(read.variable)) continue;
+        if (usage.checkedKeys.contains(read.key)) continue;
+        reporter.atNode(read.node);
+      }
+    });
+  }
+}
+
+/// A variable initialized straight from an undefaulted `fromEnvironment` call.
+class _EnvironmentRead {
+  const _EnvironmentRead(this.variable, this.key, this.node);
+
+  /// Declared variable name.
+  final String variable;
+
+  /// Environment variable name; null when it is not a string literal.
+  final String? key;
+
+  /// The `fromEnvironment` call, where the diagnostic is reported.
+  final Expression node;
+}
+
+/// Collects undefaulted environment reads and every name the file validates.
+/// Matching is by name and syntactic, so it works on unresolved ASTs and errs
+/// toward silence when two declarations share a name.
+class _ConfigUsageVisitor extends RecursiveAstVisitor<void> {
+  final List<_EnvironmentRead> reads = <_EnvironmentRead>[];
+  final Set<String> checkedNames = <String>{};
+  final Set<String?> checkedKeys = <String?>{};
+
+  /// Set when `hasEnvironment` is called with a non-literal name.
+  bool hasDynamicEnvironmentCheck = false;
+
+  /// Only these types have an "undefined" value worth validating.
+  static const Set<String> _validatedTypes = <String>{'String', 'int'};
+
+  /// Members whose access on a value is itself a check of that value.
+  static const Set<String> _checkingMembers = <String>{
+    'isEmpty',
+    'isNotEmpty',
+    'length',
+    'isNegative',
+  };
+
+  /// Methods called on a value that test its content or range.
+  static const Set<String> _checkingMethods = <String>{
+    'contains',
+    'startsWith',
+    'endsWith',
+    'compareTo',
+    'clamp',
+  };
+
+  static const Set<String> _comparisons = <String>{
+    '==',
+    '!=',
+    '<',
+    '<=',
+    '>',
+    '>=',
+  };
+
+  /// Function-name prefixes that announce validation of their arguments.
+  static final RegExp _validatorName = RegExp(
+    r'^_?(validate|require|check|verify|ensure|assert)',
+  );
+
+  /// The trailing name of `x`, `A.x`, `a.b.x`, or `x.trim()`; null otherwise.
+  static String? _nameOf(Expression? expr) {
+    if (expr is SimpleIdentifier) return expr.name;
+    if (expr is PrefixedIdentifier) return expr.identifier.name;
+    if (expr is PropertyAccess) return expr.propertyName.name;
+    if (expr is ParenthesizedExpression) return _nameOf(expr.expression);
+    if (expr is MethodInvocation) return _nameOf(expr.realTarget);
+    return null;
+  }
+
+  void _markChecked(Expression? expr) {
+    final String? name = _nameOf(expr);
+    if (name != null) checkedNames.add(name);
+  }
+
+  /// Marks every identifier inside [node] as checked (assert conditions).
+  void _markAllIn(AstNode node) {
+    final _IdentifierNameCollector collector = _IdentifierNameCollector();
+    node.accept(collector);
+    checkedNames.addAll(collector.names);
+  }
+
+  /// Records [value] when it is `String`/`int.fromEnvironment` with no
+  /// `defaultValue`. Handles both parse shapes: a `const` call parses as an
+  /// instance creation whose type is `String.fromEnvironment` when unresolved.
+  void _recordRead(String variable, Expression value) {
+    String? type;
+    ArgumentList? arguments;
+    if (value is MethodInvocation &&
+        value.methodName.name == 'fromEnvironment') {
+      final Expression? target = value.target;
+      if (target is SimpleIdentifier) type = target.name;
+      arguments = value.argumentList;
+    } else if (value is InstanceCreationExpression) {
+      final NamedType named = value.constructorName.type;
+      if (value.constructorName.name?.name == 'fromEnvironment') {
+        type = named.name.lexeme;
+      } else if (named.name.lexeme == 'fromEnvironment') {
+        type = named.importPrefix?.name.lexeme;
+      }
+      arguments = value.argumentList;
+    }
+    if (arguments == null || !_validatedTypes.contains(type)) return;
+
+    String? key;
+    for (final Argument arg in arguments.arguments) {
+      if (arg is NamedArgument) {
+        // A default makes the undefined case explicit; nothing to validate.
+        if (arg.name.lexeme == 'defaultValue') return;
+      } else {
+        final Expression positional = arg.argumentExpression;
+        if (positional is StringLiteral) key = positional.stringValue;
+      }
+    }
+    reads.add(_EnvironmentRead(variable, key, value));
+  }
+
+  /// Records `bool.hasEnvironment(name)` in either parse shape.
+  void _recordPresenceCheck(ArgumentList arguments) {
+    final Argument? first = arguments.arguments.firstOrNull;
+    final Expression? name = first?.argumentExpression;
+    if (name is StringLiteral && name.stringValue != null) {
+      checkedKeys.add(name.stringValue);
+    } else {
+      hasDynamicEnvironmentCheck = true;
+    }
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final Expression? value = node.initializer;
+    if (value != null) _recordRead(node.name.lexeme, value);
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    if (_checkingMembers.contains(node.identifier.name)) {
+      _markChecked(node.prefix);
+    }
+    super.visitPrefixedIdentifier(node);
+  }
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    if (_checkingMembers.contains(node.propertyName.name)) {
+      _markChecked(node.realTarget);
+    }
+    super.visitPropertyAccess(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final String method = node.methodName.name;
+    if (method == 'hasEnvironment') {
+      _recordPresenceCheck(node.argumentList);
+    } else if (_checkingMethods.contains(method)) {
+      // Covers both `url.startsWith('https')` and `allowed.contains(url)`.
+      _markChecked(node.realTarget);
+      for (final Argument arg in node.argumentList.arguments) {
+        _markChecked(arg.argumentExpression);
+      }
+    } else if (_validatorName.hasMatch(method)) {
+      for (final Argument arg in node.argumentList.arguments) {
+        _markChecked(arg.argumentExpression);
+      }
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    final ConstructorName ctor = node.constructorName;
+    if (ctor.name?.name == 'hasEnvironment' ||
+        ctor.type.name.lexeme == 'hasEnvironment') {
+      _recordPresenceCheck(node.argumentList);
+    }
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    if (_comparisons.contains(node.operator.lexeme)) {
+      _markChecked(node.leftOperand);
+      _markChecked(node.rightOperand);
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  @override
+  void visitAssertStatement(AssertStatement node) {
+    _markAllIn(node.condition);
+    super.visitAssertStatement(node);
+  }
+
+  @override
+  void visitAssertInitializer(AssertInitializer node) {
+    _markAllIn(node.condition);
+    super.visitAssertInitializer(node);
+  }
+
+  @override
+  void visitSwitchStatement(SwitchStatement node) {
+    _markChecked(node.expression);
+    super.visitSwitchStatement(node);
+  }
+
+  @override
+  void visitSwitchExpression(SwitchExpression node) {
+    _markChecked(node.expression);
+    super.visitSwitchExpression(node);
+  }
+
+  @override
+  void visitIfStatement(IfStatement node) {
+    // `if (url case '')` matches the value against a pattern.
+    if (node.caseClause != null) _markChecked(node.expression);
+    super.visitIfStatement(node);
+  }
+}
+
+/// Gathers the name of every identifier beneath a node.
+class _IdentifierNameCollector extends RecursiveAstVisitor<void> {
+  final Set<String> names = <String>{};
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    names.add(node.name);
+    super.visitSimpleIdentifier(node);
+  }
 }
 
 // =============================================================================

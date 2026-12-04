@@ -67,6 +67,23 @@ void main() {
       expect(rule.code.problemMessage.length, greaterThan(50));
       expect(rule.code.correctionMessage, isNotNull);
     });
+    test('RequireContextInBuildDescendantsRule', () {
+      final rule = RequireContextInBuildDescendantsRule();
+      expect(rule.code.lowerCaseName, 'require_context_in_build_descendants');
+      expect(
+        rule.code.problemMessage,
+        contains('[require_context_in_build_descendants]'),
+      );
+      expect(rule.code.problemMessage.length, greaterThan(50));
+      expect(rule.code.correctionMessage, isNotNull);
+    });
+    test('UseClosestBuildContextRule', () {
+      final rule = UseClosestBuildContextRule();
+      expect(rule.code.lowerCaseName, 'use_closest_build_context');
+      expect(rule.code.problemMessage, contains('[use_closest_build_context]'));
+      expect(rule.code.problemMessage.length, greaterThan(50));
+      expect(rule.code.correctionMessage, isNotNull);
+    });
   });
 
   group('Context Rules - Fixture Verification', () {

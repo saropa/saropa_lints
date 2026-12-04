@@ -68,7 +68,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.15.1] — Unreleased
 
-Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
+Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Nine rules that never reported now do, so expect new findings. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
 
 ### Fixed
 
@@ -114,6 +114,15 @@ Many rules that reported correct code are fixed, across accessibility, widgets, 
 - `avoid_clip_path_in_animated_builder` skips reveal transitions whose animated clip is removed on completion.
 - `avoid_skipped_tests` no longer reports a skip decided by a host check such as `Platform.isWindows`, written inline or in a helper in the same file, because the test still runs on other hosts.
 - `require_test_description_convention` accepts short descriptions built on verbs such as "adds", "removes", "rewrites" or "unwraps", which already state the expected behavior.
+- `use_closest_build_context` now reports builder callbacks using an outer `BuildContext` (previously never reported), with a quick fix.
+- `require_context_in_build_descendants` now reports `of()`/`maybeOf()` lookups with a context above the looked-up widget.
+- `prefer_class_destructuring` now reports three or more final fields of the same object read unconditionally in one block.
+- `prefer_firebase_transaction_for_counters` now reports Firestore counter read-modify-write outside a transaction, with a quick fix for `update`.
+- `prefer_correct_topics` now reports FCM topic literals `firebase_messaging` rejects, with a quick fix removing `/topics/`.
+- `require_firebase_email_enumeration_protection` now reports different user-facing messages for `user-not-found` and `wrong-password`.
+- `require_config_validation` now reports `String`/`int.fromEnvironment` values with no `defaultValue` never checked in the file.
+- `prefer_connectivity_debounce` now reports direct `onConnectivityChanged` listeners that update state without debouncing.
+- `prefer_find_child_index_callback` now reports lazy lists with data-keyed items and no `findChildIndexCallback`, and drops the unrelated `itemExtent` quick fix.
 
 ### Internal
 

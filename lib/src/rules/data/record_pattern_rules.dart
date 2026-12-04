@@ -2,6 +2,10 @@
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
+import 'package:analyzer/dart/element/type.dart';
 
 import '../../fixes/record_pattern/prefer_wildcard_pattern_fix.dart';
 import '../../fixes/record_pattern/remove_redundant_positional_field_name_fix.dart';
@@ -1367,7 +1371,36 @@ class PreferPatternDestructuringRule extends SaropaLintRule {
 // prefer_class_destructuring
 // =============================================================================
 
-/// Prefer record or pattern destructuring when extracting multiple fields.
+/// Suggests an object pattern when three or more fields of one object are read.
+///
+/// Since: v6.1.3 | Updated: v17.15.1 | Rule version: v2
+///
+/// Reports once per variable per block, at the first field read, when all of
+/// these hold:
+/// - the receiver is a `final` local, or a parameter that is never reassigned;
+/// - its static type is a non-nullable class declared outside the Dart SDK;
+/// - at least three different public, `final`, non-late instance fields are
+///   read, each on a path that the block always evaluates.
+///
+/// Declared getters, mutable fields and conditional reads are ignored: an
+/// object pattern reads everything eagerly and once, so moving those reads
+/// into a pattern could change behavior.
+///
+/// **BAD:**
+/// ```dart
+/// String describe(final User user) {
+///   final title = '${user.name} (${user.age})';
+///   return '$title ${user.email}';
+/// }
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// String describe(final User user) {
+///   final User(:name, :age, :email) = user;
+///   return '$name ($age) $email';
+/// }
+/// ```
 class PreferClassDestructuringRule extends SaropaLintRule {
   PreferClassDestructuringRule() : super(code: _code);
 
@@ -1381,14 +1414,25 @@ class PreferClassDestructuringRule extends SaropaLintRule {
   Set<String> get tags => const {'reliability', 'type-safety'};
 
   @override
-  RuleCost get cost => RuleCost.low;
+  RuleCost get cost => RuleCost.medium;
+
+  // The detection reads static types and elements, which need a resolved unit.
+  @override
+  bool get usesTypeResolution => true;
+
+  /// Below this many distinct fields a pattern is no shorter than the reads.
+  static const int _minDistinctFields = 3;
 
   static const LintCode _code = LintCode(
     'prefer_class_destructuring',
-    '[prefer_class_destructuring] Prefer record patterns or destructuring '
-        'to extract multiple fields from an object in one place.',
+    '[prefer_class_destructuring] Three or more final fields of the same '
+        'object are read one at a time in this block. An object pattern '
+        'extracts them in one declaration, which removes the repeated '
+        'receiver and shows up front which parts of the object the code '
+        'depends on. {v2}',
     correctionMessage:
-        'Use a record pattern or destructuring assignment when reading multiple fields.',
+        'Destructure the object with an object pattern, for example '
+        'final User(:name, :age, :email) = user;',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -1396,5 +1440,231 @@ class PreferClassDestructuringRule extends SaropaLintRule {
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addBlock((Block block) {
+      // One collector per block: nested blocks are skipped by the collector
+      // and get their own callback, so no read is counted or reported twice.
+      final _FieldReadCollector collector = _FieldReadCollector();
+      for (final Statement statement in block.statements) {
+        statement.accept(collector);
+      }
+
+      for (final MapEntry<Element, _FieldReads> entry
+          in collector.reads.entries) {
+        if (entry.value.fieldNames.length < _minDistinctFields) continue;
+        // Checked last because it walks the whole enclosing body. A final
+        // local cannot be reassigned, but a plain parameter can, and then the
+        // reads may see different objects.
+        if (_isReassigned(entry.key, block)) continue;
+        reporter.atNode(entry.value.firstRead);
+      }
+    });
+  }
+
+  /// True when parameter [element] is written anywhere in the outermost
+  /// function body around [block]. The outermost body is used so that a write
+  /// from a sibling closure is seen too.
+  static bool _isReassigned(Element element, Block block) {
+    if (element is! FormalParameterElement) return false;
+
+    FunctionBody? outermost;
+    for (AstNode? node = block; node != null; node = node.parent) {
+      if (node is FunctionBody) outermost = node;
+    }
+    if (outermost == null) return false;
+
+    final _WriteFinder finder = _WriteFinder(element);
+    outermost.accept(finder);
+    return finder.found;
+  }
+}
+
+/// The qualifying field reads made through one variable inside one block.
+class _FieldReads {
+  _FieldReads(this.firstRead);
+
+  /// Where the diagnostic is placed.
+  final AstNode firstRead;
+
+  /// Distinct names, so reading one field repeatedly does not count.
+  final Set<String> fieldNames = <String>{};
+}
+
+/// Collects `variable.field` reads that a block evaluates unconditionally.
+///
+/// Every override that does not call `super` prunes a subtree that may run
+/// zero times, many times, or later than the surrounding block.
+class _FieldReadCollector extends RecursiveAstVisitor<void> {
+  /// Reads grouped by receiver element (not name, so shadowing is safe).
+  final Map<Element, _FieldReads> reads = <Element, _FieldReads>{};
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    _record(node, node.prefix, node.identifier);
+  }
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    final Expression? target = node.target;
+    // `?.` and cascades have no equivalent object-pattern form.
+    if (target is SimpleIdentifier && !node.isNullAware && !node.isCascaded) {
+      _record(node, target, node.propertyName);
+      return;
+    }
+    super.visitPropertyAccess(node);
+  }
+
+  /// Adds the read when both the receiver and the property qualify.
+  void _record(AstNode node, SimpleIdentifier target, SimpleIdentifier name) {
+    final Element? receiver = target.element;
+    if (receiver == null || !_isStableVariable(receiver)) return;
+    if (!_isDestructurableType(target.staticType)) return;
+    if (!_isFinalFieldRead(name.element)) return;
+    reads
+        .putIfAbsent(receiver, () => _FieldReads(node))
+        .fieldNames
+        .add(name.name);
+  }
+
+  /// A parameter (reassignment is checked later) or an eager `final` local.
+  static bool _isStableVariable(Element element) {
+    if (element is FormalParameterElement) return true;
+    return element is LocalVariableElement &&
+        (element.isFinal || element.isConst) &&
+        !element.isLate;
+  }
+
+  /// A non-nullable class instance. Records have their own rule, and SDK
+  /// types (List.first, String.length) are not data holders to destructure.
+  static bool _isDestructurableType(DartType? type) {
+    if (type is! InterfaceType) return false;
+    if (type.nullabilitySuffix != NullabilitySuffix.none) return false;
+    final InterfaceElement element = type.element;
+    return element is ClassElement && !element.library.isInSdk;
+  }
+
+  /// The implicit getter of a public, final, eager instance field. Such a
+  /// read has no side effect and no write can occur between two of them.
+  static bool _isFinalFieldRead(Element? element) {
+    if (element is! GetterElement || !element.isOriginVariable) return false;
+    if (element.isStatic || element.isPrivate || element.library.isInSdk) {
+      return false;
+    }
+    final PropertyInducingElement field = element.variable;
+    return field is FieldElement && field.isFinal && !field.isLate;
+  }
+
+  // Nested blocks report for themselves.
+  @override
+  void visitBlock(Block node) {}
+
+  // A closure body runs later, if at all.
+  @override
+  void visitFunctionExpression(FunctionExpression node) {}
+
+  // Only the condition of a branch is always evaluated.
+  @override
+  void visitIfStatement(IfStatement node) => node.expression.accept(this);
+
+  @override
+  void visitIfElement(IfElement node) => node.expression.accept(this);
+
+  @override
+  void visitConditionalExpression(ConditionalExpression node) =>
+      node.condition.accept(this);
+
+  @override
+  void visitSwitchStatement(SwitchStatement node) =>
+      node.expression.accept(this);
+
+  @override
+  void visitSwitchExpression(SwitchExpression node) =>
+      node.expression.accept(this);
+
+  // Loop, try and assert contents are not a single unconditional evaluation.
+  @override
+  void visitForStatement(ForStatement node) {}
+
+  @override
+  void visitForElement(ForElement node) {}
+
+  @override
+  void visitWhileStatement(WhileStatement node) {}
+
+  @override
+  void visitDoStatement(DoStatement node) {}
+
+  @override
+  void visitTryStatement(TryStatement node) {}
+
+  @override
+  void visitAssertStatement(AssertStatement node) {}
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    final TokenType op = node.operator.type;
+    // The right side of a short-circuit operator may never run.
+    if (op == TokenType.AMPERSAND_AMPERSAND ||
+        op == TokenType.BAR_BAR ||
+        op == TokenType.QUESTION_QUESTION) {
+      node.leftOperand.accept(this);
+      return;
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    // `a ??= b` evaluates `b` only when `a` is null.
+    if (node.operator.type == TokenType.QUESTION_QUESTION_EQ) {
+      node.leftHandSide.accept(this);
+      return;
+    }
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    // Arguments of a null-aware call are skipped when the target is null.
+    if (node.isNullAware) {
+      node.target?.accept(this);
+      return;
+    }
+    super.visitMethodInvocation(node);
+  }
+}
+
+/// Finds any assignment to one variable, including pattern assignments.
+class _WriteFinder extends RecursiveAstVisitor<void> {
+  _WriteFinder(this.element);
+
+  final Element element;
+
+  /// Set once a write is seen.
+  bool found = false;
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    if (node.writeElement == element) found = true;
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    // `++x` / `--x` rebind the variable; `writeElement` is null otherwise.
+    if (node.writeElement == element) found = true;
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    if (node.writeElement == element) found = true;
+    super.visitPostfixExpression(node);
+  }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) {
+    if (node.element == element) found = true;
+    super.visitAssignedVariablePattern(node);
+  }
 }

@@ -7,8 +7,11 @@
 library;
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 
 import '../../saropa_lint_rule.dart';
+import '../widget/listview_item_helper_lookup.dart';
 
 // =============================================================================
 // require_connectivity_error_handling
@@ -325,7 +328,35 @@ class RequireConnectivityTimeoutRule extends SaropaLintRule {
 // prefer_connectivity_debounce
 // =============================================================================
 
-/// Prefer debouncing connectivity stream listeners to avoid rapid rebuilds.
+/// Warns when raw connectivity events directly trigger a UI or state update.
+///
+/// Rule version: v2
+///
+/// `Connectivity().onConnectivityChanged` can emit several events in quick
+/// succession while the device switches networks. Calling `setState`, `emit`,
+/// or `notifyListeners` for each one causes flicker and redundant rebuilds.
+///
+/// Reported only when `listen` is called on the stream itself. Any operator in
+/// between (`distinct`, `debounceTime`, `map`, ...) is not reported, nor is a
+/// callback that compares against previous state before updating, or that
+/// defers the update into a nested closure such as a `Timer`.
+///
+/// **BAD:**
+/// ```dart
+/// Connectivity().onConnectivityChanged.listen((result) {
+///   setState(() => _result = result);
+/// });
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// Connectivity()
+///     .onConnectivityChanged
+///     .debounceTime(const Duration(milliseconds: 500))
+///     .listen((result) {
+///       setState(() => _result = result);
+///     });
+/// ```
 class PreferConnectivityDebounceRule extends SaropaLintRule {
   PreferConnectivityDebounceRule() : super(code: _code);
 
@@ -341,12 +372,22 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
   @override
   RuleCost get cost => RuleCost.low;
 
+  /// The stream is identified by the class that declares the getter.
+  @override
+  bool get usesTypeResolution => true;
+
+  @override
+  Set<String>? get requiredPatterns => const <String>{'onConnectivityChanged'};
+
   static const LintCode _code = LintCode(
     'prefer_connectivity_debounce',
-    '[prefer_connectivity_debounce] Connectivity stream can emit rapidly. '
-        'Debounce or distinct() the stream before rebuilding UI.',
+    '[prefer_connectivity_debounce] Connectivity events update the UI or state '
+        'directly. onConnectivityChanged can emit several times in quick '
+        'succession during a network switch, causing flicker and redundant '
+        'rebuilds. {v2}',
     correctionMessage:
-        'Use .distinct() or debounce on connectivity stream before listen.',
+        'Debounce the stream before listen, or skip the update when the value '
+        'is unchanged. For List results, distinct() needs a list equality.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -354,7 +395,123 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addMethodInvocation((MethodInvocation node) {
+      if (node.methodName.name != 'listen') return;
+      if (!_isConnectivityStream(node.realTarget)) return;
+
+      final Argument? first = node.argumentList.arguments.firstOrNull;
+      if (first == null || first is NamedArgument) return;
+      final FunctionBody? body = _callbackBody(first.argumentExpression);
+      if (body == null) return;
+
+      final _ConnectivityCallbackVisitor visitor =
+          _ConnectivityCallbackVisitor();
+      body.accept(visitor);
+      if (visitor.updatesUi && !visitor.comparesState) {
+        reporter.atNode(node.methodName);
+      }
+    });
+  }
+
+  /// True only for the `onConnectivityChanged` getter declared by a class named
+  /// `Connectivity`. Any intermediate operator makes the target a method call,
+  /// so debounced chains never match. Unresolved code is left alone.
+  static bool _isConnectivityStream(Expression? target) {
+    final SimpleIdentifier? property = switch (target) {
+      PrefixedIdentifier() => target.identifier,
+      PropertyAccess() => target.propertyName,
+      _ => null,
+    };
+    if (property == null || property.name != 'onConnectivityChanged') {
+      return false;
+    }
+    final Element? element = property.element;
+    return element is GetterElement &&
+        element.enclosingElement.name == 'Connectivity';
+  }
+
+  /// The body of an inline closure or of a same-file method tear-off.
+  static FunctionBody? _callbackBody(Expression callback) {
+    if (callback is FunctionExpression) return callback.body;
+    if (callback is SimpleIdentifier) {
+      return SameFileHelper.lookUp(callback, callback.name)?.helper?.body;
+    }
+    if (callback is PropertyAccess) {
+      return SameFileHelper.member(
+        callback.realTarget,
+        callback.propertyName.name,
+      )?.body;
+    }
+    return null;
+  }
+}
+
+/// Inspects a connectivity listener for an immediate UI/state update and for
+/// hand-written de-duplication.
+class _ConnectivityCallbackVisitor extends RecursiveAstVisitor<void> {
+  /// The callback calls `setState`, `emit`, or `notifyListeners` itself.
+  bool updatesUi = false;
+
+  /// The callback compares two non-constant values, i.e. filters repeats.
+  bool comparesState = false;
+
+  static const Set<String> _updateCalls = <String>{
+    'setState',
+    'emit',
+    'notifyListeners',
+  };
+
+  static const Set<String> _equalityHelpers = <String>{
+    'listEquals',
+    'setEquals',
+  };
+
+  /// Nested closures run later (Timer, debouncer) or only inspect data, so
+  /// their contents say nothing about what each event does immediately.
+  @override
+  void visitFunctionExpression(FunctionExpression node) {}
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final String name = node.methodName.name;
+    final Expression? target = node.target;
+    // `other.emit()` is some unrelated object's method, not this widget/bloc.
+    if (_updateCalls.contains(name) &&
+        (target == null || target is ThisExpression)) {
+      updatesUi = true;
+    }
+    if (_equalityHelpers.contains(name)) comparesState = true;
+    super.visitMethodInvocation(node);
+  }
+
+  /// A resolved Bloc handler's `emit` parameter is a function invocation.
+  @override
+  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+    final Expression function = node.function;
+    if (function is SimpleIdentifier && function.name == 'emit') {
+      updatesUi = true;
+    }
+    super.visitFunctionExpressionInvocation(node);
+  }
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    final String operator = node.operator.lexeme;
+    if ((operator == '==' || operator == '!=') &&
+        !_isConstantOperand(node.leftOperand) &&
+        !_isConstantOperand(node.rightOperand)) {
+      comparesState = true;
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  /// Literals and `ConnectivityResult.x` classify an event; they do not
+  /// compare it with what was seen before.
+  static bool _isConstantOperand(Expression operand) =>
+      operand is Literal ||
+      (operand is PrefixedIdentifier &&
+          operand.prefix.name == 'ConnectivityResult');
 }
 
 // =============================================================================

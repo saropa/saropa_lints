@@ -395,6 +395,7 @@ class ListView extends Widget {
     super.key,
     int? itemCount,
     Widget Function(BuildContext, int)? itemBuilder,
+    dynamic findChildIndexCallback,
     dynamic physics,
     bool shrinkWrap = false,
   });

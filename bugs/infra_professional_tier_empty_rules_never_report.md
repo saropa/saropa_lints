@@ -203,13 +203,13 @@ Per-rule verdicts and the removal/implementation plan: [plans/PLAN_empty_profess
 
 ## Changes Made
 
-None.
+9 of the 65 rules are implemented (see the Status section of the triage plan). They have not been run against the real Flutter or Firebase SDKs. The other 56 remain empty, and the empty-body integrity test is not added. The sections above describe the state before this change.
 
 ---
 
 ## Tests Added
 
-None.
+Unit tests and fixtures for the 9 implemented rules under `test/rules/` and `example*/lib/`.
 
 ---
 

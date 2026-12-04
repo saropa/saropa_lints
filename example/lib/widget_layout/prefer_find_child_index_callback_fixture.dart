@@ -5,11 +5,32 @@
 
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
-// BAD: List of children with index instead of builder
-// expect_lint: prefer_find_child_index_callback
-Widget bad() => ListView(children: [const Text('0'), const Text('1')]);
+// BAD: items are keyed by data but cannot be found after a reorder
+Widget bad(List<String> items) => // keep the list call on its own line
+    // expect_lint: prefer_find_child_index_callback
+    ListView.builder(
+      itemBuilder: (context, i) => SizedBox(key: ValueKey(items[i])),
+    );
 
-// GOOD: findChildIndexCallback or SliverChildBuilderDelegate
-Widget good() => ListView.builder(itemBuilder: (context, i) => Text('$i'));
+// BAD: the delegate form has the same problem
+Object badDelegate(List<String> items) => // keep the call on its own line
+    // expect_lint: prefer_find_child_index_callback
+    SliverChildBuilderDelegate(
+      (context, i) => SizedBox(key: ValueKey(items[i])),
+    );
+
+// GOOD: lookup callback supplied
+Widget good(List<String> items) => ListView.builder(
+  findChildIndexCallback: (key) => null,
+  itemBuilder: (context, i) => SizedBox(key: ValueKey(items[i])),
+);
+
+// GOOD: key identifies a position, not an item
+Widget indexKey() => ListView.builder(
+  itemBuilder: (context, i) => SizedBox(key: ValueKey('row_$i')),
+);
+
+// GOOD: unkeyed items
+Widget unkeyed() => ListView.builder(itemBuilder: (context, i) => Text('$i'));
 
 void main() {}

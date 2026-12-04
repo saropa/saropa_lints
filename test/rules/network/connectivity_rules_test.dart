@@ -9,6 +9,16 @@ import '../../helpers/fixture_discovery.dart';
 /// Test fixtures: example/lib/connectivity/*
 void main() {
   group('Connectivity Rules - Rule Instantiation', () {
+    test('PreferConnectivityDebounceRule', () {
+      final rule = PreferConnectivityDebounceRule();
+      expect(rule.code.lowerCaseName, 'prefer_connectivity_debounce');
+      expect(
+        rule.code.problemMessage,
+        contains('[prefer_connectivity_debounce]'),
+      );
+      expect(rule.code.problemMessage.length, greaterThan(50));
+      expect(rule.code.correctionMessage, isNotNull);
+    });
     test('RequireConnectivityErrorHandlingRule', () {
       final rule = RequireConnectivityErrorHandlingRule();
       expect(rule.code.lowerCaseName, 'require_connectivity_error_handling');

@@ -13,6 +13,9 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/source_range.dart';
 
+import '../../firebase_rule_utils.dart';
+import '../../fixes/packages/firebase/remove_fcm_topics_prefix_fix.dart';
+import '../../fixes/packages/firebase/use_field_value_increment_fix.dart';
 import '../../guarded_caller_utils.dart';
 import '../../saropa_lint_rule.dart';
 
@@ -3471,15 +3474,63 @@ class RequireFirebaseTokenRefreshRule extends SaropaLintRule {
 // prefer_firebase_transaction_for_counters
 // =============================================================================
 
-/// Prefer Firestore transactions for counter updates to avoid race conditions.
+/// True when [type] is the class [className] declared by one of the packages in
+/// [uriPrefixes], or a subtype of it.
+///
+/// Matching the declaring library (not just the name) keeps a project's own
+/// `DocumentReference` / `FirebaseMessaging` look-alike silent. An unresolved
+/// type returns false, so the syntactic scan pass never guesses.
+bool _isFirebaseType(
+  DartType? type,
+  String className,
+  List<String> uriPrefixes,
+) {
+  if (type is! InterfaceType) return false;
+  // Supertypes are included so SDK subclasses of the class also match.
+  return <InterfaceType>[type, ...type.allSupertypes].any((InterfaceType t) {
+    if (t.element.name != className) return false;
+    final String uri = t.element.library.uri.toString();
+    return uriPrefixes.any(uri.startsWith);
+  });
+}
+
+/// Warns when a Firestore counter is written as "old value plus/minus amount".
+///
+/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+///
+/// `update({'likes': likes + 1})` writes a value computed from an earlier read.
+/// Two clients that read the same value both write the same result, so one
+/// increment is lost.
+///
+/// Reported only when all of these hold:
+/// - the receiver is a `cloud_firestore` `DocumentReference` (`update`/`set`);
+/// - a map entry value is `a + b` or `a - b`;
+/// - one operand reads the same field as the map key (`likes`,
+///   `currentLikes`, `post.likes`, `data['likes']`, `snap.get('likes')`);
+/// - the other operand is a number literal, or any number when the read is
+///   `data['likes']` / `snap.get('likes')`;
+/// - the call is not inside a `runTransaction` callback.
+///
+/// **BAD:**
+/// ```dart
+/// await ref.update({'likes': likes + 1});
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// await ref.update({'likes': FieldValue.increment(1)});
+/// ```
+///
+/// **Quick fix available:** for `update`, replaces the arithmetic with
+/// `FieldValue.increment`.
 class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
   PreferFirebaseTransactionForCountersRule() : super(code: _code);
 
   @override
-  LintImpact get impact => LintImpact.warning;
+  LintImpact get impact => LintImpact.info;
 
   @override
-  RuleType? get ruleType => RuleType.codeSmell;
+  RuleType? get ruleType => RuleType.bug;
 
   @override
   Set<String> get tags => const {'packages'};
@@ -3490,38 +3541,107 @@ class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  // Cheap text pre-filter: only the two write methods can be reported.
   @override
-  Set<String>? get requiredPatterns => const <String>{'firebase'};
+  Set<String>? get requiredPatterns => const <String>{'update', 'set'};
 
   static const LintCode _code = LintCode(
     'prefer_firebase_transaction_for_counters',
-    '[prefer_firebase_transaction_for_counters] Use Firestore runTransaction '
-        'for counter or numeric field updates to avoid race conditions.',
+    '[prefer_firebase_transaction_for_counters] Counter written to Firestore '
+        'as a previously read value plus or minus an amount. Concurrent '
+        'writers overwrite each other and updates are silently lost. {v2}',
     correctionMessage:
-        'Use FirebaseFirestore.instance.runTransaction for counter updates.',
+        'Use FieldValue.increment(n), or read and write inside '
+        'FirebaseFirestore.instance.runTransaction.',
     severity: DiagnosticSeverity.INFO,
   );
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseFieldValueIncrementFix(context: context),
+  ];
 
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addMethodInvocation((MethodInvocation node) {
+      final String method = node.methodName.name;
+      if (method != 'update' && method != 'set') return;
+      // realTarget also covers cascades (`ref..update(...)`).
+      if (!_isFirebaseType(node.realTarget?.staticType, 'DocumentReference', [
+        'package:cloud_firestore/',
+      ])) {
+        return;
+      }
+      final Argument? data = node.argumentList.arguments.firstOrNull;
+      if (data is! SetOrMapLiteral) return;
+      // A transaction callback re-runs on conflict, so it is left alone.
+      if (_isInsideRunTransaction(node)) return;
+
+      for (final CollectionElement element in data.elements) {
+        if (element is! MapLiteralEntry) continue;
+        final Expression value = element.value.unParenthesized;
+        if (value is! BinaryExpression) continue;
+        if (firestoreCounterAmount(value, element.key) == null) continue;
+        reporter.atNode(value);
+      }
+    });
+  }
+
+  /// True when [node] sits in a function passed to `runTransaction`.
+  static bool _isInsideRunTransaction(AstNode node) {
+    for (AstNode? n = node.parent; n != null; n = n.parent) {
+      if (n is! FunctionExpression) continue;
+      final AstNode? args = n.parent;
+      final AstNode? call = args?.parent;
+      if (args is ArgumentList &&
+          call is MethodInvocation &&
+          call.methodName.name == 'runTransaction') {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 // =============================================================================
 // prefer_correct_topics
 // =============================================================================
 
-/// Prefer correct FCM topic format and subscription patterns.
+/// Warns when an FCM topic literal contains characters FCM does not allow.
+///
+/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+///
+/// `firebase_messaging` requires topic names to match
+/// `[a-zA-Z0-9-_.~%]{1,900}` and asserts on anything else, including the
+/// `/topics/` prefix used by the server-side HTTP API.
+///
+/// Checks string literals passed to `FirebaseMessaging.subscribeToTopic` and
+/// `unsubscribeFromTopic`. For interpolated strings only the literal parts are
+/// checked, because the inserted values are unknown.
+///
+/// **BAD:**
+/// ```dart
+/// await FirebaseMessaging.instance.subscribeToTopic('/topics/news');
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// await FirebaseMessaging.instance.subscribeToTopic('news');
+/// ```
+///
+/// **Quick fix available:** removes a leading `/topics/`.
 class PreferCorrectTopicsRule extends SaropaLintRule {
   PreferCorrectTopicsRule() : super(code: _code);
 
   @override
-  LintImpact get impact => LintImpact.info;
+  LintImpact get impact => LintImpact.warning;
 
   @override
-  RuleType? get ruleType => RuleType.codeSmell;
+  RuleType? get ruleType => RuleType.bug;
 
   @override
   Set<String> get tags => const {'packages'};
@@ -3532,19 +3652,64 @@ class PreferCorrectTopicsRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  // `unsubscribeFromTopic` does not contain `subscribeToTopic`, so both.
+  @override
+  Set<String>? get requiredPatterns => const <String>{
+    'subscribeToTopic',
+    'unsubscribeFromTopic',
+  };
+
   static const LintCode _code = LintCode(
     'prefer_correct_topics',
-    '[prefer_correct_topics] Use valid FCM topic format (e.g. /topics/name) '
-        'and subscribe/unsubscribe in pairs to avoid leaks.',
-    correctionMessage: 'Follow FCM topic naming and lifecycle best practices.',
-    severity: DiagnosticSeverity.INFO,
+    '[prefer_correct_topics] Invalid FCM topic name. Topics must match '
+        '[a-zA-Z0-9-_.~%]{1,900}; firebase_messaging rejects other names, '
+        'including ones with a /topics/ prefix. {v2}',
+    correctionMessage:
+        'Use only letters, digits and - _ . ~ % in the topic name, without a '
+        '/topics/ prefix.',
+    severity: DiagnosticSeverity.WARNING,
   );
+
+  /// Any single character outside the allowed set.
+  static final RegExp _invalidChar = RegExp(r'[^a-zA-Z0-9\-_.~%]');
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        RemoveFcmTopicsPrefixFix(context: context),
+  ];
 
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addMethodInvocation((MethodInvocation node) {
+      final String method = node.methodName.name;
+      if (method != 'subscribeToTopic' && method != 'unsubscribeFromTopic') {
+        return;
+      }
+      final Argument? topic = node.argumentList.arguments.firstOrNull;
+      if (topic is! StringLiteral || !_isInvalidTopic(topic)) return;
+      if (!_isFirebaseType(node.realTarget?.staticType, 'FirebaseMessaging', [
+        'package:firebase_messaging/',
+      ])) {
+        return;
+      }
+      reporter.atNode(topic);
+    });
+  }
+
+  /// True when [topic] can never satisfy the FCM pattern.
+  static bool _isInvalidTopic(StringLiteral topic) {
+    final String? value = topic.stringValue;
+    if (value != null) return !fcmTopicPattern.hasMatch(value);
+    // Interpolated: only the fixed text is knowable.
+    return topic is StringInterpolation &&
+        topic.elements.whereType<InterpolationString>().any(
+          (InterpolationString part) => _invalidChar.hasMatch(part.value),
+        );
+  }
 }
 
 // =============================================================================
@@ -3590,6 +3755,39 @@ class PreferDeepLinkAuthRule extends SaropaLintRule {
 // require_firebase_email_enumeration_protection
 // =============================================================================
 
+/// Warns when sign-in errors tell an unknown email apart from a wrong password.
+///
+/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+///
+/// Different messages for `user-not-found` and `wrong-password` let an attacker
+/// test which email addresses have accounts.
+///
+/// Checks a `switch` or `if` chain on the `code` of a `FirebaseAuthException`.
+/// Reported only when both codes have their own branch, each branch contains a
+/// multi-word string literal (logging calls excluded), and those strings
+/// differ. Messages built from localization getters are not detected.
+///
+/// **BAD:**
+/// ```dart
+/// } on FirebaseAuthException catch (e) {
+///   if (e.code == 'user-not-found') {
+///     show('No user found for that email.');
+///   } else if (e.code == 'wrong-password') {
+///     show('Wrong password provided.');
+///   }
+/// }
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// } on FirebaseAuthException catch (e) {
+///   if (e.code == 'user-not-found' || e.code == 'wrong-password') {
+///     show('Incorrect email or password.');
+///   }
+/// }
+/// ```
+///
+/// **OWASP:** M3 Insecure Authentication/Authorization, CWE-204.
 class RequireFirebaseEmailEnumerationProtectionRule extends SaropaLintRule {
   RequireFirebaseEmailEnumerationProtectionRule() : super(code: _code);
 
@@ -3597,10 +3795,19 @@ class RequireFirebaseEmailEnumerationProtectionRule extends SaropaLintRule {
   LintImpact get impact => LintImpact.warning;
 
   @override
-  RuleType? get ruleType => RuleType.codeSmell;
+  RuleType? get ruleType => RuleType.vulnerability;
 
   @override
-  Set<String> get tags => const {'packages'};
+  Set<String> get tags => const {'packages', 'security'};
+
+  @override
+  OwaspMapping? get owasp => const OwaspMapping(
+    mobile: <OwaspMobile>{OwaspMobile.m3},
+    web: <OwaspWeb>{OwaspWeb.a07},
+  );
+
+  @override
+  List<int> get cweIds => const <int>[204];
 
   @override
   RuleCost get cost => RuleCost.low;
@@ -3608,21 +3815,273 @@ class RequireFirebaseEmailEnumerationProtectionRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  // Both codes must be spelled out for a report, so one literal is enough.
   @override
-  Set<String>? get requiredPatterns => const <String>{'firebase_auth'};
+  Set<String>? get requiredPatterns => const <String>{'wrong-password'};
 
   static const LintCode _code = LintCode(
     'require_firebase_email_enumeration_protection',
-    '[require_firebase_email_enumeration_protection] Use same message for invalid email and wrong password.',
-    correctionMessage: 'Return generic message for sign-in failures.',
-    severity: DiagnosticSeverity.INFO,
+    '[require_firebase_email_enumeration_protection] Different messages for '
+        'user-not-found and wrong-password reveal which email addresses have '
+        'accounts, enabling account enumeration. {v2}',
+    correctionMessage:
+        'Handle both codes in one branch with one generic message, such as '
+        '"Incorrect email or password".',
+    severity: DiagnosticSeverity.WARNING,
   );
+
+  static const String _noUser = 'user-not-found';
+  static const String _badPassword = 'wrong-password';
 
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    // `switch (e.code) { ... }` statement form.
+    context.addSwitchStatement((SwitchStatement node) {
+      if (_authCodeTarget(node.expression) == null) return;
+      final Map<String, (AstNode, List<AstNode>)> branches = {};
+      for (int i = 0; i < node.members.length; i++) {
+        final SwitchMember member = node.members[i];
+        // An empty case falls through to the next member that has a body.
+        final List<Statement> body =
+            node.members
+                .skip(i)
+                .map((SwitchMember m) => m.statements)
+                .where((NodeList<Statement> s) => s.isNotEmpty)
+                .firstOrNull ??
+            const <Statement>[];
+        for (final String code in _memberCodes(member)) {
+          branches.putIfAbsent(code, () => (member, body));
+        }
+      }
+      _compare(reporter, branches[_noUser], branches[_badPassword]);
+    });
+
+    // `final msg = switch (e.code) { ... };` expression form.
+    context.addSwitchExpression((SwitchExpression node) {
+      if (_authCodeTarget(node.expression) == null) return;
+      final Map<String, (AstNode, List<AstNode>)> branches = {};
+      for (final SwitchExpressionCase c in node.cases) {
+        // A guarded case only handles some occurrences of the code.
+        if (c.guardedPattern.whenClause != null) continue;
+        for (final String code in _patternCodes(c.guardedPattern.pattern)) {
+          branches.putIfAbsent(
+            code,
+            () => (c.guardedPattern, <AstNode>[c.expression]),
+          );
+        }
+      }
+      _compare(reporter, branches[_noUser], branches[_badPassword]);
+    });
+
+    // `if / else if` chains and sibling `if`s; anchored on user-not-found so
+    // each pair is reported once.
+    context.addIfStatement((IfStatement node) {
+      final (String target, Set<String> codes)? first = _conditionCodes(
+        node.expression,
+      );
+      if (first == null) return;
+      if (!first.$2.contains(_noUser) || first.$2.contains(_badPassword)) {
+        return;
+      }
+      for (final IfStatement other in _relatedIfs(node)) {
+        final (String, Set<String>)? match = _conditionCodes(other.expression);
+        if (match == null || match.$1 != first.$1) continue;
+        if (!match.$2.contains(_badPassword)) continue;
+        _compare(
+          reporter,
+          (node.expression, <AstNode>[node.thenStatement]),
+          (other.expression, <AstNode>[other.thenStatement]),
+        );
+        return;
+      }
+    });
+  }
+
+  /// Reports the wrong-password branch when both branches show text and the
+  /// text differs. A branch with no message (navigation, rethrow) stays silent.
+  static void _compare(
+    SaropaDiagnosticReporter reporter,
+    (AstNode, List<AstNode>)? noUser,
+    (AstNode, List<AstNode>)? badPassword,
+  ) {
+    if (noUser == null || badPassword == null) return;
+    final Set<String> a = _MessageCollector.collect(noUser.$2);
+    final Set<String> b = _MessageCollector.collect(badPassword.$2);
+    if (a.isEmpty || b.isEmpty) return;
+    if (a.length == b.length && a.containsAll(b)) return;
+    reporter.atNode(badPassword.$1);
+  }
+
+  /// Source of `x` when [expression] is `x.code` on a `FirebaseAuthException`.
+  static String? _authCodeTarget(Expression expression) {
+    final Expression e = expression.unParenthesized;
+    Expression? target;
+    if (e is PrefixedIdentifier && e.identifier.name == 'code') {
+      target = e.prefix;
+    } else if (e is PropertyAccess && e.propertyName.name == 'code') {
+      target = e.realTarget;
+    }
+    // The exception class is declared in the platform interface package.
+    if (!_isFirebaseType(target?.staticType, 'FirebaseAuthException', [
+      'package:firebase_auth/',
+      'package:firebase_auth_platform_interface/',
+    ])) {
+      return null;
+    }
+    return target?.toSource();
+  }
+
+  /// Error codes a switch member matches; guarded cases are ignored.
+  static Set<String> _memberCodes(SwitchMember member) {
+    if (member is SwitchPatternCase) {
+      if (member.guardedPattern.whenClause != null) return const <String>{};
+      return _patternCodes(member.guardedPattern.pattern);
+    }
+    // Pre-patterns language versions parse `case 'x':` as a SwitchCase.
+    if (member is SwitchCase) {
+      final Expression e = member.expression;
+      if (e is StringLiteral) return <String>{?e.stringValue};
+    }
+    return const <String>{};
+  }
+
+  /// String constants matched by [pattern], including `'a' || 'b'`.
+  static Set<String> _patternCodes(DartPattern pattern) {
+    if (pattern is LogicalOrPattern) {
+      return <String>{
+        ..._patternCodes(pattern.leftOperand),
+        ..._patternCodes(pattern.rightOperand),
+      };
+    }
+    if (pattern is ConstantPattern) {
+      final Expression e = pattern.expression;
+      if (e is StringLiteral) return <String>{?e.stringValue};
+    }
+    return const <String>{};
+  }
+
+  /// The exception target and codes tested by an `if` condition.
+  static (String, Set<String>)? _conditionCodes(Expression condition) {
+    final Expression e = condition.unParenthesized;
+    if (e is! BinaryExpression) return null;
+    final String op = e.operator.lexeme;
+    if (op == '||') {
+      final (String, Set<String>)? l = _conditionCodes(e.leftOperand);
+      final (String, Set<String>)? r = _conditionCodes(e.rightOperand);
+      if (l == null || r == null || l.$1 != r.$1) return null;
+      return (l.$1, <String>{...l.$2, ...r.$2});
+    }
+    // `e is FirebaseAuthException && e.code == ...`: only a type test may
+    // accompany the comparison; other conjuncts change what the branch means.
+    if (op == '&&') {
+      if (e.leftOperand is! IsExpression) return null;
+      return _conditionCodes(e.rightOperand);
+    }
+    if (op != '==') return null;
+    for (final (Expression read, Expression value) in [
+      (e.leftOperand, e.rightOperand),
+      (e.rightOperand, e.leftOperand),
+    ]) {
+      final String? target = _authCodeTarget(read);
+      final String? code = value is StringLiteral ? value.stringValue : null;
+      if (target != null && code != null) return (target, <String>{code});
+    }
+    return null;
+  }
+
+  /// Every `if` in the same else-chain as [node], plus the chains of sibling
+  /// `if` statements in the same block.
+  static Iterable<IfStatement> _relatedIfs(IfStatement node) {
+    IfStatement root = node;
+    while (true) {
+      final AstNode? parent = root.parent;
+      if (parent is! IfStatement || parent.elseStatement != root) break;
+      root = parent;
+    }
+    final AstNode? block = root.parent;
+    final Iterable<IfStatement> roots = block is Block
+        ? block.statements.whereType<IfStatement>()
+        : <IfStatement>[root];
+    return roots.expand((IfStatement start) sync* {
+      for (Statement? s = start; s is IfStatement; s = s.elseStatement) {
+        yield s;
+      }
+    });
+  }
+}
+
+/// Collects the human-readable strings in a branch.
+class _MessageCollector extends RecursiveAstVisitor<void> {
+  final Set<String> messages = <String>{};
+
+  /// Calls whose string arguments never reach the user.
+  static const Set<String> _logCalls = <String>{
+    'print',
+    'debugPrint',
+    'log',
+    'logEvent',
+    'recordError',
+    'debug',
+    'info',
+    'warning',
+    'warn',
+    'error',
+    'severe',
+    'fine',
+    'trace',
+    'd',
+    'i',
+    'w',
+    'e',
+    'v',
+  };
+
+  /// Two words separated by space: filters out codes, keys and route names.
+  static final RegExp _sentence = RegExp(r'\S\s+\S');
+
+  static Set<String> collect(List<AstNode> nodes) {
+    final _MessageCollector collector = _MessageCollector();
+    for (final AstNode node in nodes) {
+      node.accept(collector);
+    }
+    return collector.messages;
+  }
+
+  /// Records [node] when its fixed text reads as a sentence.
+  void _add(StringLiteral node, String text) {
+    if (_sentence.hasMatch(text)) messages.add(node.stringValue ?? '$node');
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (_logCalls.contains(node.methodName.name)) return;
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitAssertStatement(AssertStatement node) {}
+
+  @override
+  void visitSimpleStringLiteral(SimpleStringLiteral node) =>
+      _add(node, node.value);
+
+  @override
+  void visitAdjacentStrings(AdjacentStrings node) =>
+      _add(node, node.stringValue ?? node.toSource());
+
+  @override
+  void visitStringInterpolation(StringInterpolation node) => _add(
+    node,
+    // Inserted values stand in as a single word.
+    node.elements
+        .map(
+          (InterpolationElement e) => e is InterpolationString ? e.value : 'x',
+        )
+        .join(),
+  );
 }
 
 // =============================================================================

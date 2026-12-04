@@ -11,8 +11,12 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 
 import '../../async_context_utils.dart';
+import '../../fixes/context/use_closest_build_context_fix.dart';
+import '../../flutter_widget_utils.dart';
 import '../../saropa_lint_rule.dart';
 
 /// Warns when BuildContext is stored in a field.
@@ -1513,7 +1517,46 @@ class PreferClosestContextRule extends SaropaLintRule {
 // require_context_in_build_descendants
 // =============================================================================
 
-/// Suggests passing context to descendants that need it in build().
+/// Warns when `X.of(context)` is called with a context that sits above the `X`
+/// the same function constructs around the call.
+///
+/// Since: v6.1.3 | Updated: v17.15.1 | Rule version: v2
+///
+/// A [BuildContext] only sees ancestors of its own widget. A widget built
+/// inside `build` is a descendant of that context, never an ancestor, so the
+/// lookup skips it: it throws, returns null, or silently returns an unrelated
+/// instance higher in the tree.
+///
+/// Detection is limited to calls that sit in a widget-typed argument (such as
+/// `child:` or `body:`) of a constructor of the looked-up class. Arguments like
+/// `data: Theme.of(context)` are evaluated to configure the new widget and are
+/// meant to read the outer instance, so they are not reported.
+///
+/// **BAD:**
+/// ```dart
+/// Widget build(BuildContext context) {
+///   return Scaffold(
+///     body: TextButton(
+///       onPressed: () => Scaffold.of(context).openDrawer(),
+///       child: const Text('Menu'),
+///     ),
+///   );
+/// }
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// Widget build(BuildContext context) {
+///   return Scaffold(
+///     body: Builder(
+///       builder: (context) => TextButton(
+///         onPressed: () => Scaffold.of(context).openDrawer(),
+///         child: const Text('Menu'),
+///       ),
+///     ),
+///   );
+/// }
+/// ```
 class RequireContextInBuildDescendantsRule extends SaropaLintRule {
   RequireContextInBuildDescendantsRule() : super(code: _code);
 
@@ -1529,24 +1572,182 @@ class RequireContextInBuildDescendantsRule extends SaropaLintRule {
   @override
   RuleCost get cost => RuleCost.low;
 
+  // The detection reads static types and elements, which need a resolved unit.
+  @override
+  bool get usesTypeResolution => true;
+
+  // Cheap text pre-filter: the rule can only fire on `of` / `maybeOf` calls.
+  @override
+  Set<String>? get requiredPatterns => const {'.of', '.maybeOf'};
+
   static const LintCode _code = LintCode(
     'require_context_in_build_descendants',
-    '[require_context_in_build_descendants] Descendant may need BuildContext. Pass context or use Builder.',
-    correctionMessage: 'Use Builder or pass context to widgets that need it.',
+    '[require_context_in_build_descendants] This of() lookup uses a '
+        'BuildContext that is above the widget it is looking for, because '
+        'that widget is constructed by the same function around this call. '
+        'The lookup cannot see it, so it throws, returns null, or returns an '
+        'unrelated instance higher in the tree. {v2}',
+    correctionMessage:
+        'Wrap the subtree in a Builder (or move it to its own widget) and '
+        'pass that new context to of().',
     severity: DiagnosticSeverity.INFO,
   );
+
+  /// Static lookup method names that walk the ancestors of a context.
+  static const Set<String> _lookupNames = <String>{'of', 'maybeOf'};
 
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addMethodInvocation((MethodInvocation node) {
+      if (!_lookupNames.contains(node.methodName.name)) return;
+
+      // Only static lookups declared on a class qualify; an instance method
+      // that happens to be called `of` says nothing about the widget tree.
+      final Element? method = node.methodName.element;
+      if (method is! MethodElement || !method.isStatic) return;
+      final Element? target = method.enclosingElement;
+      if (target is! InterfaceElement) return;
+
+      // The context argument must be a BuildContext parameter, so that its
+      // declaring function marks where that context sits in the tree.
+      final Element? contextElement = _contextArgumentElement(node);
+      if (contextElement == null) return;
+
+      if (_isBuiltBelow(node, target, contextElement)) reporter.atNode(node);
+    });
+  }
+
+  /// The BuildContext parameter passed as the first positional argument.
+  static Element? _contextArgumentElement(MethodInvocation node) {
+    final arguments = node.argumentList.arguments;
+    if (arguments.isEmpty || arguments.first is NamedArgument) return null;
+    final Expression first = arguments.first.argumentExpression;
+    if (first is! SimpleIdentifier) return null;
+    final Element? element = first.element;
+    if (element is! FormalParameterElement) return null;
+    return _isBuildContextType(element.type) ? element : null;
+  }
+
+  /// True when, between [node] and the function declaring [contextElement],
+  /// [node] sits in a widget slot of a constructor that provides [target].
+  static bool _isBuiltBelow(
+    MethodInvocation node,
+    InterfaceElement target,
+    Element contextElement,
+  ) {
+    bool found = false;
+    AstNode? current = node.parent;
+    while (current != null) {
+      if (current is InstanceCreationExpression &&
+          _provides(current, target, node) &&
+          _isInWidgetSlot(current, node)) {
+        found = true;
+      }
+      // Reaching the declaring function ends the walk: constructors outside it
+      // are above the context and therefore visible to the lookup.
+      if (_declaresParameter(current, contextElement)) return found;
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /// True when [creation] constructs the thing [lookup] searches for.
+  static bool _provides(
+    InstanceCreationExpression creation,
+    InterfaceElement target,
+    MethodInvocation lookup,
+  ) {
+    final DartType? type = creation.staticType;
+    if (type is! InterfaceType) return false;
+    final wanted = lookup.typeArgumentTypes ?? const <DartType>[];
+    if (type.element == target) return _sameTypes(wanted, type.typeArguments);
+
+    // `Provider.of<T>` is satisfied by any InheritedProvider<T> subclass
+    // (ChangeNotifierProvider<T> and friends do not extend Provider itself).
+    if (target.name != 'Provider' || !_isFromProvider(target)) return false;
+    return type.allSupertypes.any(
+      (InterfaceType t) =>
+          t.element.name == 'InheritedProvider' &&
+          _isFromProvider(t.element) &&
+          _sameTypes(wanted, t.typeArguments),
+    );
+  }
+
+  static bool _isFromProvider(InterfaceElement element) =>
+      element.library.uri.toString().startsWith('package:provider/');
+
+  /// Generic lookups only match when the type arguments are identical; a
+  /// `Provider<A>` does not satisfy `Provider.of<B>`. `dynamic` proves nothing.
+  static bool _sameTypes(List<DartType> wanted, List<DartType> actual) {
+    if (wanted.length != actual.length) return false;
+    for (int i = 0; i < wanted.length; i++) {
+      if (wanted[i] is DynamicType || wanted[i] != actual[i]) return false;
+    }
+    return true;
+  }
+
+  /// True when [lookup] is inside an argument of
+  /// [creation] that becomes part of its subtree: a widget or list of widgets.
+  static bool _isInWidgetSlot(
+    InstanceCreationExpression creation,
+    AstNode lookup,
+  ) {
+    for (final argument in creation.argumentList.arguments) {
+      if (lookup.offset < argument.offset || lookup.end > argument.end) {
+        continue;
+      }
+      final DartType? type = argument.correspondingParameter?.type;
+      if (_isWidgetType(type)) return true;
+      // `children: <Widget>[...]` is a subtree slot as well.
+      return type is InterfaceType &&
+          type.isDartCoreList &&
+          _isWidgetType(type.typeArguments.first);
+    }
+    return false;
+  }
 }
 
 // =============================================================================
 // use_closest_build_context
 // =============================================================================
 
+/// Warns when a widget builder callback uses an outer [BuildContext] instead of
+/// the one it was handed.
+///
+/// Since: v6.1.3 | Updated: v17.15.1 | Rule version: v2
+///
+/// The context passed to a builder (`Builder`, `LayoutBuilder`,
+/// `StatefulBuilder`, `showDialog`, list item builders) is the closest one to
+/// the widgets being built. Using an outer parameter or `State.context`
+/// instead looks up inherited widgets from the wrong position and does not
+/// register a rebuild dependency for the builder.
+///
+/// Not reported: `.mounted` checks, and nested non-builder closures that use
+/// both contexts (the outer one is then a deliberate choice, such as showing a
+/// snack bar on the page after popping a dialog).
+///
+/// **BAD:**
+/// ```dart
+/// Widget build(BuildContext context) {
+///   return Builder(
+///     builder: (innerContext) => Text('${Theme.of(context)}'),
+///   );
+/// }
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// Widget build(BuildContext context) {
+///   return Builder(
+///     builder: (innerContext) => Text('${Theme.of(innerContext)}'),
+///   );
+/// }
+/// ```
+///
+/// **Quick fix available:** Uses the builder's own context.
 class UseClosestBuildContextRule extends SaropaLintRule {
   UseClosestBuildContextRule() : super(code: _code);
 
@@ -1560,13 +1761,27 @@ class UseClosestBuildContextRule extends SaropaLintRule {
   Set<String> get tags => const {'dart-core'};
 
   @override
-  RuleCost get cost => RuleCost.low;
+  RuleCost get cost => RuleCost.medium;
+
+  // The detection reads static types and elements, which need a resolved unit.
+  @override
+  bool get usesTypeResolution => true;
+
+  @override
+  List<SaropaFixGenerator> get fixGenerators => [
+    ({required CorrectionProducerContext context}) =>
+        UseClosestBuildContextFix(context: context),
+  ];
 
   static const LintCode _code = LintCode(
     'use_closest_build_context',
-    '[use_closest_build_context] Prefer the closest BuildContext to avoid inheriting from wrong scope.',
+    '[use_closest_build_context] This widget builder receives its own '
+        'BuildContext but uses an outer one. Inherited widget lookups then '
+        'start from the wrong position in the tree, can miss providers or '
+        'themes in between, and do not rebuild the builder when they change. '
+        '{v2}',
     correctionMessage:
-        'Use context from the widget that actually provides the dependency.',
+        'Use the BuildContext parameter of the enclosing builder callback.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -1574,7 +1789,144 @@ class UseClosestBuildContextRule extends SaropaLintRule {
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    context.addSimpleIdentifier((SimpleIdentifier node) {
+      final Expression? reference = outerContextReference(node);
+      if (reference == null) return;
+      if (closestBuilderFor(reference) != null) reporter.atNode(reference);
+    });
+  }
+}
+
+/// Returns the expression reading a BuildContext through [node] when it is a
+/// parameter or a `context` getter (`State.context`); otherwise null. Locals
+/// and fields are skipped: capturing one under another name is deliberate.
+Expression? outerContextReference(SimpleIdentifier node) {
+  if (node.inDeclarationContext()) return null;
+  final Element? element = node.element;
+  final bool isParameter = element is FormalParameterElement;
+  // Only Flutter's own `State.context` counts; a class that merely stores or
+  // exposes a `context` of its own is not "the outer widget's context".
+  final bool isStateGetter =
+      element is GetterElement &&
+      element.name == 'context' &&
+      isFlutterWidgetNamed(element.enclosingElement, 'State');
+  if (!isParameter && !isStateGetter) return null;
+  if (!_isBuildContextType(node.staticType)) return null;
+
+  final AstNode? parent = node.parent;
+  // `this.context` is the State getter spelled out; any other `a.context`
+  // reads a different object's property and is not an outer context.
+  if (parent is PropertyAccess && parent.propertyName == node) {
+    return parent.target is ThisExpression ? parent : null;
+  }
+  if (parent is PrefixedIdentifier && parent.identifier == node) return null;
+  return node;
+}
+
+/// The innermost widget builder that hands out a BuildContext closer than the
+/// one read by [reference], or null when [reference] already is the closest or
+/// the use is exempt.
+FunctionExpression? closestBuilderFor(Expression reference) {
+  final Element? element = _referencedElement(reference);
+  if (element == null || _isMountedRead(reference)) return null;
+
+  final closures = <FunctionExpression>[];
+  AstNode? current = reference.parent;
+  while (current != null && current is! ClassMember) {
+    // The context belongs to this scope, so no builder lies in between.
+    if (_declaresParameter(current, element)) return null;
+    if (current is FunctionExpression) {
+      final FormalParameter? own = builderContextParameter(current);
+      if (own != null) {
+        return _usesBoth(closures, own) ? null : current;
+      }
+      closures.add(current);
+    }
+    current = current.parent;
+  }
+  return null;
+}
+
+/// The BuildContext parameter of [function] when it is a widget builder: a
+/// function expression that takes a context and returns a widget.
+FormalParameter? builderContextParameter(FunctionExpression function) {
+  if (function.parent is FunctionDeclaration) return null;
+  final DartType? type = function.staticType;
+  if (type is! FunctionType || !_isWidgetType(type.returnType)) return null;
+  for (final FormalParameter parameter
+      in function.parameters?.parameters ?? const <FormalParameter>[]) {
+    final DartType? t = parameter.declaredFragment?.element.type;
+    if (_isBuildContextType(t)) return parameter;
+  }
+  return null;
+}
+
+/// True when a closure between the reference and the builder also reads the
+/// builder's own context, showing the author chose between the two.
+bool _usesBoth(List<FunctionExpression> closures, FormalParameter own) {
+  final Element? element = own.declaredFragment?.element;
+  if (element == null) return false;
+  return closures.any((FunctionExpression closure) {
+    final finder = _ElementReadFinder(element);
+    closure.body.accept(finder);
+    return finder.found;
+  });
+}
+
+/// The element read by a reference returned from [outerContextReference].
+Element? _referencedElement(Expression reference) {
+  if (reference is SimpleIdentifier) return reference.element;
+  if (reference is PropertyAccess) return reference.propertyName.element;
+  return null;
+}
+
+/// `context.mounted` asks about that exact element; swapping it for the
+/// builder context would change which widget is being checked.
+bool _isMountedRead(Expression reference) {
+  final AstNode? parent = reference.parent;
+  if (parent is PrefixedIdentifier) return parent.identifier.name == 'mounted';
+  if (parent is PropertyAccess) return parent.propertyName.name == 'mounted';
+  return false;
+}
+
+/// True when [node] is a function or method whose parameters include [element].
+bool _declaresParameter(AstNode node, Element element) {
+  final FormalParameterList? list = switch (node) {
+    FunctionExpression() => node.parameters,
+    MethodDeclaration() => node.parameters,
+    _ => null,
+  };
+  return list?.parameters.any(
+        (FormalParameter p) => p.declaredFragment?.element == element,
+      ) ??
+      false;
+}
+
+/// True for Flutter's `BuildContext` (nullable or not).
+bool _isBuildContextType(DartType? type) =>
+    type is InterfaceType && isFlutterWidgetNamed(type.element, 'BuildContext');
+
+/// True when [type] is Flutter's `Widget` or a subtype of it.
+bool _isWidgetType(DartType? type) {
+  if (type is! InterfaceType) return false;
+  if (isFlutterWidgetNamed(type.element, 'Widget')) return true;
+  return type.allSupertypes.any(
+    (InterfaceType t) => isFlutterWidgetNamed(t.element, 'Widget'),
+  );
+}
+
+/// Records whether a subtree reads a given element.
+class _ElementReadFinder extends RecursiveAstVisitor<void> {
+  _ElementReadFinder(this.element);
+
+  final Element element;
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element == element) found = true;
+  }
 }
 
 class _FieldUseCollector extends RecursiveAstVisitor<void> {

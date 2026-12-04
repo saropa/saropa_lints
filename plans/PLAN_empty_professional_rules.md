@@ -2,7 +2,15 @@
 
 Source bug: [bugs/infra_professional_tier_empty_rules_never_report.md](../bugs/infra_professional_tier_empty_rules_never_report.md)
 
-Created: 2026-12-04. Triage only: no rule, tier, test or registration was changed.
+Created: 2026-12-04.
+
+## Status
+
+- Implemented (9): `require_config_validation`, `require_context_in_build_descendants`, `use_closest_build_context`, `prefer_class_destructuring`, `prefer_connectivity_debounce`, `prefer_firebase_transaction_for_counters`, `prefer_correct_topics`, `require_firebase_email_enumeration_protection`, `prefer_find_child_index_callback` (batches A-D).
+- Not run against the real Flutter or Firebase SDKs: verified only with unit tests, mocks and fixtures.
+- Remaining (56): the removal and the empty-body guard test are not done.
+
+The table below records the triage verdicts as written before implementation.
 
 ## Summary
 

@@ -36,11 +36,14 @@ import 'package:saropa_lints/src/fixes/config/prefer_pan_axis_fix.dart';
 import 'package:saropa_lints/src/fixes/config/replace_always_throws_with_never_fix.dart';
 import 'package:saropa_lints/src/fixes/config/replace_delete_event_is_directory_fix.dart';
 import 'package:saropa_lints/src/fixes/config/replace_network_interface_list_supported_fix.dart';
+import 'package:saropa_lints/src/fixes/context/use_closest_build_context_fix.dart';
 import 'package:saropa_lints/src/fixes/control_flow/unwrap_else_after_exit_fix.dart';
 import 'package:saropa_lints/src/fixes/core/rename_catch_parameter_fix.dart';
 import 'package:saropa_lints/src/fixes/error_handling/add_on_object_to_bare_catch_fix.dart';
 import 'package:saropa_lints/src/fixes/freezed/add_freezed_private_constructor_fix.dart';
 import 'package:saropa_lints/src/fixes/packages/bloc/use_context_read_watch_fix.dart';
+import 'package:saropa_lints/src/fixes/packages/firebase/remove_fcm_topics_prefix_fix.dart';
+import 'package:saropa_lints/src/fixes/packages/firebase/use_field_value_increment_fix.dart';
 import 'package:saropa_lints/src/fixes/packages/package_specific/add_awesome_entry_point_pragma_fix.dart';
 import 'package:saropa_lints/src/fixes/packages/provider/add_provider_type_argument_fix.dart';
 import 'package:saropa_lints/src/fixes/performance/add_static_to_const_field_fix.dart';
@@ -344,9 +347,21 @@ void main() {
       'widget_patterns/unwrap_childonly_container_fix',
       'saropa.fix.unwrapChildOnlyContainer',
     ),
+    UseClosestBuildContextFix: (
+      'context/use_closest_build_context_fix',
+      'saropa.fix.useClosestBuildContext',
+    ),
     UseMediaQueryAspectMethodFix: (
       'widget_patterns/use_media_query_aspect_method_fix',
       'saropa.fix.useMediaQueryAspectMethod',
+    ),
+    RemoveFcmTopicsPrefixFix: (
+      'packages/firebase/remove_fcm_topics_prefix_fix',
+      'saropa.fix.removeFcmTopicsPrefix',
+    ),
+    UseFieldValueIncrementFix: (
+      'packages/firebase/use_field_value_increment_fix',
+      'saropa.fix.useFieldValueIncrement',
     ),
   };
 

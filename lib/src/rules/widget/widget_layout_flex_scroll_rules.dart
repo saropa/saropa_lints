@@ -3184,13 +3184,39 @@ class PreferFlexForComplexLayoutRule extends SaropaLintRule {
 // prefer_find_child_index_callback
 // =============================================================================
 
-/// Prefer findChildIndexCallback in ListView.builder for stable indices.
+/// Warns when keyed lazy-list items have no `findChildIndexCallback`.
+///
+/// Rule version: v2
+///
+/// Giving items a `ValueKey`/`ObjectKey` signals that they can move. A lazy
+/// list still matches children by index, so without `findChildIndexCallback` a
+/// moved item is rebuilt from scratch and loses its state.
+///
+/// Applies to `ListView.builder`, `ListView.separated`, and
+/// `SliverChildBuilderDelegate`. Keys built only from the item index (or from
+/// constants) are not reported, because they identify a position, not an item.
+///
+/// **BAD:**
+/// ```dart
+/// ListView.builder(
+///   itemCount: items.length,
+///   itemBuilder: (context, i) => Tile(key: ValueKey(items[i].id)),
+/// )
+/// ```
+///
+/// **GOOD:**
+/// ```dart
+/// ListView.builder(
+///   itemCount: items.length,
+///   findChildIndexCallback: (key) {
+///     final id = (key as ValueKey<String>).value;
+///     final index = items.indexWhere((item) => item.id == id);
+///     return index < 0 ? null : index;
+///   },
+///   itemBuilder: (context, i) => Tile(key: ValueKey(items[i].id)),
+/// )
+/// ```
 class PreferFindChildIndexCallbackRule extends SaropaLintRule {
-  @override
-  List<SaropaFixGenerator> get fixGenerators => [
-    ({required CorrectionProducerContext context}) =>
-        AddItemExtentPlaceholderFix(context: context),
-  ];
   PreferFindChildIndexCallbackRule() : super(code: _code);
 
   @override
@@ -3207,18 +3233,187 @@ class PreferFindChildIndexCallbackRule extends SaropaLintRule {
   @override
   bool get usesTypeResolution => true;
 
+  /// A violation needs one of these list constructs and an explicit key.
+  @override
+  Set<String>? get requiredPatterns => const <String>{'ValueKey', 'ObjectKey'};
+
   static const LintCode _code = LintCode(
     'prefer_find_child_index_callback',
-    '[prefer_find_child_index_callback] Use findChildIndexCallback in '
-        'ListView.builder when item order can change (e.g. reordering) for '
-        'correct scroll-to-index behavior.',
-    correctionMessage: 'Add findChildIndexCallback when list order is dynamic.',
+    '[prefer_find_child_index_callback] Lazy list items have a ValueKey or '
+        'ObjectKey but the list has no findChildIndexCallback. When items are '
+        'reordered, inserted, or removed, the list cannot locate a moved child '
+        'by its key, so its element and state are discarded and rebuilt. {v2}',
+    correctionMessage:
+        'Add findChildIndexCallback that returns the current index of the item '
+        'with the given key.',
     severity: DiagnosticSeverity.INFO,
   );
+
+  /// `findItemIndexCallback` is the newer `.separated` spelling.
+  static const Set<String> _callbackArguments = <String>{
+    'findChildIndexCallback',
+    'findItemIndexCallback',
+  };
+
+  static const Set<String> _listConstructors = <String>{'builder', 'separated'};
+
+  static const Set<String> _keyTypes = <String>{'ValueKey', 'ObjectKey'};
+
+  static const String _delegate = 'SliverChildBuilderDelegate';
 
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,
     SaropaContext context,
-  ) {}
+  ) {
+    // Resolved analysis yields instance creations; unresolved analysis parses
+    // the same non-const source as method invocations. Only one shape exists
+    // per node, so registering both cannot double-report.
+    context.addInstanceCreationExpression((InstanceCreationExpression node) {
+      final NamedType type = node.constructorName.type;
+      // Unresolved `const ListView.builder` reads `ListView` as a prefix.
+      final String? prefix = type.importPrefix?.name.lexeme;
+      final bool unresolvedNamed = prefix == 'ListView';
+      if (_isViolation(
+        unresolvedNamed ? 'ListView' : type.name.lexeme,
+        unresolvedNamed ? type.name.lexeme : node.constructorName.name?.name,
+        node.argumentList,
+      )) {
+        reporter.atNode(node.constructorName);
+      }
+    });
+    context.addMethodInvocation((MethodInvocation node) {
+      final Expression? target = node.realTarget;
+      if (target != null && target is! SimpleIdentifier) return;
+      final String name = node.methodName.name;
+      if (_isViolation(
+        target is SimpleIdentifier ? target.name : name,
+        target == null ? null : name,
+        node.argumentList,
+      )) {
+        reporter.atNode(node.methodName);
+      }
+    });
+  }
+
+  /// True for a supported list whose builder returns data-keyed items and
+  /// that passes no index lookup callback.
+  static bool _isViolation(
+    String type,
+    String? constructor,
+    ArgumentList arguments,
+  ) {
+    final bool isList =
+        type == 'ListView' && _listConstructors.contains(constructor);
+    final bool isDelegate = type == _delegate && constructor == null;
+    if (!isList && !isDelegate) return false;
+
+    Expression? builder;
+    for (final Argument arg in arguments.arguments) {
+      if (arg is NamedArgument) {
+        final String name = arg.name.lexeme;
+        if (_callbackArguments.contains(name)) return false;
+        if (isList && name == 'itemBuilder') builder = arg.argumentExpression;
+      } else if (isDelegate) {
+        // The delegate takes its builder as the only positional argument.
+        builder = arg.argumentExpression;
+      }
+    }
+    return builder != null && _returnsKeyedItem(builder);
+  }
+
+  /// Inspects an inline closure or a same-file tear-off used as the builder.
+  static bool _returnsKeyedItem(Expression builder) {
+    FunctionBody? body;
+    FormalParameterList? parameters;
+    if (builder is FunctionExpression) {
+      body = builder.body;
+      parameters = builder.parameters;
+    } else if (builder is SimpleIdentifier) {
+      body = SameFileHelper.lookUp(builder, builder.name)?.helper?.body;
+      final AstNode? declaration = body?.parent;
+      if (declaration is MethodDeclaration) {
+        parameters = declaration.parameters;
+      } else if (declaration is FunctionExpression) {
+        parameters = declaration.parameters;
+      }
+    }
+    if (body == null) return false;
+
+    // The index is the builder's second parameter.
+    final List<FormalParameter> list =
+        parameters?.parameters.toList() ?? const <FormalParameter>[];
+    final String? index = list.length > 1 ? list[1].name?.lexeme : null;
+
+    final List<Expression> returned = <Expression>[];
+    if (body is ExpressionFunctionBody) {
+      returned.add(body.expression);
+    } else if (body is BlockFunctionBody) {
+      final _ReturnExpressionFinder finder = _ReturnExpressionFinder();
+      body.block.accept(finder);
+      returned.addAll(finder.returnedExpressions);
+    }
+    return returned.any((Expression e) => _hasDataKey(e, index));
+  }
+
+  /// True when [expr] builds a widget whose `key:` identifies the item itself.
+  static bool _hasDataKey(Expression expr, String? index) {
+    if (expr is ParenthesizedExpression) {
+      return _hasDataKey(expr.expression, index);
+    }
+    if (expr is ConditionalExpression) {
+      return _hasDataKey(expr.thenExpression, index) ||
+          _hasDataKey(expr.elseExpression, index);
+    }
+    final ArgumentList? arguments = switch (expr) {
+      InstanceCreationExpression() => expr.argumentList,
+      MethodInvocation() => expr.argumentList,
+      _ => null,
+    };
+    if (arguments == null) return false;
+    for (final Argument arg in arguments.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'key') {
+        return _isDataKey(arg.argumentExpression, index);
+      }
+    }
+    return false;
+  }
+
+  /// A `ValueKey`/`ObjectKey` whose value depends on something besides the
+  /// index; position-only and constant keys gain nothing from a lookup.
+  static bool _isDataKey(Expression key, String? index) {
+    String? type;
+    ArgumentList? arguments;
+    if (key is InstanceCreationExpression) {
+      type = key.constructorName.type.name.lexeme;
+      arguments = key.argumentList;
+    } else if (key is MethodInvocation && key.target == null) {
+      type = key.methodName.name;
+      arguments = key.argumentList;
+    }
+    if (arguments == null || !_keyTypes.contains(type)) return false;
+
+    final _RootIdentifierCollector roots = _RootIdentifierCollector();
+    arguments.accept(roots);
+    return roots.names.any((String name) => name != index);
+  }
+}
+
+/// Collects the identifiers an expression reads from, skipping member and
+/// method names (`index.toString()` reads only `index`).
+class _RootIdentifierCollector extends RecursiveAstVisitor<void> {
+  final Set<String> names = <String>{};
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final AstNode? parent = node.parent;
+    if (parent is MethodInvocation &&
+        parent.methodName == node &&
+        parent.target != null) {
+      return;
+    }
+    if (parent is PropertyAccess && parent.propertyName == node) return;
+    if (parent is PrefixedIdentifier && parent.identifier == node) return;
+    names.add(node.name);
+  }
 }

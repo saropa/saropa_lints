@@ -194,6 +194,11 @@ void main() {
       () => PreferCorrectTopicsRule(),
     );
     testRule(
+      'RequireFirebaseEmailEnumerationProtectionRule',
+      'require_firebase_email_enumeration_protection',
+      () => RequireFirebaseEmailEnumerationProtectionRule(),
+    );
+    testRule(
       'PreferDeepLinkAuthRule',
       'prefer_deep_link_auth',
       () => PreferDeepLinkAuthRule(),

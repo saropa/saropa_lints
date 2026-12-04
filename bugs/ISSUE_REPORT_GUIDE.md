@@ -2,7 +2,42 @@
 
 How to file, investigate, and close bugs and feature requests in `saropa_lints`.
 
-**False positives are in scope.** If a rule flags code that is correct (or the diagnostic is clearly wrong), file it here under `bugs/` using the [False positive](#false-positive) naming pattern and the [bug report template](#bug-report-template)—not only in a downstream app’s chat or issue tracker. Downstream repos can link to the issue file once filed; the fix and fixture live in `saropa_lints`.
+## MANDATORY: Agents May Not Dump Issues
+
+**Read this before creating any file under `bugs/`. A report that fails any rule below is rejected.** Every report costs the maintainer real work; the filing agent does the verification, not the reader.
+
+1. **No bulk filing** unless the user explicitly asks for it. Without that request, file at most the one defect that blocks the current task, and list any others to the user.
+2. **One verified defect per report.**
+3. **Run the reproducer before filing** and paste the command and its actual output into the report (see below). For a false positive, wrong fix or crash, the output shows the rule firing or failing. For a false negative, it shows the rule staying silent.
+4. **The reproducer matches the real triggering site**: same declaration kind (field, parameter, local, function, method), same visibility, same `await`s, types and thresholds. Scan the real file too and paste that output. If the reduced code behaves differently, it is not a reproducer.
+5. **Search `bugs/` and `plans/history/` for duplicates** first: `grep -rl "rule_name" bugs plans/history`. Extend an open report instead of filing a second one; cite closed ones.
+6. **State only verified causes.** A cause is verified when the rule source was read and the claim tested. Label everything else `Unverified`.
+7. **Check that the requested behavior is decidable.** Say what the rule must know to stay silent. If that depends on code it cannot see (other files, callers of a public member, runtime values), say so; "stop reporting" is not a fix if real violations would be lost.
+8. **The filing agent owns the report.** Commit only the report files it created, tell its user what was filed and where, and never leave a report untracked or for someone else to discover.
+
+### Running the reproducer
+
+Put the reproducer in a scratch package (not under `saropa_lints`, and not named `*_fixture.dart`, which every rule skips). It needs a `pubspec.yaml` (`name:` and `environment: sdk:`, plus any packages the code imports) and a completed `dart pub get` (`flutter pub get` for Flutter code). Then run from the repo root:
+
+```bash
+cd d:/src/saropa_lints
+dart run saropa_lints scan d:/tmp/lint_repro --tier pedantic --resolve --files lib/repro.dart --format json
+```
+
+Paste the entries whose `ruleName` is the reported rule. Exit code 1 means findings were produced; 2 or 3 means the scan did not complete. Stylistic rules belong to no severity tier: for those, enable the rule in the scratch package's `analysis_options.yaml` and drop `--tier`. For the real site, replace the scratch folder and `--files` path with the downstream project and file.
+
+### Committing the report
+
+```bash
+git -C d:/src/saropa_lints add bugs/<report>.md
+git -C d:/src/saropa_lints commit -m "docs: report <rule_name> <defect>" -- bugs/<report>.md
+```
+
+The trailing `-- <path>` keeps other work in the tree out of the commit.
+
+---
+
+**False positives are in scope.** If a rule flags code that is correct (or the diagnostic is clearly wrong), file it here under `bugs/` (subject to the mandatory rules above) using the [False positive](#false-positive) naming pattern and the [bug report template](#bug-report-template)—not only in a downstream app’s chat or issue tracker. Downstream repos can link to the issue file once filed; the fix and fixture live in `saropa_lints`.
 
 **Feature requests are in scope.** New rule proposals, quick fix ideas, tier changes, infrastructure improvements, and tooling enhancements belong here under `bugs/` using the [Feature request](#feature-request) naming pattern and the [feature request template](#feature-request-template).
 
@@ -14,7 +49,7 @@ How to file, investigate, and close bugs and feature requests in `saropa_lints`.
 
 ### 1. Dart AST rules (`lib/src/rules/*.dart`)
 
-- Run inside `custom_lint` / the Dart Analysis Server (LSP), via `dart run custom_lint` or the `saropa_lints scan` CLI.
+- Run inside the Dart Analysis Server (native analyzer plugin) or the `saropa_lints scan` CLI.
 - Scoped strictly to **resolved `.dart` files** — the rule visits `CompilationUnit`/AST nodes that the Dart analyzer produces.
 - **Cannot see**: markdown content, JSON/YAML files, file paths or directory placement, cross-file conventions (e.g. "closed bug reports must move to `plans/history/`"), non-Dart source of any kind.
 - This is the engine the rest of this guide (attribution grep against `lib/src/rules/`, AST Context section, etc.) is written for.
@@ -146,9 +181,18 @@ grep -rn "'rule_name'" ../saropa_drift_advisor/lib/src/ ../saropa_drift_advisor/
 
 ---
 
+## Duplicate Search
+
+```bash
+grep -rl "rule_name" bugs plans/history
+# Paste the result. Cite related reports and say why this one is different.
+```
+
+---
+
 ## Reproducer
 
-Minimal Dart code that triggers the bug. This is the single most important section.
+Minimal Dart code that triggers the bug, matching the real triggering site. This is the single most important section.
 
 ```dart
 // Paste the smallest code that reproduces the issue.
@@ -162,6 +206,18 @@ class Example {
 ```
 
 **Frequency:** Always / Only with specific patterns / Intermittent
+
+### Verified Run (required)
+
+```text
+$ dart run saropa_lints scan d:/tmp/lint_repro --tier pedantic --resolve --files lib/repro.dart --format json
+<actual output for this rule on the reproducer>
+
+$ <same command against the downstream project and the real file>
+<actual output for this rule at the triggering site>
+```
+
+**Triggering site(s):** `lib/path/file.dart:NN`
 
 ---
 
@@ -192,14 +248,12 @@ ClassDeclaration (Example)
 
 ## Root Cause
 
-<!-- Fill in during investigation. Explain the *mechanism*: which condition
-     in the rule logic evaluates wrong, and why. Reference specific lines. -->
+<!-- Explain the *mechanism*: which condition in the rule logic evaluates
+     wrong, and why. Reference specific lines. -->
 
-### Hypothesis A: ...
+**Verified:** cause confirmed against the rule source and a test run, or "none".
 
-Explain the theory and what to check.
-
-### Hypothesis B: ...
+**Unverified:** theories and what would confirm them.
 
 ---
 
@@ -255,7 +309,6 @@ new code
 
 - saropa_lints version:
 - Dart SDK version:
-- custom_lint version:
 - Triggering project/file:
 ````
 
@@ -276,6 +329,7 @@ Copy the block below into a new file.
 Created: YYYY-MM-DD
 Type: New rule / Quick fix / Tier change / Tooling / Infrastructure
 Related rules: `rule_name` (if modifying or extending an existing rule)
+Duplicate search: `grep -rl "keyword_or_rule_name" bugs plans/history` -> result
 
 ---
 
@@ -378,7 +432,7 @@ Justification: ...
 - **Smallest possible code** that triggers the bug — strip everything unrelated
 - Mark expected behavior: `// LINT` where a diagnostic should appear, `// OK` where it should not
 - If the bug only triggers with specific context (inside `initState`, inside a `for` loop, with generics), include that context
-- If the bug comes from a real codebase, anonymize it but preserve the structure that matters
+- If the bug comes from a real codebase, anonymize names but preserve the structure of the real triggering site, then confirm by running it
 
 ### AST Context
 
@@ -401,7 +455,7 @@ Justification: ...
 
 The rule fires on correct code.
 
-**How to report:** Create `bugs/rule_name_false_positive_<short_description>.md`, copy the [Bug Report Template](#bug-report-template), and complete **Reproducer** (minimal snippet) plus **Attribution Evidence** (grep). Severity is usually **High** if teams must add `// ignore:` workarounds on common patterns.
+**How to report:** Create `bugs/rule_name_false_positive_<short_description>.md`, copy the [Bug Report Template](#bug-report-template), and complete **Reproducer** (minimal snippet), **Verified Run**, **Duplicate Search** and **Attribution Evidence** (grep). Severity is usually **High** if teams must add `// ignore:` workarounds on common patterns.
 
 **Investigation focus:**
 - What pattern does the rule fail to recognize as valid?

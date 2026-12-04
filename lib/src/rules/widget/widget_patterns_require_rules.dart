@@ -1104,6 +1104,10 @@ class RequireLongPressCallbackRule extends SaropaLintRule {
     severity: DiagnosticSeverity.INFO,
   );
 
+  // The detection reads static types and elements, which need a resolved unit.
+  @override
+  bool get usesTypeResolution => true;
+
   @override
   void runWithReporter(
     SaropaDiagnosticReporter reporter,

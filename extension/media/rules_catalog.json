@@ -133,7 +133,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Call removeListener() in the dispose() method for every addListener() call to release references and prevent memory leaks.",
-      "problemMessage": "[always_remove_listener] Listener added via addListener() but no matching removeListener() call found in dispose(). Orphaned listeners retain references to the widget, preventing garbage collection and causing memory leaks that accumulate as users navigate between screens. {v3}",
+      "problemMessage": "[always_remove_listener] Listener added via addListener() but no matching removeListener() call found in dispose(). Orphaned listeners retain references to the widget, preventing garbage collection and causing memory leaks that accumulate as users navigate between screens. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -943,7 +943,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use if-throw for validation that must work in release mode. Example: if (amount <= 0) throw ArgumentError(\"Amount must be positive: $amount\");",
-      "problemMessage": "[avoid_assert_in_production] assert() is compiled out of release builds by the Dart compiler. Any validation, input checking, or security enforcement using assert() will silently stop running in production, allowing invalid data, unauthorized access, or corrupted state to pass through unchecked. {v2}",
+      "problemMessage": "[avoid_assert_in_production] assert() is compiled out of release builds by the Dart compiler. Any validation, input checking, or security enforcement using assert() will silently stop running in production, allowing invalid data, unauthorized access, or corrupted state to pass through unchecked. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -2126,7 +2126,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use .toLowerCase() on both sides or path.equals() from the 'path' package for case-insensitive comparison.",
-      "problemMessage": "[avoid_case_sensitive_path_comparison] File path compared without case normalization. Windows filesystem is case-insensitive. {v4}",
+      "problemMessage": "[avoid_case_sensitive_path_comparison] File path compared without case normalization. Windows filesystem is case-insensitive. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -2465,7 +2465,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Move the ClipPath outside the AnimatedBuilder, or use ClipRRect/BoxDecoration for simple shapes.",
-      "problemMessage": "[avoid_clip_path_in_animated_builder] ClipPath inside AnimatedBuilder recomputes the arbitrary clip path and re-rasterizes its subtree on every animation frame, an expensive operation that commonly drops frames during transitions. Clip once outside the animated builder, or prefer ClipRRect/BoxDecoration for simple rounded shapes, so the clip is not recalculated each tick. {v1}",
+      "problemMessage": "[avoid_clip_path_in_animated_builder] ClipPath inside AnimatedBuilder recomputes the arbitrary clip path and re-rasterizes its subtree on every animation frame, an expensive operation that commonly drops frames during transitions. Clip once outside the animated builder, or prefer ClipRRect/BoxDecoration for simple rounded shapes, so the clip is not recalculated each tick. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -6477,7 +6477,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Create the Future in initState() and store it in a field.",
-      "problemMessage": "[avoid_future_in_build] Creating Future in build() causes repeated async calls on every rebuild. {v3}",
+      "problemMessage": "[avoid_future_in_build] Creating Future in build() causes repeated async calls on every rebuild. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -6710,7 +6710,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap GestureDetector with Focus and provide onKeyEvent handlers, or use InkWell, ElevatedButton, or other accessible widgets that support keyboard and assistive technologies. Audit your codebase for GestureDetector usage and refactor to ensure all interactions are accessible. See Flutter accessibility documentation for guidance.",
-      "problemMessage": "[avoid_gesture_only_interactions] GestureDetector is used without providing keyboard or accessibility support, making the interaction inaccessible to users with motor disabilities or those relying on switch control. This excludes users who cannot use touch input and fails to meet accessibility standards for interactive elements. {v6}",
+      "problemMessage": "[avoid_gesture_only_interactions] GestureDetector is used without providing keyboard or accessibility support, making the interaction inaccessible to users with motor disabilities or those relying on switch control. This excludes users who cannot use touch input and fails to meet accessibility standards for interactive elements. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -8103,7 +8103,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Assign the return value to a variable, or use it in an expression.",
-      "problemMessage": "[avoid_ignoring_return_values] Return value of this invocation is ignored. Discarding return values can hide bugs where an important result (a Future, a boolean success flag, or a parsed value) is silently lost. Assign the result to a variable or remove the call if it is truly unnecessary. {v3}",
+      "problemMessage": "[avoid_ignoring_return_values] Return value of this invocation is ignored. Discarding return values can hide bugs where an important result (a Future, a boolean success flag, or a parsed value) is silently lost. Assign the result to a variable or remove the call if it is truly unnecessary. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -10138,7 +10138,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use DateFormat from intl: DateFormat.yMd(locale).format(date). Audit all date formatting for locale coverage and add tests for internationalization. Document formatting logic for maintainability.",
-      "problemMessage": "[avoid_manual_date_formatting] Manual date formatting is error-prone, ignores locale, and can produce incorrect or confusing output for international users. This can break compliance, cause user confusion, and lead to support issues in global apps. {v3}",
+      "problemMessage": "[avoid_manual_date_formatting] Manual date formatting is error-prone, ignores locale, and can produce incorrect or confusing output for international users. This can break compliance, cause user confusion, and lead to support issues in global apps. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -10252,7 +10252,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace MediaQuery.of(context).size with MediaQuery.sizeOf(context), .padding with MediaQuery.paddingOf(context), etc. These targeted methods were added in Flutter 3.10.",
-      "problemMessage": "[avoid_mediaquery_in_build] MediaQuery.of(context) subscribes to all MediaQueryData changes (size, padding, orientation, brightness, text scaling), causing unnecessary rebuilds when only one property is needed. Specific accessors like sizeOf or paddingOf subscribe to only the relevant property, significantly reducing rebuild frequency. {v6}",
+      "problemMessage": "[avoid_mediaquery_in_build] MediaQuery.of(context) subscribes to all MediaQueryData changes (size, padding, orientation, brightness, text scaling), causing unnecessary rebuilds when only one property is needed. Specific accessors like sizeOf or paddingOf subscribe to only the relevant property, significantly reducing rebuild frequency. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -10386,7 +10386,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Rename the parameter or field to \"margin\" if it is used to control space outside the widget, or refactor the code to use it for true padding (space inside the widget). Ensure naming accurately reflects the widget’s layout intent to improve code clarity and maintainability. See Flutter layout documentation for guidance.",
-      "problemMessage": "[avoid_misnamed_padding] A parameter or field named \"padding\" is being used to provide margin (spacing outside a widget) rather than actual padding (spacing inside a widget). This can confuse maintainers and lead to incorrect UI adjustments, as padding and margin serve distinct layout purposes in Flutter. {v2}",
+      "problemMessage": "[avoid_misnamed_padding] A parameter or field named \"padding\" is being used to provide margin (spacing outside a widget) rather than actual padding (spacing inside a widget). This can confuse maintainers and lead to incorrect UI adjustments, as padding and margin serve distinct layout purposes in Flutter. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -10653,7 +10653,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.",
-      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v3}",
+      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -11612,7 +11612,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use null-safe alternatives: ?? for default values (e.g., name ?? 'Unknown'), if-null checks for conditional logic, or ?. for optional chaining. When null is truly impossible, add an assert with a descriptive message or use a guard clause that throws a custom exception.",
-      "problemMessage": "[avoid_null_assertion] Null assertion operator (!) throws a runtime exception if the value is null, crashing the app without a meaningful error message. The resulting _CastError provides no context about which value was null or why, making production crashes difficult to diagnose from error reports alone. {v8}",
+      "problemMessage": "[avoid_null_assertion] Null assertion operator (!) throws a runtime exception if the value is null, crashing the app without a meaningful error message. The resulting _CastError provides no context about which value was null or why, making production crashes difficult to diagnose from error reports alone. {v9}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -11932,7 +11932,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace Opacity with AnimatedOpacity for smoother animations. Test on multiple screen sizes to verify the layout adapts correctly.",
-      "problemMessage": "[avoid_opacity_misuse] Use AnimatedOpacity for opacity animations. Opacity is used for animations instead of AnimatedOpacity. This layout configuration can trigger RenderFlex overflow errors or unexpected visual behavior at runtime. {v6}",
+      "problemMessage": "[avoid_opacity_misuse] Use AnimatedOpacity for opacity animations. Opacity is used for animations instead of AnimatedOpacity. This layout configuration can trigger RenderFlex overflow errors or unexpected visual behavior at runtime. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -14356,7 +14356,7 @@
         "description": "Security hotspot default target: >= 80% resolved after review."
       },
       "correction": "Use FlutterWindowManager.addFlags(FLAG_SECURE) for sensitive screens. Audit similar patterns across the codebase to ensure consistent security practices.",
-      "problemMessage": "[avoid_screenshot_sensitive] Sensitive screen allows screenshots and screen recording. Financial and authentication screens should disable screenshots using platform APIs to prevent sensitive data exposure. {v6}",
+      "problemMessage": "[avoid_screenshot_sensitive] Sensitive screen allows screenshots and screen recording. Financial and authentication screens should disable screenshots using platform APIs to prevent sensitive data exposure. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [
@@ -14931,7 +14931,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use a fixed-height parent container, replace with CustomScrollView and Slivers, or reconsider the layout to avoid disabling list virtualization.",
-      "problemMessage": "[avoid_shrink_wrap_expensive] shrinkWrap: true disables list virtualization, forcing Flutter to measure and lay out every item upfront instead of lazily building only visible items. For lists with many children, this causes slow initial rendering, high memory consumption, and jank during scrolling as the framework processes the entire list eagerly. {v5}",
+      "problemMessage": "[avoid_shrink_wrap_expensive] shrinkWrap: true disables list virtualization, forcing Flutter to measure and lay out every item upfront instead of lazily building only visible items. For lists with many children, this causes slow initial rendering, high memory consumption, and jank during scrolling as the framework processes the entire list eagerly. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -15190,7 +15190,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Remove the skip argument (or the @Skip annotation) and fix the test, or track its re-enablement with a ticket instead of leaving it silently disabled.",
-      "problemMessage": "[avoid_skipped_tests] A test, testWidgets, or group call passes a skip: argument (or the file carries a top-level @Skip annotation) that is not explicitly false, which disables the test entirely while the suite keeps reporting a green CI run. The code the test was meant to protect can regress silently because nothing is left exercising it, so the skip either needs a tracked follow-up ticket or the test must be fixed and re-enabled. {v1}",
+      "problemMessage": "[avoid_skipped_tests] A test, testWidgets, or group call passes a skip: argument (or the file carries a top-level @Skip annotation) that is not explicitly false, which disables the test entirely while the suite keeps reporting a green CI run. The code the test was meant to protect can regress silently because nothing is left exercising it, so the skip either needs a tracked follow-up ticket or the test must be fixed and re-enabled. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -15926,7 +15926,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check string length before calling substring(), or use safer alternatives such as split(), replaceRange(), or pattern matching. For optional extraction, consider an extension method that returns null for invalid ranges instead of throwing.",
-      "problemMessage": "[avoid_string_substring] substring() throws RangeError if start or end indices are out of bounds, causing runtime crashes when input lengths vary. This is especially dangerous with user input, API responses, or dynamically sized strings where the length cannot be guaranteed at compile time. {v3}",
+      "problemMessage": "[avoid_string_substring] substring() throws RangeError if start or end indices are out of bounds, causing runtime crashes when input lengths vary. This is especially dangerous with user input, API responses, or dynamically sized strings where the length cannot be guaranteed at compile time. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -18065,7 +18065,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use .firstOrNull, .lastOrNull, or .singleOrNull from package:collection, or guard with an isEmpty check before accessing. If the list is non-empty by API contract, add `// non-empty: <reason>` on the same line or the line above.",
-      "problemMessage": "[avoid_unsafe_collection_methods] Calling .first, .last, or .single on an empty collection throws a StateError at runtime, crashing the app. This is especially dangerous when the collection comes from an API response, database query, or user input where emptiness cannot be guaranteed at compile time. {v10}",
+      "problemMessage": "[avoid_unsafe_collection_methods] Calling .first, .last, or .single on an empty collection throws a StateError at runtime, crashing the app. This is especially dangerous when the collection comes from an API response, database query, or user input where emptiness cannot be guaranteed at compile time. {v11}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -18117,7 +18117,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace reduce() with fold() and provide an initial value, or guard the call with an isEmpty check first.",
-      "problemMessage": "[avoid_unsafe_reduce] Calling reduce() on an empty collection throws a StateError at runtime, crashing the app. Unlike fold(), reduce() has no initial value and requires at least one element to operate. {v7}",
+      "problemMessage": "[avoid_unsafe_reduce] Calling reduce() on an empty collection throws a StateError at runtime, crashing the app. Unlike fold(), reduce() has no initial value and requires at least one element to operate. {v8}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -22172,7 +22172,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Move the variable declaration to just before its first usage. This narrows the scope, improves readability, and makes the data flow easier to follow.",
-      "problemMessage": "[move_variable_closer_to_its_usage] Variable declared far from its first use, with several unrelated statements in between. This forces readers to hold the variable in memory while reading irrelevant code, reducing comprehension and increasing the risk of accidental reuse or shadowing. {v9}",
+      "problemMessage": "[move_variable_closer_to_its_usage] Variable declared far from its first use, with several unrelated statements in between. This forces readers to hold the variable in memory while reading irrelevant code, reducing comprehension and increasing the risk of accidental reuse or shadowing. {v10}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -22397,7 +22397,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Verify whether duplicate arguments are intentional, and replace with the intended distinct values.",
-      "problemMessage": "[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v5}",
+      "problemMessage": "[no_equal_arguments] The same identifier is passed as multiple positional arguments to a function call, which typically indicates a copy-paste error where distinct values were intended (e.g., setPosition(x, x) instead of setPosition(x, y)). This silent bug produces incorrect behavior that passes compilation but yields wrong results at runtime. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -23381,7 +23381,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add pagination parameters: limit, offset, page, or cursor. Test with slow and interrupted connections to verify network resilience.",
-      "problemMessage": "[prefer_api_pagination] API fetches all items without pagination. May cause memory issues. Loading thousands of items at once is slow and memory-intensive. Use pagination with limit/offset or cursor-based pagination. {v2}",
+      "problemMessage": "[prefer_api_pagination] API fetches all items without pagination. May cause memory issues. Loading thousands of items at once is slow and memory-intensive. Use pagination with limit/offset or cursor-based pagination. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -24974,8 +24974,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Use a record pattern or destructuring assignment when reading multiple fields.",
-      "problemMessage": "[prefer_class_destructuring] Prefer record patterns or destructuring to extract multiple fields from an object in one place.",
+      "correction": "Destructure the object with an object pattern, for example final User(:name, :age, :email) = user;",
+      "problemMessage": "[prefer_class_destructuring] Three or more final fields of the same object are read one at a time in this block. An object pattern extracts them in one declaration, which removes the repeated receiver and shows up front which parts of the object the code depends on. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -25485,8 +25485,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Use .distinct() or debounce on connectivity stream before listen.",
-      "problemMessage": "[prefer_connectivity_debounce] Connectivity stream can emit rapidly. Debounce or distinct() the stream before rebuilding UI.",
+      "correction": "Debounce the stream before listen, or skip the update when the value is unchanged. For List results, distinct() needs a list equality.",
+      "problemMessage": "[prefer_connectivity_debounce] Connectivity events update the UI or state directly. onConnectivityChanged can emit several times in quick succession during a network switch, causing flicker and redundant rebuilds. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -26323,7 +26323,7 @@
       }
     },
     "prefer_correct_topics": {
-      "ruleType": "codeSmell",
+      "ruleType": "bug",
       "ruleStatus": "ready",
       "requiresReview": false,
       "defaultReviewState": null,
@@ -26334,11 +26334,11 @@
       ],
       "accuracyTarget": {
         "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
+        "description": "Bug rule default target: zero false positives."
       },
-      "correction": "Follow FCM topic naming and lifecycle best practices.",
-      "problemMessage": "[prefer_correct_topics] Use valid FCM topic format (e.g. /topics/name) and subscribe/unsubscribe in pairs to avoid leaks.",
-      "impact": "info",
+      "correction": "Use only letters, digits and - _ . ~ % in the topic name, without a /topics/ prefix.",
+      "problemMessage": "[prefer_correct_topics] Invalid FCM topic name. Topics must match [a-zA-Z0-9-_.~%]{1,900}; firebase_messaging rejects other names, including ones with a /topics/ prefix. {v2}",
+      "impact": "warning",
       "owasp": {
         "mobile": [],
         "web": []
@@ -26523,7 +26523,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add mouseCursor: SystemMouseCursors.click to GestureDetector or InkWell widgets that act as buttons. Built-in Material buttons handle this automatically.",
-      "problemMessage": "[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v6}",
+      "problemMessage": "[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -28512,8 +28512,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Add findChildIndexCallback when list order is dynamic.",
-      "problemMessage": "[prefer_find_child_index_callback] Use findChildIndexCallback in ListView.builder when item order can change (e.g. reordering) for correct scroll-to-index behavior.",
+      "correction": "Add findChildIndexCallback that returns the current index of the item with the given key.",
+      "problemMessage": "[prefer_find_child_index_callback] Lazy list items have a ValueKey or ObjectKey but the list has no findChildIndexCallback. When items are reordered, inserted, or removed, the list cannot locate a moved child by its key, so its element and state are discarded and rebuilt. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -28587,7 +28587,7 @@
       }
     },
     "prefer_firebase_transaction_for_counters": {
-      "ruleType": "codeSmell",
+      "ruleType": "bug",
       "ruleStatus": "ready",
       "requiresReview": false,
       "defaultReviewState": null,
@@ -28598,11 +28598,11 @@
       ],
       "accuracyTarget": {
         "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
+        "description": "Bug rule default target: zero false positives."
       },
-      "correction": "Use FirebaseFirestore.instance.runTransaction for counter updates.",
-      "problemMessage": "[prefer_firebase_transaction_for_counters] Use Firestore runTransaction for counter or numeric field updates to avoid race conditions.",
-      "impact": "warning",
+      "correction": "Use FieldValue.increment(n), or read and write inside FirebaseFirestore.instance.runTransaction.",
+      "problemMessage": "[prefer_firebase_transaction_for_counters] Counter written to Firestore as a previously read value plus or minus an amount. Concurrent writers overwrite each other and updates are silently lost. {v2}",
+      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -31528,7 +31528,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Change late to late final so that any accidental reassignment is caught at compile time, preventing unintended state mutations.",
-      "problemMessage": "[prefer_late_final] Late variable is never reassigned after its initial assignment, so it can be declared as late final for stronger immutability guarantees. {v3}",
+      "problemMessage": "[prefer_late_final] Late variable is never reassigned after its initial assignment, so it can be declared as late final for stronger immutability guarantees. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -34928,7 +34928,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use Theme.of(context).textTheme for text styles, or apply MediaQuery.textScaleFactorOf(context) to scale text. Avoid hardcoded font sizes. Ensure your text widgets respond to user accessibility settings.",
-      "problemMessage": "[prefer_scalable_text] Text uses a fixed font size and does not respect user accessibility settings. This prevents users who rely on larger text for readability from accessing your content. All text should scale with the system text scale factor for accessibility compliance. {v2}",
+      "problemMessage": "[prefer_scalable_text] Text uses a fixed font size and does not respect user accessibility settings. This prevents users who rely on larger text for readability from accessing your content. All text should scale with the system text scale factor for accessibility compliance. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -36808,7 +36808,7 @@
       "tags": [],
       "accuracyTarget": null,
       "correction": "Mark the method as static to communicate that it operates independently of instance state and can be called without constructing the class.",
-      "problemMessage": "[prefer_static_method] Method does not reference any instance members and could be static. Non-static methods that ignore instance state mislead readers into thinking the method depends on object state, and they prevent calling the method without an instance. {v5}",
+      "problemMessage": "[prefer_static_method] Method does not reference any instance members and could be static. Non-static methods that ignore instance state mislead readers into thinking the method depends on object state, and they prevent calling the method without an instance. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -39239,7 +39239,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Configure Android 12 splash in styles.xml or use flutter_native_splash.",
-      "problemMessage": "[require_android_12_splash] Flutter splash screen widget detected. Android 12+ shows system splash first, causing potential double-splash. {v2}",
+      "problemMessage": "[require_android_12_splash] Flutter splash screen widget detected. Android 12+ shows system splash first, causing potential double-splash. {v3}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -39605,7 +39605,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Implement WidgetsBindingObserver and pause/resume in didChangeAppLifecycleState, use AppLifecycleListener, or cancel/close the field in dispose() if the app-lifecycle state does not matter for this work.",
-      "problemMessage": "[require_app_lifecycle_handling] Timer or subscription detected without lifecycle handling or a matching dispose() cancellation. Stop background work when app is inactive to save battery, or cancel/close it in dispose() if it is a foreground-only ticker. {v5}",
+      "problemMessage": "[require_app_lifecycle_handling] Timer or subscription detected without lifecycle handling or a matching dispose() cancellation. Stop background work when app is inactive to save battery, or cancel/close it in dispose() if it is a foreground-only ticker. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -40489,7 +40489,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap custom tap targets in a Semantics parent (button: true, label: \"...\") or use built-in child elements like IconButton, TextButton, or ElevatedButton that provide correct accessibility roles and labels.",
-      "problemMessage": "[require_button_semantics] Custom interactive elements (e.g., GestureDetector, InkWell) are missing Semantics with button: true. Without proper semantics, assistive technologies cannot identify these child elements as buttons, making them inaccessible to screen reader users who rely on the widget tree for navigation. {v2}",
+      "problemMessage": "[require_button_semantics] Custom interactive elements (e.g., GestureDetector, InkWell) are missing Semantics with button: true. Without proper semantics, assistive technologies cannot identify these child elements as buttons, making them inaccessible to screen reader users who rely on the widget tree for navigation. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -40996,8 +40996,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Validate config (null, range) after loading.",
-      "problemMessage": "[require_config_validation] Config value used without validation.",
+      "correction": "Check the value (isEmpty, a comparison, assert, or bool.hasEnvironment) or add a defaultValue.",
+      "problemMessage": "[require_config_validation] fromEnvironment() value has no defaultValue and is never checked in this file. A missing --dart-define silently produces an empty string or 0, so the build ships misconfigured and fails later at runtime. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -41217,8 +41217,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Use Builder or pass context to widgets that need it.",
-      "problemMessage": "[require_context_in_build_descendants] Descendant may need BuildContext. Pass context or use Builder.",
+      "correction": "Wrap the subtree in a Builder (or move it to its own widget) and pass that new context to of().",
+      "problemMessage": "[require_context_in_build_descendants] This of() lookup uses a BuildContext that is above the widget it is looking for, because that widget is constructed by the same function around this call. The lookup cannot see it, so it throws, returns null, or returns an unrelated instance higher in the tree. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -41892,7 +41892,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Compare properties using operators (oldWidget.x != widget.x) or functions (listEquals, setEquals, mapEquals) before updating state.",
-      "problemMessage": "[require_did_update_widget_check] didUpdateWidget triggers updates without checking if properties changed, causing unnecessary rebuilds. didUpdateWidget receives the old widget for comparison. Without comparing oldWidget to widget, you might trigger unnecessary updates. {v3}",
+      "problemMessage": "[require_did_update_widget_check] didUpdateWidget triggers updates without checking if properties changed, causing unnecessary rebuilds. didUpdateWidget receives the old widget for comparison. Without comparing oldWidget to widget, you might trigger unnecessary updates. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -43280,25 +43280,33 @@
       }
     },
     "require_firebase_email_enumeration_protection": {
-      "ruleType": "codeSmell",
+      "ruleType": "vulnerability",
       "ruleStatus": "ready",
       "requiresReview": false,
       "defaultReviewState": null,
-      "cweIds": [],
+      "cweIds": [
+        204
+      ],
       "certIds": [],
       "tags": [
-        "packages"
+        "packages",
+        "security"
       ],
       "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
+        "expectZeroFalsePositives": false,
+        "minTruePositiveRate": 0.8,
+        "description": "Vulnerability default target: >= 80% true positives."
       },
-      "correction": "Return generic message for sign-in failures.",
-      "problemMessage": "[require_firebase_email_enumeration_protection] Use same message for invalid email and wrong password.",
+      "correction": "Handle both codes in one branch with one generic message, such as \"Incorrect email or password\".",
+      "problemMessage": "[require_firebase_email_enumeration_protection] Different messages for user-not-found and wrong-password reveal which email addresses have accounts, enabling account enumeration. {v2}",
       "impact": "warning",
       "owasp": {
-        "mobile": [],
-        "web": []
+        "mobile": [
+          "m3"
+        ],
+        "web": [
+          "a07"
+        ]
       }
     },
     "require_firebase_error_handling": {
@@ -43316,7 +43324,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap in try-catch or add .catchError() to handle Firebase errors.",
-      "problemMessage": "[require_firebase_error_handling] Firebase operation without error handling. Firebase calls can fail. {v3}",
+      "problemMessage": "[require_firebase_error_handling] Firebase operation without error handling. Firebase calls can fail. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -43518,7 +43526,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap the interactive widget in a Focus widget with a FocusNode, then show visual feedback (border, background color, or outline) when hasFocus is true to indicate keyboard focus state.",
-      "problemMessage": "[require_focus_indicator] GestureDetector or InkWell lacks visible focus indicator. Keyboard and assistive technology users cannot determine which element currently has focus, preventing effective navigation and interaction with your application. {v4}",
+      "problemMessage": "[require_focus_indicator] GestureDetector or InkWell lacks visible focus indicator. Keyboard and assistive technology users cannot determine which element currently has focus, preventing effective navigation and interaction with your application. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -44735,7 +44743,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add onHover callback to change visual state (e.g. elevation, background color, or border) when the mouse enters the widget. Material widgets like ElevatedButton handle this automatically.",
-      "problemMessage": "[require_hover_states] Interactive widget on web/desktop without hover feedback feels unresponsive to mouse users. Hover states are a fundamental interaction pattern on these platforms, signaling clickability and providing visual confirmation that the cursor is over the target. Missing hover states make the app feel like a mobile port rather than a native desktop experience. {v6}",
+      "problemMessage": "[require_hover_states] Interactive widget on web/desktop without hover feedback feels unresponsive to mouse users. Hover states are a fundamental interaction pattern on these platforms, signaling clickability and providing visual confirmation that the cursor is over the target. Missing hover states make the app feel like a mobile port rather than a native desktop experience. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -45695,7 +45703,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use Theme.of(context).textTheme styles or apply MediaQuery.textScaleFactorOf(context).",
-      "problemMessage": "[require_ios_accessibility_large_text] Hardcoded font size may not respect iOS Dynamic Type. Use theme text styles for accessibility. {v2}",
+      "problemMessage": "[require_ios_accessibility_large_text] Hardcoded font size may not respect iOS Dynamic Type. Use theme text styles for accessibility. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -47140,7 +47148,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap jsonDecode in try-catch for FormatException. Provide user feedback and log errors for diagnostics. Audit all JSON parsing for error handling and add tests for malformed input.",
-      "problemMessage": "[require_json_decode_try_catch] jsonDecode throws on malformed JSON. Unhandled exceptions can crash the app, cause silent data loss, and make debugging difficult. This is a common source of runtime errors in networked and user-input scenarios. {v2}",
+      "problemMessage": "[require_json_decode_try_catch] jsonDecode throws on malformed JSON. Unhandled exceptions can crash the app, cause silent data loss, and make debugging difficult. This is a common source of runtime errors in networked and user-input scenarios. {v3}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -47667,7 +47675,7 @@
       "tags": [],
       "accuracyTarget": null,
       "correction": "Add onLongPress callback to show a context menu (showMenu), enter selection mode, or trigger a bottom sheet with secondary actions for the item.",
-      "problemMessage": "[require_long_press_callback] Interactive list item without onLongPress misses a standard mobile interaction pattern for secondary actions. Users expect long-press to reveal context menus, selection mode, or additional options. Omitting this leaves no discoverable path to bulk actions like delete, share, or move. {v3}",
+      "problemMessage": "[require_long_press_callback] Interactive list item without onLongPress misses a standard mobile interaction pattern for secondary actions. Users expect long-press to reveal context menus, selection mode, or additional options. Omitting this leaves no discoverable path to bulk actions like delete, share, or move. {v4}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -48440,7 +48448,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add notifyListeners() as the last statement in every method that modifies observable state properties to trigger dependent widget rebuilds.",
-      "problemMessage": "[require_notify_listeners] ChangeNotifier method modifies state properties but does not call notifyListeners(). Widgets listening to this notifier will not rebuild to reflect the updated state, displaying stale data to the user. This creates silent data synchronization bugs that are difficult to diagnose because the state appears correct in debug tools. {v5}",
+      "problemMessage": "[require_notify_listeners] ChangeNotifier method modifies state properties but does not call notifyListeners(). Widgets listening to this notifier will not rebuild to reflect the updated state, displaying stale data to the user. This creates silent data synchronization bugs that are difficult to diagnose because the state appears correct in debug tools. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -49479,7 +49487,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap with RefreshIndicator for pull-to-refresh support. Verify the change works correctly with existing tests and add coverage for the new behavior.",
-      "problemMessage": "[require_refresh_indicator_on_lists] ListView without RefreshIndicator. Users can't pull to refresh. Pull-to-refresh is a standard mobile UX pattern. Lists with dynamic content should support manual refresh. {v3}",
+      "problemMessage": "[require_refresh_indicator_on_lists] ListView without RefreshIndicator. Users can't pull to refresh. Pull-to-refresh is a standard mobile UX pattern. Lists with dynamic content should support manual refresh. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -49792,7 +49800,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Replace left/right with start/end equivalents: EdgeInsetsDirectional instead of EdgeInsets, TextAlign.start instead of TextAlign.left, AlignmentDirectional.centerStart instead of Alignment.centerLeft.",
-      "problemMessage": "[require_rtl_layout_support] Hardcoded left/right directional value detected. This layout will render incorrectly for RTL (right-to-left) languages such as Arabic, Hebrew, Persian, and Urdu, affecting over 500 million users worldwide. Use directional equivalents (start/end) that automatically adapt to the text direction, ensuring your layout works correctly in both LTR and RTL contexts. {v1}",
+      "problemMessage": "[require_rtl_layout_support] Hardcoded left/right directional value detected. This layout will render incorrectly for RTL (right-to-left) languages such as Arabic, Hebrew, Persian, and Urdu, affecting over 500 million users worldwide. Use directional equivalents (start/end) that automatically adapt to the text direction, ensuring your layout works correctly in both LTR and RTL contexts. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -51332,7 +51340,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Use format: \"should [action] when [condition]\" or \"[Subject].[method] [expectation]\".",
-      "problemMessage": "[require_test_description_convention] Test description should explain what is being tested and expected behavior. Test descriptions should explain WHAT is being tested and WHAT the expected behavior is. This helps with test maintenance and debugging. {v3}",
+      "problemMessage": "[require_test_description_convention] Test description should explain what is being tested and expected behavior. Test descriptions should explain WHAT is being tested and WHAT the expected behavior is. This helps with test maintenance and debugging. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -53294,8 +53302,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Use context from the widget that actually provides the dependency.",
-      "problemMessage": "[use_closest_build_context] Prefer the closest BuildContext to avoid inheriting from wrong scope.",
+      "correction": "Use the BuildContext parameter of the enclosing builder callback.",
+      "problemMessage": "[use_closest_build_context] This widget builder receives its own BuildContext but uses an outer one. Inherited widget lookups then start from the wrong position in the tree, can miss providers or themes in between, and do not rebuild the builder when they change. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],

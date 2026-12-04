@@ -465,10 +465,6 @@ void main() {
       'PreferFlexForComplexLayoutRule',
       () => PreferFlexForComplexLayoutRule(),
     );
-    hasFix(
-      'PreferFindChildIndexCallbackRule',
-      () => PreferFindChildIndexCallbackRule(),
-    );
 
     // GetX (24)
     hasFix(

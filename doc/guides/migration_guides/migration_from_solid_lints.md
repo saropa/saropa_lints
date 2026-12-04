@@ -116,18 +116,7 @@ current published rule set (33 rules as of this audit; verified directly against
 | `prefer_match_file_name` | HAVE | `prefer_match_file_name` |
 | `proper_super_calls` | HAVE | `proper_super_calls` |
 | `use_descriptive_names_for_type_parameters` | TODO | TODO — see [proposal](../../../plans/tier_1_quick_wins/proposal_use_descriptive_names_for_type_parameters.md) |
-| `use_nearest_context` | TODO | Effectively a gap — corresponds to a known saropa bug, see Known Issues below. TODO — see [proposal](../../../plans/tier_2_high_value/proposal_extend_use_nearest_context_solid_lints_parity.md) |
-
-## Known Issues
-
-**`use_closest_build_context` is a silent no-op.** While auditing solid_lints'
-`use_nearest_context` rule against saropa's nearest-`BuildContext` coverage, this audit
-found that `UseClosestBuildContextRule`
-(`lib/src/rules/core/context_rules.dart:1483`) is registered with a real `LintCode` but
-its `runWithReporter` body is empty (`{}`) — the rule never reports anything. This is a
-saropa-side bug independent of this migration guide and is tracked for a fix; it is
-called out here so anyone relying on `use_closest_build_context` today knows it is
-currently dormant.
+| `use_nearest_context` | PARTIAL | `use_closest_build_context` covers widget builder callbacks. See [proposal](../../../plans/tier_2_high_value/proposal_extend_use_nearest_context_solid_lints_parity.md) |
 
 ## What You Gain
 
