@@ -1251,10 +1251,18 @@ class AvoidNullAssertionRule extends SaropaLintRule {
       // Check if this is a null assertion (!)
       if (node.operator.lexeme != '!') return;
 
-      // Check if this is a safe pattern
-      if (_isInSafeTernary(node)) return;
-      if (_isInSafeIfBlock(node)) return;
-      if (_isInShortCircuitSafe(node)) return;
+      // Check if this is a safe pattern. Bug fix: these ancestor checks prove
+      // the value non-null at the condition only, so a call or `await`
+      // between the condition and the `!` (`if (_u != null) { reset();
+      // _u!; }`) must also be ruled out before the `!` is exempted.
+      final bool guardedByAncestor =
+          _isInSafeTernary(node) ||
+          _isInSafeIfBlock(node) ||
+          _isInShortCircuitSafe(node);
+      if (guardedByAncestor &&
+          isEnclosingGuardUndisturbed(node, node.operand)) {
+        return;
+      }
       if (_isAfterNullCoalescingAssignment(node)) return;
       if (_isSafeRegExpMatchGroup(node)) return;
       // Shared flow proofs: sibling early exits, `&&`/`||` chains, `?? true` /

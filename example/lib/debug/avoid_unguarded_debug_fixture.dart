@@ -239,3 +239,47 @@ void _good_topLevelConstIndirection() {
   if (!_buildModeFlag) return;
   debugPrint('Guarded via top-level const');
 }
+
+// GOOD: Release early-return guard keeps debug and profile output
+void _good_releaseEarlyReturn() {
+  if (kReleaseMode) return;
+  debugPrint('Unreachable in release');
+}
+
+// GOOD: Wrapped in a negated release check
+void _good_notReleaseWrapped() {
+  if (!kReleaseMode) {
+    debugPrint('Unreachable in release');
+  }
+}
+
+// GOOD: Else branch of a release check
+void _good_releaseElseBranch() {
+  if (kReleaseMode) {
+    cleanupResources();
+  } else {
+    debugPrint('Unreachable in release');
+  }
+}
+
+// BAD: Runs only when in release
+void _bad_insideReleaseBlock() {
+  if (kReleaseMode) {
+    // expect_lint: avoid_unguarded_debug
+    debugPrint('Prints in release');
+  }
+}
+
+// BAD: Early return leaves only release builds running
+void _bad_notReleaseEarlyReturn() {
+  if (!kReleaseMode) return;
+  // expect_lint: avoid_unguarded_debug
+  debugPrint('Prints in release');
+}
+
+// BAD: Release builds pass this exit whenever the second operand is false
+void _bad_releaseAndEarlyReturn() {
+  if (kReleaseMode && data == null) return;
+  // expect_lint: avoid_unguarded_debug
+  debugPrint('Can print in release');
+}

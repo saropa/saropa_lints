@@ -10,7 +10,7 @@ Flags `flutter_secure_storage` reads/writes performed inside a background isolat
 
 ## Existing Coverage
 
-`lib/src/rules/security/security_auth_storage_rules.dart` has `RequireSecureStorageErrorHandlingRule`, which requires `flutter_secure_storage` calls to be wrapped in error handling generally, and `RequireKeychainAccessRule`, which recommends using Keychain-backed storage at all. Neither checks the *execution context* (background isolate vs. foreground) — this is a genuine extension targeting a context-specific failure mode, not a duplicate.
+`lib/src/rules/security/security_auth_storage_rules.dart` has `RequireSecureStorageErrorHandlingRule`, which requires `flutter_secure_storage` calls to be wrapped in error handling generally. (`RequireKeychainAccessRule` was removed in 17.15.1: it was an empty placeholder; `require_ios_keychain_for_credentials` covers Keychain-backed storage.) It does not check the *execution context* (background isolate vs. foreground) — this is a genuine extension targeting a context-specific failure mode, not a duplicate.
 
 ## Motivation
 

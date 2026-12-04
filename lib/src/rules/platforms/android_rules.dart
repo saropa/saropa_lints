@@ -373,7 +373,7 @@ class AvoidAndroidTaskAffinityDefaultRule extends SaropaLintRule {
 
 /// Warns when Flutter app may show double splash on Android 12+.
 ///
-/// Since: v4.2.0 | Updated: v17.16.0 | Rule version: v3
+/// Since: v4.2.0 | Updated: v17.15.1 | Rule version: v3
 ///
 /// Alias: android_splash, splash_screen_api_31
 ///
@@ -1033,41 +1033,6 @@ class RequireNotificationIconKeptRule extends SaropaLintRule {
     }
     return false;
   }
-}
-
-// =============================================================================
-// require_backup_exclusion
-// =============================================================================
-
-/// Suggests excluding sensitive data from Android backup.
-class RequireBackupExclusionRule extends SaropaLintRule {
-  RequireBackupExclusionRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'flutter', 'platform'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  static const LintCode _code = LintCode(
-    'require_backup_exclusion',
-    '[require_backup_exclusion] Sensitive data may be included in Android backup. Consider android:allowBackup or fullBackupContent.',
-    correctionMessage:
-        'Exclude sensitive files from backup in AndroidManifest.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }
 
 // =============================================================================

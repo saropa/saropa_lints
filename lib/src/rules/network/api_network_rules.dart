@@ -4691,44 +4691,6 @@ class RequireSslPinningSensitiveRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// prefer_stale_while_revalidate
-// =============================================================================
-
-/// Suggests stale-while-revalidate cache pattern for API data.
-class PreferStaleWhileRevalidateRule extends SaropaLintRule {
-  PreferStaleWhileRevalidateRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'network'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'prefer_stale_while_revalidate',
-    '[prefer_stale_while_revalidate] Consider stale-while-revalidate for cached API data.',
-    correctionMessage:
-        'Serve cached data immediately and refresh in background.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
 // require_api_response_validation
 // =============================================================================
 
@@ -4930,44 +4892,6 @@ class RequireApiResponseValidationRule extends SaropaLintRule {
       reporter.atNode(node);
     });
   }
-}
-
-// =============================================================================
-// require_api_version_handling
-// =============================================================================
-
-/// Suggests handling API version in requests or config.
-class RequireApiVersionHandlingRule extends SaropaLintRule {
-  RequireApiVersionHandlingRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'network'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'require_api_version_handling',
-    '[require_api_version_handling] Consider API version in URL or headers.',
-    correctionMessage:
-        'Include version in path or Accept header for API compatibility.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }
 
 // =============================================================================

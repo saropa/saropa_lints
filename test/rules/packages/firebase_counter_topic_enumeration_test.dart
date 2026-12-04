@@ -9,15 +9,12 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
-import 'package:analyzer/dart/analysis/results.dart';
-import 'package:analyzer/diagnostic/diagnostic.dart';
-import 'package:analyzer/source/file_source.dart';
 import 'package:path/path.dart' as p;
 import 'package:saropa_lints/src/rules/packages/firebase_rules.dart';
 import 'package:saropa_lints/src/saropa_lint_rule.dart';
 import 'package:test/test.dart';
 
+import '../../support/resolved_fix_apply.dart';
 import '../../support/resolved_rule_harness.dart';
 import '../../support/safe_delete.dart';
 
@@ -29,6 +26,8 @@ class FieldValue {
   static FieldValue increment(num value) => FieldValue();
 }
 class DocumentSnapshot {
+  DocumentReference get reference => DocumentReference();
+  Map<String, dynamic>? data() => null;
   dynamic get(Object field) => null;
   dynamic operator [](Object field) => null;
 }
@@ -37,7 +36,11 @@ class DocumentReference {
   Future<void> set(Map<String, Object?> data) async {}
   Future<DocumentSnapshot> get() async => DocumentSnapshot();
 }
-class Transaction {}
+class Transaction {
+  Future<DocumentSnapshot> get(DocumentReference ref) async =>
+      DocumentSnapshot();
+  void update(DocumentReference ref, Map<Object, Object?> data) {}
+}
 class FirebaseFirestore {
   static final FirebaseFirestore instance = FirebaseFirestore();
   Future<void> runTransaction(Future<void> Function(Transaction) body) async {}
@@ -119,55 +122,9 @@ Future<void> _expectFixture(SaropaLintRule rule) async {
   expect(await _lines(rule, source), expected);
 }
 
-/// Applies [rule]'s registered fix to its first diagnostic in [source].
-/// Returns the rewritten source, or null when no edit is offered.
-Future<String?> _applyFix(SaropaLintRule rule, String source) async {
-  final List<HarnessDiagnostic> diagnostics = await runRuleResolved(
-    rule,
-    source,
-    projectRoot: _project,
-  );
-  expect(diagnostics, isNotEmpty, reason: 'rule did not report');
-  final String root = p.normalize(_project.resolveSymbolicLinksSync());
-  final String path = p.join(root, 'lib', 'fix.dart');
-  File(path)
-    ..createSync(recursive: true)
-    ..writeAsStringSync(source);
-  final AnalysisContextCollection collection = AnalysisContextCollection(
-    includedPaths: <String>[root],
-  );
-  try {
-    final context = collection.contextFor(path);
-    final library = await context.currentSession.getResolvedLibrary(path);
-    library as ResolvedLibraryResult;
-    final producerContext = CorrectionProducerContext.createResolved(
-      libraryResult: library,
-      unitResult: library.units.single,
-      diagnostic: Diagnostic.tmp(
-        source: FileSource(
-          context.currentSession.resourceProvider.getFile(path),
-        ),
-        offset: diagnostics.first.offset,
-        length: diagnostics.first.length,
-        diagnosticCode: rule.code,
-      ),
-      selectionOffset: diagnostics.first.offset,
-      selectionLength: diagnostics.first.length,
-    );
-    final ChangeBuilder builder = ChangeBuilder(
-      session: context.currentSession,
-    );
-    await rule.fixGenerators.single(context: producerContext).compute(builder);
-    final fileEdits = builder.sourceChange.edits;
-    if (fileEdits.isEmpty) return null;
-    // Apply from the end so earlier offsets stay valid.
-    final edits = fileEdits.single.edits.toList()
-      ..sort((a, b) => b.offset.compareTo(a.offset));
-    return edits.fold<String>(source, (String code, e) => e.apply(code));
-  } finally {
-    await collection.dispose();
-  }
-}
+/// [applyResolvedFix] against this file's stub project.
+Future<String?> _applyFix(SaropaLintRule rule, String source) =>
+    applyResolvedFix(rule, source, projectRoot: _project);
 
 const String _store =
     "import 'package:cloud_firestore/cloud_firestore.dart';\n";
@@ -220,11 +177,77 @@ Future<void> f(DocumentReference ref, Fake fake, int likes, int step) async {
 
     test('fix rewrites update arithmetic, negating subtraction', () async {
       const String source =
-          '${_store}void f(DocumentReference r, int likes) {\n'
-          "  r.update({'likes': likes - 2});\n}\n";
+          '${_store}Future<void> f(DocumentReference r) async {\n'
+          '  final snap = await r.get();\n'
+          "  r.update({'likes': snap.get('likes') - 2});\n}\n";
       expect(
         await _applyFix(rule(), source),
-        source.replaceFirst('likes - 2', 'FieldValue.increment(-2)'),
+        source.replaceFirst(
+          "snap.get('likes') - 2",
+          'FieldValue.increment(-2)',
+        ),
+      );
+    });
+
+    // Each body proves the old value came from the written document.
+    const Map<String, String> fixable = <String, String>{
+      'data map with a zero fallback':
+          'final data = (await r.get()).data()!;\n'
+          "r.update({'likes': (data['likes'] ?? 0) + 1});",
+      'final local read':
+          "final likes = (await r.get()).get('likes') as int;\n"
+          "r.update({'likes': likes + 1});",
+      'snapshot reference':
+          'final snap = await r.get();\n'
+          "snap.reference.update({'likes': snap['likes'] + 1});",
+    };
+
+    // None of these may be rewritten: the increment would store another value.
+    const Map<String, String> unfixable = <String, String>{
+      'copy from another object': "other.update({'likes': likes + 1});",
+      'non-zero fallback':
+          'final data = (await r.get()).data()!;\n'
+          "r.update({'likes': (data['likes'] ?? 100) - 1});",
+      'snapshot of another document':
+          'final snap = await other.get();\n'
+          "r.update({'likes': snap.get('likes') + 1});",
+      'plain map': "r.update({'likes': map['likes']! + 1});",
+      'another field':
+          'final snap = await r.get();\n'
+          "r.update({'stats.likes': snap.get('likes') + 1});",
+    };
+
+    String body(String statements) =>
+        '${_store}Future<void> f(DocumentReference r, DocumentReference other, '
+        'int likes, Map<String, int> map) async {\n$statements\n}\n';
+
+    fixable.forEach((String name, String statements) {
+      test('fix offered: $name', () async {
+        expect(
+          await _applyFix(rule(), body(statements)),
+          contains('FieldValue.increment(1)'),
+        );
+      });
+    });
+
+    unfixable.forEach((String name, String statements) {
+      test('no fix: $name', () async {
+        expect(await _applyFix(rule(), body(statements)), isNull);
+      });
+    });
+
+    test('reports direct writes inside runTransaction only', () async {
+      expect(
+        await _lines(rule(), '''
+import 'package:cloud_firestore/cloud_firestore.dart';
+Future<void> f(DocumentReference ref, int likes) async {
+  await FirebaseFirestore.instance.runTransaction((tx) async {
+    tx.update(ref, {'likes': likes + 1});
+    await ref.update({'likes': likes + 1});
+  });
+}
+'''),
+        <int>[5],
       );
     });
 
@@ -313,6 +336,42 @@ String f(void Function() signIn) {
         <int>[9],
       );
     });
+
+    /// Source with the two codes shown through [call] in separate branches.
+    String shown(String call) =>
+        '''
+import 'package:firebase_auth/firebase_auth.dart';
+class Ui { void error(String s) {} void e(String s) {} }
+class AppLogger { void error(String s) {} }
+void f(FirebaseAuthException e, Ui toast, Ui snack, Ui dialog, Ui logger, AppLogger sink) {
+  if (e.code == 'user-not-found') {
+    $call('No user found for that email.');
+  } else if (e.code == 'wrong-password') {
+    $call('Wrong password provided.');
+  }
+}
+''';
+
+    for (final String call in <String>[
+      'toast.error',
+      'snack.e',
+      'dialog.error',
+    ]) {
+      test('fires when shown through $call', () async {
+        expect(await _lines(rule(), shown(call)), <int>[7]);
+      });
+    }
+
+    // Recognized by receiver name (`logger`) or by type name (`AppLogger`).
+    for (final String call in <String>[
+      'logger.e',
+      'logger.error',
+      'sink.error',
+    ]) {
+      test('silent when only logged through $call', () async {
+        expect(await _lines(rule(), shown(call)), isEmpty);
+      });
+    }
 
     test('silent without two differing messages', () async {
       expect(

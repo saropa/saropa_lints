@@ -495,7 +495,7 @@ class RequirePlaceholderForNetworkRule extends SaropaLintRule {
 
 /// Requires ScrollController fields to be disposed in State classes.
 ///
-/// Since: v1.3.0 | Updated: v4.13.0 | Rule version: v4
+/// Since: v1.3.0 | Updated: v17.15.1 | Rule version: v7
 ///
 /// ScrollController allocates native resources and listeners that must be
 /// released by calling dispose(). Failing to do so causes memory leaks.
@@ -711,7 +711,7 @@ class RequireButtonLoadingStateRule extends SaropaLintRule {
 
 /// Warns when hardcoded TextStyle values are used instead of theme.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v5
+/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v6
 ///
 /// Hardcoded text styles make it difficult to maintain consistent
 /// typography across the app.
@@ -752,7 +752,7 @@ class RequireRefreshIndicatorRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_refresh_indicator',
-    '[require_refresh_indicator] List displaying remote data without pull-to-refresh forces users to navigate away and back to see updated content. This common UX pattern is expected on both platforms, and its absence makes the app feel unresponsive when data becomes stale. Users have no self-service way to recover from a failed initial load. {v5}',
+    '[require_refresh_indicator] List displaying remote data without pull-to-refresh forces users to navigate away and back to see updated content. This common UX pattern is expected on both platforms, and its absence makes the app feel unresponsive when data becomes stale. Users have no self-service way to recover from a failed initial load. {v6}',
     correctionMessage:
         'Wrap the scrollable list with RefreshIndicator(onRefresh: () async => fetchData(), child: listView) to enable pull-to-refresh for data refresh.',
     severity: DiagnosticSeverity.INFO,
@@ -1150,8 +1150,12 @@ class RequireLongPressCallbackRule extends SaropaLintRule {
 class _ListItemChildFinder extends RecursiveAstVisitor<void> {
   bool _found = false;
 
+  /// One camelCase word: an all-caps run, or an optional capital followed by
+  /// lowercase letters.
   static final RegExp _camelWord = RegExp(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+');
 
+  /// Whole words that mark a widget as a list item (`ProductCard`,
+  /// `OrderItem`).
   static const Set<String> _itemWords = <String>{
     'card',
     'cards',
@@ -1207,6 +1211,8 @@ class _ListItemChildFinder extends RecursiveAstVisitor<void> {
     if (!builds || _classify(name)) super.visitMethodInvocation(node);
   }
 
+  /// True when [type] is `Widget` or extends it: a helper returning one
+  /// builds a widget that may be the list item.
   static bool _isWidgetType(DartType? type) {
     for (
       InterfaceType? t = type is InterfaceType ? type : null;

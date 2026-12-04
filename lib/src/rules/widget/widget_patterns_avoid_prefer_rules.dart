@@ -4127,7 +4127,7 @@ class AvoidDoubleTapSubmitRule extends SaropaLintRule {
 
 /// Warns when buttons on web don't have mouse cursor configured.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v7
+/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v7
 ///
 /// On web platforms, buttons should show appropriate cursors to
 /// indicate interactivity.
@@ -5509,7 +5509,7 @@ class AvoidUnnecessaryContainersRule extends SaropaLintRule {
 ///
 /// Use const on the literal to avoid allocating on every rebuild.
 ///
-/// Since: v6.0.8 | Rule version: v1
+/// Since: v6.0.8 | Updated: v17.15.1 | Rule version: v2
 ///
 /// **Bad:**
 /// ```dart
@@ -5542,7 +5542,7 @@ class PreferConstLiteralsToCreateImmutablesRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_const_literals_to_create_immutables_widget_scoped',
-    '[prefer_const_literals_to_create_immutables_widget_scoped] Non-const collection literal passed to an immutable class. Add const to avoid allocating on every rebuild.',
+    '[prefer_const_literals_to_create_immutables_widget_scoped] Non-const collection literal passed to an immutable class. Add const to avoid allocating on every rebuild. {v2}',
     correctionMessage: 'Add the const keyword before the collection literal.',
     severity: DiagnosticSeverity.INFO,
   );

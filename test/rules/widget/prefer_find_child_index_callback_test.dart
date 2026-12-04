@@ -11,6 +11,8 @@ const _stubs = '''
 class ValueKey { const ValueKey(Object? v); }
 class ObjectKey { const ObjectKey(Object? v); }
 class UniqueKey {}
+class Keys { static const row = 'r'; }
+const kRow = 'r';
 class Tile { const Tile({Object? key}); }
 class ListView {
   ListView({Object? children});
@@ -62,6 +64,10 @@ void main() {
         r"ListView.builder(itemBuilder: (c, i) => Tile(key: ValueKey('row_${i.toString()}')))",
     'constant key':
         "ListView.builder(itemBuilder: (c, i) => Tile(key: ValueKey('header')))",
+    'static constant key':
+        'ListView.builder(itemBuilder: (c, i) => Tile(key: ValueKey(Keys.row)))',
+    'top-level constant key':
+        'ListView.builder(itemBuilder: (c, i) => Tile(key: ValueKey(kRow)))',
     'no key': 'ListView.builder(itemBuilder: (c, i) => Tile())',
     'other key type':
         'ListView.builder(itemBuilder: (c, i) => Tile(key: UniqueKey()))',
@@ -81,6 +87,19 @@ void main() {
     });
     good.forEach((name, code) {
       test('silent: $name', () async => expect(await _count(code), 0));
+    });
+    // Without declarations the naming convention alone marks constants.
+    for (final name in ['static constant key', 'top-level constant key']) {
+      test('silent unresolved: $name', () async {
+        expect(await _count(good[name]!, stubs: false), 0);
+      });
+    }
+    // `.separated` needs the item-index callback, so the advice must say so.
+    test('advises findItemIndexCallback for separated lists', () {
+      expect(
+        PreferFindChildIndexCallbackRule().code.correctionMessage,
+        contains('findItemIndexCallback on ListView.separated'),
+      );
     });
   });
 

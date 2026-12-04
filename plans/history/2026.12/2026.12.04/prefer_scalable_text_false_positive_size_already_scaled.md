@@ -1,6 +1,6 @@
 # BUG: `prefer_scalable_text` — a font size that already includes the user text scale is reported
 
-**Status: Partly fixed**
+**Status: Closed: partly fixed, remainder declined**
 
 Created: 2026-12-04
 Rule: `prefer_scalable_text`
@@ -85,3 +85,9 @@ Add each reproducer case to the rule fixture.
 Fixed: a `fontSize` traced to `TextScaler.scale` through `final` locals, arithmetic, conditionals and numeric methods.
 
 Open: the triggering site (auto_size_text_helpers.dart) receives `fontSize` as a method parameter computed in another file, which the rule does not trace. Tests: `test/rules/ui/accessibility_layout_false_positive_resolved_test.dart`.
+
+---
+
+## Closing note (2026-12-04)
+
+Declined: a `fontSize` received as a parameter computed in another file. The rule cannot see the callers, and trusting any parameter would silence real fixed sizes, so the case keeps reporting.

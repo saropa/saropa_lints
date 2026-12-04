@@ -476,11 +476,6 @@ void main() {
     );
 
     testRule(
-      'PreferFlexForComplexLayoutRule',
-      'prefer_flex_for_complex_layout',
-      () => PreferFlexForComplexLayoutRule(),
-    );
-    testRule(
       'PreferFindChildIndexCallbackRule',
       'prefer_find_child_index_callback',
       () => PreferFindChildIndexCallbackRule(),

@@ -449,7 +449,7 @@ class AvoidForwardSlashPathAssumptionRule extends SaropaLintRule {
 
 /// Detects file path comparisons that don't account for case insensitivity.
 ///
-/// Since: v4.9.20 | Updated: v17.16.0 | Rule version: v5
+/// Since: v4.9.20 | Updated: v17.15.1 | Rule version: v5
 ///
 /// Ignored because exact equality is the intent: change detection in
 /// `didUpdateWidget`, comparing a value with the field that then caches it,

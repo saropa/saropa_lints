@@ -1,5 +1,7 @@
 # Saropa Lints Handover: IDE, Launch, JSON, Transport & Localization Audit
 
+**Status: Closed** (2026-12-04, see Closing note at the end)
+
 ## 1. Executive Summary & Handover Goal
 
 This document is a comprehensive technical handover for **`saropa_lints`** (and adjacent `saropa-capture` / localization workflows). It synthesizes everything observed across your debugging session, log file, `launch.json`, `launch_2.json`, and `settings.json` for a Flutter application running on a **Motorola Edge 2022 (`ZY22G6BMXR`)** in VS Code on Windows with `scrcpy` and `saropa-capture`.
@@ -144,3 +146,14 @@ When embedding markdown, JSON/JSONC, or code snippets in handover docs, prompts,
 * Use a four-backtick fence (`~~~~...~~~~`) around outer markdown blocks that contain inner triple-backtick code fences (` ```...``` `).
 * Avoid unescaped raw triple-backticks inside string literals in Dart/Python/JS code or fixtures; escape or construct them cleanly so parsers and markdown renderers never close a block prematurely.
 * Escape backslashes (`\\`) and quotes (`\"`) properly inside JSON string values, and avoid trailing commas where strict JSON is parsed.
+
+---
+
+## Closing note (2026-12-04)
+
+Disposition of section 6.3. Implementation record: `plans/history/2026.12/2026.12.03/config_audit.md`. Shipped in v17.15.0 as `dart run saropa_lints:config_audit` (`lib/src/cli/config_audit/`) and the extension's **Check Config Files** (`extension/src/configAudit/`).
+
+* Built: checks 1 (`misplaced_dart_launch_setting`), 2 (`duplicate_json_keys`), 3 (`conflicting_extension_setting_namespaces`), 5 (`redundant_exclude_glob`) and 6 (`arb_icu_and_encoding_health`).
+* Dropped: check 4 (sort consistency; no single correct comparator) and check 7 (transport / error-loop advisor; depends on runtime state a static audit cannot observe).
+* Out of scope, as documented in the check sources: stale versioned exclude paths (part of 5), locale plural categories and untranslated counts (part of 6).
+* Sections 3 to 5, 6.1 and 6.2 are diagnosis and settings advice for the contacts workspace, not `saropa_lints` work items.

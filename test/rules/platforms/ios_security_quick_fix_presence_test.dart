@@ -183,9 +183,5 @@ void main() {
     'RequireSessionTimeoutRule': () => RequireSessionTimeoutRule(),
     'PreferRootDetectionRule': () => PreferRootDetectionRule(),
     'PreferWebviewSandboxRule': () => PreferWebviewSandboxRule(),
-    'PreferWhitelistValidationRule': () => PreferWhitelistValidationRule(),
-    'RequireKeychainAccessRule': () => RequireKeychainAccessRule(),
-    'RequireWebviewUserAgentRule': () => RequireWebviewUserAgentRule(),
-    'RequireMultiFactorRule': () => RequireMultiFactorRule(),
   });
 }

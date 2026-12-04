@@ -28,7 +28,7 @@ Source: `d:\tmp\quick_fix_survey.csv`, a static parse on 2026-12-03 (one row per
 - **UNVERIFIED:** the A/B/C bucket for the 1585 unread rules. They were sorted by message wording, not by reading detection code. Phase 3 replaces every one of these guesses with a read classification.
 - Per tier (without a fix): essential 267, recommended 543, professional 674, comprehensive 196, pedantic 21, stylistic 160.
 - A batch of 39 A rules is being built by another session now (Phase 4, wave A-1). The remaining 41 A rules are wave A-2.
-- The survey marks 59 C rules "stub: never reports". `bugs/infra_professional_tier_empty_rules_never_report.md` counts 65 Professional rules with empty detection. The two numbers disagree; Phase 7 reconciles them before either is relied on.
+- The survey marks 59 C rules "stub: never reports". `plans/history/2026.12/2026.12.04/infra_professional_tier_empty_rules_never_report.md` counted 65 Professional rules with empty detection. Reconciled in 17.15.1: of the 65, 56 were removed (51 of them survey stubs, struck in Appendix A) and 9 implemented (8 of them survey stubs, now reporting).
 - The rule count drifts while other sessions add fixes. Appendix A is a 2026-12-03 snapshot; `python scripts/generators/list_rules_without_fixes.py` is the live audit.
 
 ### 1.2 Fix infrastructure (verified by reading the code)
@@ -288,7 +288,7 @@ Waves of at most 40 rules, grouped by fix family so each wave reuses one shared 
 
 ### Phase 7: C rules and detection stubs (490 in the survey)
 
-- [ ] Reconcile the 59 survey stubs with the 65 rules in `bugs/infra_professional_tier_empty_rules_never_report.md`; that bug owns their detection work.
+- [x] Reconcile the 59 survey stubs with the 65 rules in `plans/history/2026.12/2026.12.04/infra_professional_tier_empty_rules_never_report.md`: 51 removed, 8 implemented (see section 1).
 - [ ] Each stub rule, once it reports, re-enters Phase 3 classification.
 - [ ] Implement the no-fix declaration (decision D3) and declare it on every remaining C rule with one of the section 2.8 reasons.
 - [ ] Extend `scripts/generators/list_rules_without_fixes.py` to report: has fix, declared no-fix (by reason), undeclared. Target: undeclared = 0.
@@ -406,7 +406,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_direct_data_access_in_ui` | C | professional | - | unread
 - [ ] `avoid_god_class` | C | professional | - | unread
 - [ ] `avoid_singleton_pattern` | C | professional | - | unread
-- [ ] `prefer_builder_pattern` | C | professional | stub: never reports | read
+- ~~`prefer_builder_pattern`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### architecture/avoid_disposing_late_fields_rules.dart (A 0, B 1, C 0)
 
@@ -438,7 +438,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_too_many_dependencies` | C | professional | - | unread
 - [ ] `prefer_abstraction_injection` | C | recommended | - | unread
 - [ ] `prefer_null_object_pattern` | C | professional | - | unread
-- [ ] `require_interface_for_dependency` | C | professional | stub: never reports | read
+- ~~`require_interface_for_dependency`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### architecture/disposal_rules.dart (A 0, B 16, C 2)
 
@@ -458,7 +458,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_tab_controller_dispose` | B | essential | dispose/cancel insertion | unread
 - [ ] `require_text_editing_controller_dispose` | B | essential | dispose/cancel insertion | unread
 - [ ] `require_video_player_controller_dispose` | B | recommended | dispose/cancel insertion | unread
-- [ ] `prefer_deactivate_for_cleanup` | C | professional | stub: never reports | read
+- ~~`prefer_deactivate_for_cleanup`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_lifecycle_observer` | C | essential | - | unread
 
 #### architecture/lifecycle_rules.dart (A 0, B 2, C 4)
@@ -504,13 +504,13 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_very_long_length_test_files` | C | recommended | - | unread
 - [ ] `constructor_parameters_and_fields_should_have_the_same_order` | C | comprehensive | - | unread
 - [ ] `limit_max_imports` | C | professional | - | unread
-- [ ] `prefer_deferred_imports` | C | professional | stub: never reports | read
+- ~~`prefer_deferred_imports`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_extension_methods` | C | professional | - | unread
 - [ ] `prefer_extension_over_utility_class` | C | professional | - | unread
 - [ ] `prefer_extension_type_for_wrapper` | C | professional | - | unread
 - [ ] `prefer_function_over_static_method` | C | stylistic | - | unread
 - [ ] `prefer_import_over_part` | C | stylistic | - | unread
-- [ ] `prefer_part_over_import` | C | professional | stub: never reports | read
+- ~~`prefer_part_over_import`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_record_over_tuple_class` | C | professional | - | unread
 - [ ] `prefer_small_length_files` | C | pedantic | - | unread
 - [ ] `prefer_small_length_test_files` | C | pedantic | - | unread
@@ -547,7 +547,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_referencing_discarded_variables` | C | recommended | - | unread
 - [ ] `avoid_shadowed_extension_methods` | C | recommended | - | unread
 - [ ] `avoid_similar_names` | C | professional | - | unread
-- [ ] `use_specific_deprecation` | C | professional | stub: never reports | read
+- ~~`use_specific_deprecation`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### code_quality/code_quality_control_flow_rules.dart (A 0, B 3, C 2)
 
@@ -666,8 +666,8 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `prefer_semver_version` | B | recommended | other | unread
 - [ ] `secure_pubspec_urls_strict` | B | recommended | other | unread
 - [ ] `avoid_hardcoded_config_test` | C | professional | - | unread
-- [ ] `prefer_compile_time_config` | C | professional | stub: never reports | read
-- [ ] `prefer_flavor_configuration` | C | professional | stub: never reports | read
+- ~~`prefer_compile_time_config`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`prefer_flavor_configuration`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `pubspec_package_name_convention` | C | recommended | - | unread
 - [ ] `require_config_validation` | C | professional | stub: never reports | read
 - [ ] `require_feature_flag_type_safety` | C | recommended | - | unread
@@ -781,11 +781,11 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `prefer_assigning_await_expressions` | C | professional | - | unread
 - [ ] `prefer_async_await` | C | professional | - | unread
 - [ ] `prefer_async_init_state` | C | recommended | - | unread
-- [ ] `prefer_cancellation_token_pattern` | C | professional | stub: never reports | read
+- ~~`prefer_cancellation_token_pattern`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_streams_over_polling` | C | professional | - | unread
-- [ ] `require_cancellable_operations` | C | professional | stub: never reports | read
-- [ ] `require_stream_cancel_on_error` | C | professional | stub: never reports | read
-- [ ] `require_subscription_composite` | C | professional | stub: never reports | read
+- ~~`require_cancellable_operations`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_stream_cancel_on_error`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_subscription_composite`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### core/avoid_equals_and_hash_code_on_mutable_classes_extended_rules.dart (A 0, B 1, C 0)
 
@@ -835,7 +835,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_context_in_async_static` | B | recommended | other | unread
 - [ ] `avoid_context_in_static_methods` | B | professional | other | unread
 - [ ] `avoid_storing_context` | B | essential | other | unread
-- [ ] `prefer_closest_context` | C | professional | stub: never reports | read
+- ~~`prefer_closest_context`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_context_in_build_descendants` | C | professional | stub: never reports | read
 - [ ] `use_closest_build_context` | C | professional | stub: never reports | read
 
@@ -942,7 +942,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_excessive_widget_depth` | C | comprehensive | - | unread
 - [ ] `avoid_text_span_in_build` | C | professional | - | unread
 - [ ] `prefer_cached_getter` | C | professional | - | unread
-- [ ] `prefer_disk_cache_for_persistence` | C | professional | stub: never reports | read
+- ~~`prefer_disk_cache_for_persistence`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_inherited_widget_cache` | C | comprehensive | - | unread
 - [ ] `prefer_pool_pattern` | C | comprehensive | - | unread
 - [ ] `require_widget_key_strategy` | C | professional | - | unread
@@ -1003,7 +1003,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `prefer_json_codegen` | B | professional | add argument/member (value choice) | unread
 - [ ] `prefer_json_serializable` | B | recommended | other | unread
 - [ ] `require_timezone_display` | B | recommended | add argument/member (value choice) | unread
-- [ ] `require_json_date_format_consistency` | C | professional | stub: never reports | read
+- ~~`require_json_date_format_consistency`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_json_decode_try_catch` | C | recommended | - | unread
 - [ ] `require_json_schema_validation` | C | professional | - | unread
 
@@ -1135,12 +1135,12 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_nested_try_statements` | C | comprehensive | - | unread
 - [ ] `avoid_print_error` | C | essential | - | unread
 - [ ] `prefer_result_pattern` | C | professional | - | unread
-- [ ] `prefer_zone_error_handler` | C | professional | stub: never reports | read
+- ~~`prefer_zone_error_handler`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_error_context` | C | professional | - | unread
-- [ ] `require_error_context_in_logs` | C | professional | stub: never reports | read
+- ~~`require_error_context_in_logs`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_error_handling_graceful` | C | essential | - | unread
-- [ ] `require_error_message_clarity` | C | professional | stub: never reports | read
-- [ ] `require_error_recovery` | C | professional | stub: never reports | read
+- ~~`require_error_message_clarity`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_error_recovery`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### flow/exception_rules.dart (A 0, B 1, C 1)
 
@@ -1189,7 +1189,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_media_loading_state` | B | essential | wrap/guard | unread
 - [ ] `require_pdf_loading_indicator` | B | recommended | add argument/member (value choice) | unread
 - [ ] `require_avatar_fallback` | C | recommended | - | unread
-- [ ] `require_image_memory_cache_limit` | C | professional | stub: never reports | read
+- ~~`require_image_memory_cache_limit`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### media/media_rules.dart (A 0, B 1, C 2)
 
@@ -1229,10 +1229,10 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_hardcoded_api_urls` | C | recommended | - | unread
 - [ ] `prefer_batch_requests` | C | professional | - | unread
 - [ ] `prefer_http_connection_reuse` | C | comprehensive | - | unread
-- [ ] `prefer_stale_while_revalidate` | C | professional | stub: never reports | read
+- ~~`prefer_stale_while_revalidate`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_analytics_event_naming` | C | professional | - | unread
 - [ ] `require_api_error_mapping` | C | professional | - | unread
-- [ ] `require_api_version_handling` | C | professional | stub: never reports | read
+- ~~`require_api_version_handling`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_image_picker_source_choice` | C | comprehensive | - | unread
 - [ ] `require_offline_indicator` | C | professional | - | unread
 - [ ] `require_ssl_pinning_sensitive` | C | professional | - | unread
@@ -1246,7 +1246,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_connectivity_error_handling` | B | recommended | error handling insertion | unread
 - [ ] `require_connectivity_timeout` | B | essential | add argument/member (value choice) | unread
 - [ ] `prefer_connectivity_debounce` | C | professional | stub: never reports | read
-- [ ] `require_connectivity_resume_check` | C | professional | stub: never reports | read
+- ~~`require_connectivity_resume_check`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### packages/app_links_rules.dart (A 0, B 3, C 0)
 
@@ -1270,7 +1270,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `prefer_auto_route_typed_args` | B | professional | other | unread
 - [ ] `require_auto_route_full_hierarchy` | B | essential | other | unread
 - [ ] `require_auto_route_guard_resume` | B | essential | add argument/member (value choice) | unread
-- [ ] `require_auto_route_deep_link_config` | C | professional | stub: never reports | read
+- ~~`require_auto_route_deep_link_config`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### packages/avoid_implementing_value_types_extended_rules.dart (A 0, B 1, C 0)
 
@@ -1481,14 +1481,14 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_firestore_in_widget_build` | C | recommended | - | unread
 - [ ] `avoid_storing_user_data_in_auth` | C | recommended | - | unread
 - [ ] `prefer_correct_topics` | C | professional | stub: never reports | read
-- [ ] `prefer_deep_link_auth` | C | professional | stub: never reports | read
+- ~~`prefer_deep_link_auth`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_firebase_transaction_for_counters` | C | professional | stub: never reports | read
 - [ ] `require_database_migration` | C | essential | - | unread
 - [ ] `require_fcm_token_refresh_handler` | C | essential | - | unread
 - [ ] `require_firebase_composite_index` | C | essential | - | unread
 - [ ] `require_firebase_email_enumeration_protection` | C | professional | stub: never reports | read
 - [ ] `require_firebase_init_before_use` | C | essential | - | unread
-- [ ] `require_firebase_offline_persistence` | C | professional | stub: never reports | read
+- ~~`require_firebase_offline_persistence`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_firestore_index` | C | essential | - | unread
 
 #### packages/flame_rules.dart (A 0, B 0, C 1)
@@ -1557,7 +1557,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_getit_registration_order` | B | essential | other | unread
 - [ ] `require_getit_reset_in_tests` | B | professional | other | unread
 - [ ] `avoid_getit_in_build` | C | professional | - | unread
-- [ ] `require_getit_dispose_registration` | C | professional | stub: never reports | read
+- ~~`require_getit_dispose_registration`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### packages/go_router_6_rules.dart (A 1, B 0, C 0)
 
@@ -1669,7 +1669,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_isar_links_load` | B | professional | other | unread
 - [ ] `avoid_isar_enum_field` | C | essential | - | unread
 - [ ] `avoid_isar_transaction_nesting` | C | recommended | - | unread
-- [ ] `prefer_isar_for_complex_queries` | C | professional | stub: never reports | read
+- ~~`prefer_isar_for_complex_queries`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### packages/local_auth_rules.dart (A 1, B 4, C 1)
 
@@ -1727,7 +1727,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_update_callback` | B | professional | dispose/cancel insertion | unread
 - [ ] `avoid_change_notifier_in_widget` | C | recommended | - | unread
 - [ ] `avoid_provider_value_rebuild` | C | essential | - | unread
-- [ ] `require_provider_update_should_notify` | C | professional | stub: never reports | read
+- ~~`require_provider_update_should_notify`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_update_should_notify` | C | professional | - | unread
 
 #### packages/qr_scanner_rules.dart (A 0, B 2, C 1)
@@ -1839,7 +1839,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 
 - [ ] `avoid_sqflite_type_mismatch` | B | essential | other | unread
 - [ ] `prefer_sqflite_encryption` | B | professional | add argument/member (value choice) | unread
-- [ ] `require_sqflite_index_for_queries` | C | professional | stub: never reports | read
+- ~~`require_sqflite_index_for_queries`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### packages/supabase_rules.dart (A 0, B 3, C 0)
 
@@ -1887,7 +1887,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_android_exact_alarm_permission` | C | essential | - | unread
 - [ ] `require_android_manifest_entries` | C | essential | - | unread
 - [ ] `require_android_partial_media_permission` | C | professional | - | unread
-- [ ] `require_backup_exclusion` | C | professional | stub: never reports | read
+- ~~`require_backup_exclusion`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### platforms/ios_ui_security_rules.dart (A 0, B 7, C 2)
 
@@ -1994,7 +1994,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_expando_circular_references` | C | professional | - | unread
 - [ ] `avoid_retaining_disposed_widgets` | C | essential | - | unread
 - [ ] `avoid_unbounded_cache_growth` | C | essential | - | unread
-- [ ] `prefer_weak_references` | C | professional | stub: never reports | read
+- ~~`prefer_weak_references`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_cache_eviction_policy` | C | professional | - | unread
 
 #### resources/resource_management_rules.dart (A 0, B 15, C 0)
@@ -2030,7 +2030,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `prefer_permission_request_in_context` | B | professional | other | unread
 - [ ] `require_camera_permission_check` | C | essential | - | unread
 - [ ] `require_location_permission_rationale` | C | essential | - | unread
-- [ ] `require_permission_lifecycle_observer` | C | professional | stub: never reports | read
+- ~~`require_permission_lifecycle_observer`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### security/security_network_input_rules.dart (A 0, B 23, C 11)
 
@@ -2261,18 +2261,18 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_test_isolation` | B | recommended | other | unread
 - [ ] `require_test_widget_pump` | B | essential | other | unread
 - [ ] `require_text_input_tests` | B | professional | add argument/member (value choice) | unread
-- [ ] `avoid_screenshot_in_ci` | C | professional | stub: never reports | read
+- ~~`avoid_screenshot_in_ci`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `avoid_test_on_real_device` | C | professional | - | unread
 - [ ] `prefer_descriptive_test_name` | C | professional | - | unread
 - [ ] `prefer_fake_over_mock` | C | stylistic | - | unread
 - [ ] `prefer_symbol_over_key` | C | comprehensive | - | unread
 - [ ] `prefer_test_data_builder` | C | stylistic | - | unread
-- [ ] `prefer_test_report` | C | professional | stub: never reports | read
+- ~~`prefer_test_report`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_unique_test_names` | C | professional | - | unread
-- [ ] `require_dispose_verification_tests` | C | professional | stub: never reports | read
+- ~~`require_dispose_verification_tests`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_edge_case_tests` | C | professional | - | unread
 - [ ] `require_mock_http_client` | C | essential | - | unread
-- [ ] `require_performance_test` | C | professional | stub: never reports | read
+- ~~`require_performance_test`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### testing/testing_best_practices_rules.dart (A 1, B 29, C 3)
 
@@ -2350,16 +2350,16 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_semantic_label_icons` | B | recommended | add argument/member (value choice) | unread
 - [ ] `require_semantics_label` | B | recommended | other | unread
 - [ ] `require_text_scale_factor_awareness` | B | recommended | other | unread
-- [ ] `avoid_semantics_in_animation` | C | professional | stub: never reports | read
-- [ ] `prefer_announce_for_changes` | C | professional | stub: never reports | read
-- [ ] `prefer_external_keyboard` | C | professional | stub: never reports | read
-- [ ] `prefer_show_hide` | C | professional | stub: never reports | read
-- [ ] `require_focus_order` | C | professional | stub: never reports | read
-- [ ] `require_heading_hierarchy` | C | professional | stub: never reports | read
-- [ ] `require_link_distinction` | C | professional | stub: never reports | read
+- ~~`avoid_semantics_in_animation`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`prefer_announce_for_changes`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`prefer_external_keyboard`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`prefer_show_hide`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_focus_order`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_heading_hierarchy`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_link_distinction`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_minimum_contrast` | C | essential | - | unread
-- [ ] `require_reduced_motion_support` | C | professional | stub: never reports | read
-- [ ] `require_switch_control` | C | professional | stub: never reports | read
+- ~~`require_reduced_motion_support`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
+- ~~`require_switch_control`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### ui/animation_rules.dart (A 0, B 15, C 5)
 
@@ -2410,7 +2410,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_manual_date_formatting` | C | recommended | - | unread
 - [ ] `provide_correct_intl_args` | C | essential | - | unread
 - [ ] `require_intl_locale_initialization` | C | comprehensive | - | unread
-- [ ] `require_rtl_support` | C | professional | stub: never reports | read
+- ~~`require_rtl_support`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### ui/navigation_rules.dart (A 0, B 29, C 9)
 
@@ -2446,12 +2446,12 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_circular_redirects` | C | essential | - | unread
 - [ ] `avoid_go_router_inline_creation` | C | essential | - | unread
 - [ ] `avoid_navigator_push_unnamed` | C | recommended | - | unread
-- [ ] `prefer_branch_io_or_firebase_links` | C | professional | stub: never reports | read
+- ~~`prefer_branch_io_or_firebase_links`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_go_router_extra_typed` | C | recommended | - | unread
 - [ ] `prefer_named_routes_for_deep_links` | C | professional | - | unread
 - [ ] `require_auto_route_page_suffix` | C | stylistic | - | unread
 - [ ] `require_route_transition_consistency` | C | professional | - | unread
-- [ ] `require_will_pop_scope` | C | professional | stub: never reports | read
+- ~~`require_will_pop_scope`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 
 #### ui/notification_rules.dart (A 0, B 8, C 1)
 
@@ -2553,7 +2553,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `avoid_elevation_opacity_in_dark` | B | professional | other | unread
 - [ ] `prefer_dark_mode_colors` | B | professional | other | unread
 - [ ] `require_dark_mode_testing` | B | recommended | add argument/member (value choice) | unread
-- [ ] `prefer_high_contrast_mode` | C | professional | stub: never reports | read
+- ~~`prefer_high_contrast_mode`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `prefer_theme_extensions` | C | professional | - | unread
 - [ ] `require_semantic_colors` | C | professional | - | unread
 
@@ -2578,7 +2578,7 @@ Format: `rule | bucket | tier | family | read/unread`. "unread" means the bucket
 - [ ] `require_search_loading_indicator` | B | recommended | other | unread
 - [ ] `require_tab_state_preservation` | B | professional | other | unread
 - [ ] `require_webview_progress_indicator` | B | comprehensive | add argument/member (value choice) | unread
-- [ ] `prefer_outlined_icons` | C | professional | stub: never reports | read
+- ~~`prefer_outlined_icons`~~ | removed in 17.15.1 (empty placeholder, never reported); no fix needed
 - [ ] `require_responsive_breakpoints` | C | recommended | - | unread
 
 #### widget/widget_layout_constraints_rules.dart (A 3, B 25, C 12)

@@ -212,6 +212,13 @@ class ReplaceUnknownPrefixedRuleNameFix extends SaropaFixProducer {
         final bare = name.replaceAll('-', '_');
         if (rule_names.allSaropaRuleNames.contains(bare)) continue;
 
+        // Bug fix: a removed id has no close match, so the loop used to
+        // `continue` past it and offer to rename a LATER unknown id while the
+        // diagnostic (which names the first unknown id) said "removed". The
+        // diagnostic is about this id and no rename can fix it (the correction
+        // is deletion), so no replacement is offered for the comment.
+        if (rule_names.isRemovedRuleName(bare)) return null;
+
         // Find the closest registered name.
         final suggestion = rule_names.closestRuleName(bare);
         if (suggestion == null) continue;

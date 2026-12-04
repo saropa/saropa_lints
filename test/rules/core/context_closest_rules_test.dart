@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 
 import '../../support/fixture_marker_parser.dart';
 import '../../support/qf3_fix_harness.dart';
+import '../../support/resolved_fix_apply.dart';
 import '../../support/resolved_rule_harness.dart';
 import '../../support/safe_delete.dart';
 
@@ -121,6 +122,10 @@ void main() {
     expect(diags.map((d) => d.line).toList()..sort(), expected);
   }
 
+  /// The rewritten source for the first diagnostic, or null without an edit.
+  Future<String?> applyFixOrNull(SaropaLintRule rule, String source) =>
+      applyResolvedFix(rule, source, projectRoot: root);
+
   group('use_closest_build_context', () {
     Future<int> count(String code) async =>
         (await run(UseClosestBuildContextRule(), '$_import$code')).length;
@@ -142,7 +147,7 @@ class S extends State<W> {
       );
     });
 
-    test('flags a middle context and a handler using only the outer', () async {
+    test('flags a middle context but nothing inside a dialog route', () async {
       expect(
         await count('''
 Widget a(BuildContext context) => Builder(
@@ -157,7 +162,42 @@ Future<void> b(BuildContext context) => showDialog(
   ),
 );
 '''),
-        2,
+        1,
+      );
+    });
+
+    test('allows outer contexts inside modal route builders', () async {
+      // The dialog context cannot see providers below the navigator, so
+      // neither the builder nor a builder nested in it may be rewritten.
+      expect(
+        await count('''
+class Cart extends Widget { const Cart(); }
+Future<void> a(BuildContext context) => showDialog(
+  context: context,
+  builder: (_) => Column(children: [Text('\${Provider.of<int>(context)}')]),
+);
+Future<void> b(BuildContext context) => showDialog(
+  context: context,
+  builder: (_) => Builder(
+    builder: (inner) => Text('\${Provider.of<int>(context)}'),
+  ),
+);
+'''),
+        0,
+      );
+    });
+
+    test('still flags the route context shadowed by a nearer one', () async {
+      expect(
+        await count('''
+Future<void> a(BuildContext context) => showDialog(
+  context: context,
+  builder: (dialogContext) => Builder(
+    builder: (inner) => Text('\${Theme.of(dialogContext)}'),
+  ),
+);
+'''),
+        1,
       );
     });
 
@@ -213,6 +253,20 @@ Widget a(BuildContext context) => run((inner) { context; return Widget(); });
         'Theme.of(context)',
         'Theme.of(inner)',
       );
+    });
+
+    test('no wildcard rename when it would rebind a mounted check', () async {
+      final String? fixed = await applyFixOrNull(
+        UseClosestBuildContextRule(),
+        '${_import}Widget use(BuildContext c) => const Text("");\n'
+        'Widget a(BuildContext context) => Builder(builder: (_) {\n'
+        '  use(context);\n'
+        '  void later() { context.mounted; }\n'
+        '  later();\n'
+        '  return const Text("");\n'
+        '});\n',
+      );
+      expect(fixed, isNull);
     });
 
     test('fix renames a wildcard parameter', () async {

@@ -1321,6 +1321,11 @@ class RequireIgnoreCommentPluginPrefixRule extends SaropaLintRule {
   /// Builds a diagnostic with a "did you mean?" suggestion when the unknown
   /// suffix is close to a registered rule name.
   LintCode _buildUnknownPrefixedCode(String unknownSuffix) {
+    // A removed rule is not a typo: say so instead of suggesting the nearest
+    // live name, which would be an unrelated rule.
+    if (rule_names.isRemovedRuleName(unknownSuffix)) {
+      return _buildRemovedPrefixedCode(unknownSuffix);
+    }
     final suggestion = rule_names.closestRuleName(unknownSuffix);
     final didYouMean = suggestion != null
         ? ' Did you mean \'$suggestion\'?'
@@ -1336,6 +1341,21 @@ class RequireIgnoreCommentPluginPrefixRule extends SaropaLintRule {
           ? 'Replace with saropa_lints/$suggestion.'
           : 'Replace the rule name with a registered saropa_lints rule name.',
       // INFO to match the default variant above — same hygiene-level issue.
+      severity: DiagnosticSeverity.INFO,
+    );
+  }
+
+  /// Diagnostic for an ignore id naming a rule saropa_lints removed. The
+  /// comment never suppressed anything (the removed rules never reported),
+  /// so the only correct action is to delete the id — no replacement exists.
+  LintCode _buildRemovedPrefixedCode(String removedSuffix) {
+    return LintCode(
+      'require_ignore_comment_plugin_prefix',
+      '[require_ignore_comment_plugin_prefix] This // ignore: comment names '
+          '\'$removedSuffix\', a rule removed from saropa_lints — it never '
+          'reported anything, so the suppression has no effect.',
+      correctionMessage: 'Delete saropa_lints/$removedSuffix from the comment.',
+      // INFO to match the other variants — same hygiene-level issue.
       severity: DiagnosticSeverity.INFO,
     );
   }

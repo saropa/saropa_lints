@@ -1,5 +1,5 @@
 /// `saropa_lints/<alias>` in an ignore comment keeps suppressing a renamed
-/// rule (bugs/proposal_infra_stale_ignore_open_decisions.md, decision 2).
+/// rule (plans/proposal_infra_stale_ignore_open_decisions.md, decision 2).
 ///
 /// Rules pinned here:
 /// - ONLY the exact `saropa_lints/<alias>` spelling is honored. An unprefixed

@@ -1,6 +1,6 @@
 # Config audit (`dart run saropa_lints:config_audit` + extension "Check Config Files")
 
-Spec: `bugs/saropa_lints_configuration_handover.md` section 6.3 (left in `bugs/`).
+Spec: `plans/history/2026.12/2026.12.04/saropa_lints_configuration_handover.md` section 6.3.
 
 ## What was built
 

@@ -2098,7 +2098,7 @@ class PreferDataMaskingRule extends SaropaLintRule {
 /// names containing "fromsettings" (e.g. WebViewScreenFromSettings) are
 /// excluded as navigation context, not settings UI.
 ///
-/// Since: v1.7.8 | Updated: v17.16.0 | Rule version: v7
+/// Since: v1.7.8 | Updated: v17.15.1 | Rule version: v7
 ///
 /// A class name matching only `settings`, `account` or `profile` is reported
 /// only when the class (or its paired State) also references sensitive content

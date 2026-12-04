@@ -403,7 +403,7 @@ void main() {
       () => AvoidDriftEnumIndexReorderRule(),
     );
 
-    // Widget layout — flex / scroll (26)
+    // Widget layout — flex / scroll (24)
     hasFix('AvoidExpandedAsSpacerRule', () => AvoidExpandedAsSpacerRule());
     hasFix(
       'AvoidFlexibleOutsideFlexRule',
@@ -460,10 +460,6 @@ void main() {
     hasFix(
       'AvoidUnboundedListviewInColumnRule',
       () => AvoidUnboundedListviewInColumnRule(),
-    );
-    hasFix(
-      'PreferFlexForComplexLayoutRule',
-      () => PreferFlexForComplexLayoutRule(),
     );
 
     // GetX (24)

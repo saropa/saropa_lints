@@ -1,6 +1,7 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import '../src/tiers.dart' as tiers;
+import 'removed_rule_names.dart';
 
 /// Utilities for matching unknown rule names against the saropa_lints registry.
 /// Used by both the require_ignore_comment_plugin_prefix rule and its quick fix
@@ -15,7 +16,13 @@ final Set<String> allSaropaRuleNames = tiers.getAllDefinedRules();
 /// Threshold scales with name length: short names (≤10 chars) allow ≤2 edits,
 /// medium names (≤20) allow ≤3, longer names allow ≤5. This prevents short
 /// names from matching unrelated rules that happen to share a common prefix.
+///
+/// Returns null for a removed rule id ([isRemovedRuleName]): the nearest live
+/// name to a removed rule is an unrelated rule, so suggesting it as a typo
+/// fix would redirect the user's suppression to the wrong rule.
 String? closestRuleName(String unknown) {
+  // Removed ids are not typos; callers report them as removed instead.
+  if (isRemovedRuleName(unknown)) return null;
   // Proportional threshold — stricter for short names to avoid false matches.
   final int maxDistance = unknown.length <= 10
       ? 2
@@ -38,6 +45,11 @@ String? closestRuleName(String unknown) {
   }
   return best;
 }
+
+/// True when [name] is a rule saropa_lints removed with no successor (see
+/// `removed_rule_names.dart`). Lets ignore-comment tooling say "removed"
+/// rather than "unknown" or a misleading "did you mean".
+bool isRemovedRuleName(String name) => removedRuleNames.contains(name);
 
 /// Standard Levenshtein edit distance — O(m × n) where m and n are
 /// string lengths. Adequate here because rule names are short (~30 chars)

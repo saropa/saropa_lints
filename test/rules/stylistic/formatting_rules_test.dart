@@ -4,7 +4,9 @@ import 'package:saropa_lints/saropa_lints.dart' show LintImpact;
 import 'package:saropa_lints/src/rules/stylistic/formatting_rules.dart';
 import 'package:test/test.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/resolved_fix_apply.dart';
 import '../../support/resolved_rule_harness.dart';
+import '../../support/safe_delete.dart';
 
 /// Tests for 10 Formatting lint rules.
 ///
@@ -468,6 +470,85 @@ final x = 1;
 final x = 1;
 ''');
       expect(diags, isEmpty);
+    });
+
+    // A removed rule is not a typo: the message says "removed" and offers no
+    // "did you mean" pointing at an unrelated live rule.
+    test('prefixed removed rule emits the "removed" message', () async {
+      final diags = await runRuleResolved(rule, '''
+// ignore: saropa_lints/prefer_builder_pattern
+final x = 1;
+''');
+      expect(diags, hasLength(1));
+      expect(diags.first.message, contains('a rule removed from saropa_lints'));
+      expect(diags.first.message, isNot(contains('not a registered')));
+      expect(diags.first.message, isNot(contains('Did you mean')));
+    });
+
+    test(
+      'removed id after a live id still emits the "removed" message',
+      () async {
+        final diags = await runRuleResolved(rule, '''
+// ignore: saropa_lints/avoid_null_assertion, saropa_lints/prefer_builder_pattern
+final x = 1;
+''');
+        expect(diags, hasLength(1));
+        expect(diags.first.message, contains("'prefer_builder_pattern'"));
+        expect(
+          diags.first.message,
+          contains('a rule removed from saropa_lints'),
+        );
+      },
+    );
+  });
+
+  // The rename fix (index 1) must agree with the diagnostic, which names the
+  // FIRST unknown id in the comment.
+  group('replace unknown prefixed rule name fix', () {
+    final rule = RequireIgnoreCommentPluginPrefixRule();
+    late Directory root;
+
+    setUpAll(() {
+      root = Directory.systemTemp.createTempSync('ignore_prefix_fix_');
+      File('${root.path}/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"configVersion":2,"packages":[]}');
+    });
+
+    tearDownAll(() => safeDeleteDir(root));
+
+    Future<String?> fix(String source) =>
+        applyResolvedFix(rule, source, projectRoot: root, fixIndex: 1);
+
+    // Positive control: a real typo is still renamed.
+    test('renames a typo to the closest live rule', () async {
+      expect(
+        await fix(
+          '// ignore: saropa_lints/avoid_null_asertion\nfinal x = 1;\n',
+        ),
+        '// ignore: saropa_lints/avoid_null_assertion\nfinal x = 1;\n',
+      );
+    });
+
+    // Regression: the fix skipped the removed id and renamed the typo after
+    // it, while the diagnostic was about the removed id.
+    test('offers no rename when the first unknown id is removed', () async {
+      expect(
+        await fix(
+          '// ignore: saropa_lints/prefer_builder_pattern, '
+          'saropa_lints/avoid_null_asertion\nfinal x = 1;\n',
+        ),
+        isNull,
+      );
+    });
+
+    test('offers no rename for a removed id alone', () async {
+      expect(
+        await fix(
+          '// ignore: saropa_lints/prefer_builder_pattern\nfinal x = 1;\n',
+        ),
+        isNull,
+      );
     });
   });
 

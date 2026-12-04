@@ -7,6 +7,7 @@ import 'package:analyzer/dart/element/element.dart';
 
 import '../../early_exit_guard_utils.dart';
 import '../../mode_constants_utils.dart';
+import '../../release_mode_guard_utils.dart';
 import '../../saropa_lint_rule.dart';
 import '../../fixes/debug/replace_with_debug_print_fix.dart';
 import '../../fixes/debug/comment_out_sensitive_log_fix.dart';
@@ -67,7 +68,7 @@ class AlwaysFailRule extends SaropaLintRule {
 
 /// Warns when `debugPrint()` calls are not guarded by a debug check.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
+/// Since: v1.7.2 | Updated: v17.15.1 | Rule version: v4
 ///
 /// The project's `debug()` function is production-safe logging infrastructure
 /// with its own level filtering and Crashlytics routing — it is NOT flagged.
@@ -77,6 +78,8 @@ class AlwaysFailRule extends SaropaLintRule {
 ///
 /// **Guarded patterns (allowed):**
 /// - Inside `if (kDebugMode)` block
+/// - Inside `if (!kReleaseMode)` block, or the `else` of `if (kReleaseMode)`
+/// - After `if (!kDebugMode) return;` or `if (kReleaseMode) return;`
 /// - Inside `if (DebugType.*.isDebug)` block
 /// - Inside `if (MainSettings.isDebugMode)` block
 /// - Inside `if (isDebug*)` local variable check
@@ -121,9 +124,10 @@ class AvoidUnguardedDebugRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_unguarded_debug',
-    '[avoid_unguarded_debug] debugPrint() is not guarded by a debug mode check. {v3}',
+    '[avoid_unguarded_debug] debugPrint() is not guarded by a debug mode check. {v4}',
     correctionMessage:
-        'Wrap in if (kDebugMode) or if (DebugType.*.isDebug). '
+        'Wrap in if (kDebugMode), if (!kReleaseMode) to keep profile output, '
+        'or if (DebugType.*.isDebug). '
         'Consider using debug() instead, which is production-safe.',
     severity: DiagnosticSeverity.WARNING,
   );
@@ -181,7 +185,8 @@ class AvoidUnguardedDebugRule extends SaropaLintRule {
   ///
   /// Recognizes two patterns:
   /// 1. Direct wrapping: `if (kDebugMode) { debugPrint(...); }`
-  /// 2. Early-return guard: `if (!kDebugMode) return;` preceding the call
+  /// 2. Early-return guard: `if (!kDebugMode) return;` or
+  ///    `if (kReleaseMode) return;` preceding the call
   ///
   /// Note: the walk crosses closure/function-expression boundaries. This is
   /// correct for compile-time constants like `kDebugMode` (the closure can
@@ -196,7 +201,9 @@ class AvoidUnguardedDebugRule extends SaropaLintRule {
     // constant so closures created in the guarded zone are safe to cross.
     if (hasDominatingEarlyExitGuard(
       node,
-      predicate: _isNegatedDebugGuardCondition,
+      // Either form leaves no release path running past the exit.
+      predicate: (Expression c) =>
+          _isNegatedDebugGuardCondition(c) || isTrueInRelease(c),
       exitTest: endsWithEarlyExit,
       stopAtClosureBoundary: false,
     )) {
@@ -223,7 +230,8 @@ class AvoidUnguardedDebugRule extends SaropaLintRule {
   bool _isGuardingAncestor(AstNode ancestor, AstNode target) {
     // Wrapping if-statement guard: `if (kDebugMode) { ... }`
     if (ancestor is IfStatement) {
-      return _isDebugGuardCondition(ancestor.expression);
+      return _isDebugGuardCondition(ancestor.expression) ||
+          _isReleaseExcludedBranch(ancestor, target);
     }
     // Enclosing method/function named debug* or _debug*
     if (ancestor is MethodDeclaration || ancestor is FunctionDeclaration) {
@@ -240,6 +248,22 @@ class AvoidUnguardedDebugRule extends SaropaLintRule {
       );
     }
     return false;
+  }
+
+  /// True when [target] sits in a branch of [guard] that release builds never
+  /// take. Branch-aware because `kReleaseMode` guards only one side: the
+  /// `then` of `if (!kReleaseMode)` or the `else` of `if (kReleaseMode)`.
+  bool _isReleaseExcludedBranch(IfStatement guard, AstNode target) {
+    if (_isDescendantOf(target, guard.thenStatement)) {
+      return isFalseInRelease(guard.expression);
+    }
+    final Statement? elseStatement = guard.elseStatement;
+    // A call in the condition itself is in neither branch.
+    if (elseStatement == null) return false;
+    final bool inElse =
+        identical(target, elseStatement) ||
+        _isDescendantOf(target, elseStatement);
+    return inElse && isTrueInRelease(guard.expression);
   }
 
   /// True when [node] is a method or function declaration starting with

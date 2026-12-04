@@ -2,7 +2,7 @@
 
 Archived releases, one file per major version in [changelog/](changelog/). Search the whole record with `grep -r <term> changelog/`. See [CHANGELOG.md](https://github.com/saropa/saropa_lints/blob/main/CHANGELOG.md) for the latest versions.
 
-- [17.x](changelog/17.x.md) — 2 release(s)
+- [17.x](changelog/17.x.md) — 20 release(s)
 - [16.x](changelog/16.x.md) — 17 release(s)
 - [15.x](changelog/15.x.md) — 20 release(s)
 - [14.x](changelog/14.x.md) — 42 release(s)

@@ -2085,7 +2085,7 @@ class AvoidUnnecessaryReassignmentRule extends SaropaLintRule {
 
 /// Warns when an instance method doesn't use `this` and could be static.
 ///
-/// Since: v0.1.4 | Updated: v17.16.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v6
 ///
 /// A bare use of an extension instance member (including `Enum.name`) counts
 /// as using `this`.
@@ -4909,80 +4909,6 @@ class PreferExtensionTypeForWrapperRule extends SaropaLintRule {
       reporter.atNode(node);
     });
   }
-}
-
-// =============================================================================
-// prefer_deferred_imports
-// =============================================================================
-
-class PreferDeferredImportsRule extends SaropaLintRule {
-  PreferDeferredImportsRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'architecture'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'prefer_deferred_imports',
-    '[prefer_deferred_imports] Use deferred imports for large optional libraries.',
-    correctionMessage:
-        'Use import \'package:foo/foo.dart\' deferred as foo; and await foo.loadLibrary().',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// prefer_part_over_import
-// =============================================================================
-
-class PreferPartOverImportRule extends SaropaLintRule {
-  PreferPartOverImportRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'architecture'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'prefer_part_over_import',
-    '[prefer_part_over_import] Prefer part/part of for same-package splits over import.',
-    correctionMessage:
-        'Use part \'bar.dart\'; in library and part of in part file when splitting same package.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }
 
 /// Warns when importing from a file that re-exports the entry point.

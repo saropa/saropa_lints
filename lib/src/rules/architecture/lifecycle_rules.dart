@@ -269,7 +269,7 @@ class RequireResumeStateRefreshRule extends SaropaLintRule {
 
 /// Warns when didUpdateWidget doesn't compare oldWidget.
 ///
-/// Since: v2.3.10 | Updated: v17.16.0 | Rule version: v4
+/// Since: v2.3.10 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Comparing a `widget.` property with a mutable State field that caches it
 /// also counts as a change check.
@@ -405,6 +405,7 @@ class _WidgetCacheComparisonFinder extends RecursiveAstVisitor<void> {
   final Set<String> caches;
   bool found = false;
 
+  /// Equality helpers whose two arguments are compared like `==` operands.
   static const Set<String> _equalityFunctions = <String>{
     'identical',
     'listEquals',
@@ -412,11 +413,14 @@ class _WidgetCacheComparisonFinder extends RecursiveAstVisitor<void> {
     'mapEquals',
   };
 
+  /// True for `widget.x` (either AST shape): the new configuration value.
   static bool _isWidgetProperty(AstNode expr) {
     if (expr is PrefixedIdentifier) return expr.prefix.name == 'widget';
     return expr is PropertyAccess && expr.target?.toSource() == 'widget';
   }
 
+  /// True for `_cache` or `this._cache` naming one of [caches]: the state's
+  /// copy of the previous configuration value.
   bool _isCache(AstNode expr) {
     if (expr is SimpleIdentifier) return caches.contains(expr.name);
     return expr is PropertyAccess &&
@@ -660,7 +664,7 @@ String? _assignmentTargetFieldName(AssignmentExpression node) =>
 
 /// Warns when State subclasses use Timer or stream subscriptions without
 ///
-/// Since: v2.4.0 | Updated: v17.16.0 | Rule version: v6
+/// Since: v2.4.0 | Updated: v17.15.1 | Rule version: v6
 ///
 /// lifecycle handling.
 ///

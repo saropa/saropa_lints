@@ -47,6 +47,71 @@ describe('rewriteDartIgnores', () => {
     assert.strictEqual(rewriteDartIgnores('keep();\n  // ignore: saropa_lints/gone\nnext();\n', map).text, 'keep();\nnext();\n');
     assert.strictEqual(rewriteDartIgnores('call(); // ignore: saropa_lints/gone\n', map).text, 'call();\n');
   });
+  // Regression: removing every id used to delete `// ignore: id` but keep the
+  // reason after it as code, so `(see ticket)` became a statement.
+  it('drops the reason with the comment when every id is removed', () => {
+    const cases: Array<[string, string]> = [
+      ['x(); // ignore: saropa_lints/gone (see ticket)\n', 'x();\n'],
+      ['x(); // ignore: saropa_lints/gone. Legacy API.\n', 'x();\n'],
+      ['int x = 1; // ignore: saropa_lints/gone — why\n', 'int x = 1;\n'],
+      ['x(); // ignore: saropa_lints/gone: why\n', 'x();\n'],
+      ['x(); // ignore: saropa_lints/gone -- why\n', 'x();\n'],
+      ['a();\n// ignore: saropa_lints/gone (see ticket)\nb();\n', 'a();\nb();\n'],
+    ];
+    for (const [src, want] of cases) {
+      const r = rewriteDartIgnores(src, map);
+      assert.strictEqual(r.text, want, src);
+      assert.strictEqual(r.hits, 1, src);
+    }
+  });
+  // Regression: a ` -- reason` was swallowed into the last id, so nothing matched.
+  it('keeps the reason when some ids survive, including after --', () => {
+    assert.strictEqual(
+      rewriteDartIgnores('x(); // ignore: saropa_lints/gone, saropa_lints/foo -- why\n', map).text,
+      'x(); // ignore: saropa_lints/foo_extended -- why\n',
+    );
+    assert.strictEqual(rewriteDartIgnores('x(); // ignore: saropa_lints/foo (see ticket)\n', map).text, 'x(); // ignore: saropa_lints/foo_extended (see ticket)\n');
+  });
+  // Regression: `///` doc lines that mention an ignore were rewritten.
+  it('never edits doc comment mentions', () => {
+    const src = '/// Use `// ignore: saropa_lints/gone` to silence it.\n  /// // ignore: saropa_lints/foo\n';
+    const r = rewriteDartIgnores(src, map);
+    assert.strictEqual(r.text, src);
+    assert.strictEqual(r.hits, 0);
+  });
+  // Regression: ignore-like text inside a string literal or block comment was
+  // treated as a comment, and removing it cut the string or comment in half.
+  it('never edits ignore text inside strings or block comments', () => {
+    const src = [
+      "const a = 'x // ignore: saropa_lints/gone';",
+      'const b = "y // ignore: saropa_lints/foo";',
+      "const c = '''",
+      '// ignore: saropa_lints/gone',
+      "''';",
+      '/* z // ignore: saropa_lints/gone */ const d = 1;',
+      '/* outer /* nested */',
+      '// ignore: saropa_lints/gone',
+      '*/',
+      "const e = r'\\// ignore: saropa_lints/gone';",
+      "const f = 'v ${a.length} // ignore: saropa_lints/gone';",
+      "const g = 'it\\'s // ignore: saropa_lints/gone';",
+      '',
+    ].join('\n');
+    const r = rewriteDartIgnores(src, map);
+    assert.strictEqual(r.text, src);
+    assert.strictEqual(r.hits, 0);
+  });
+  it('edits the real comment after ignore-like text in a string on the same line', () => {
+    assert.strictEqual(
+      rewriteDartIgnores("const s = '// ignore: saropa_lints/foo'; // ignore: saropa_lints/gone (why)\n", map).text,
+      "const s = '// ignore: saropa_lints/foo';\n",
+    );
+    // After a multi-line string closes, real comments are edited again.
+    assert.strictEqual(
+      rewriteDartIgnores("const s = '''\n// ignore: saropa_lints/gone\n''';\n// ignore: saropa_lints/gone\nx();\n", map).text,
+      "const s = '''\n// ignore: saropa_lints/gone\n''';\nx();\n",
+    );
+  });
   it('leaves bare old names alone and reports them', () => {
     const src = '// ignore: foo\n';
     const r = rewriteDartIgnores(src, map);

@@ -28,9 +28,18 @@ Future<void> good(DocumentReference ref, int likes, int price, int tax) async {
 }
 
 Future<void> goodTransaction(DocumentReference ref) async {
-  // GOOD: read and write inside a transaction
+  // GOOD: read and write through the transaction
   await FirebaseFirestore.instance.runTransaction((Transaction t) async {
-    final DocumentSnapshot snapshot = await ref.get();
+    final DocumentSnapshot snapshot = await t.get(ref);
+    t.update(ref, {'likes': (snapshot.get('likes') as int) + 1});
+  });
+}
+
+Future<void> badTransaction(DocumentReference ref) async {
+  await FirebaseFirestore.instance.runTransaction((Transaction t) async {
+    final DocumentSnapshot snapshot = await t.get(ref);
+    // BAD: a direct write bypasses the transaction
+    // expect_lint: prefer_firebase_transaction_for_counters
     await ref.update({'likes': (snapshot.get('likes') as int) + 1});
   });
 }

@@ -1,6 +1,6 @@
 # BUG: Professional tier — 65 rules have an empty `runWithReporter` and can never report
 
-**Status: Open**
+**Status: Fixed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -197,19 +197,25 @@ Add an integrity test that fails when a registered rule has an empty `runWithRep
 
 ## Triage Plan
 
-Per-rule verdicts and the removal/implementation plan: [plans/PLAN_empty_professional_rules.md](../plans/PLAN_empty_professional_rules.md). The plan implements 9 rules and removes 56.
+Per-rule verdicts and the removal/implementation plan: [plan_empty_professional_rules.md](plan_empty_professional_rules.md). The plan implements 9 rules and removes 56.
 
 ---
 
 ## Changes Made
 
-9 of the 65 rules are implemented (see the Status section of the triage plan). They have not been run against the real Flutter or Firebase SDKs. The other 56 remain empty, and the empty-body integrity test is not added. The sections above describe the state before this change.
+9 of the 65 rules are implemented (see the Status section of the triage plan). They have not been run against the real Flutter or Firebase SDKs.
+
+The other 56 are removed (17.15.1): rule classes, factory registration, Professional tier, category map, rule packs (Dart and extension), extension tier list, bundled rule catalog, and the 10 placeholder fixtures and their test cases. Each removed class was confirmed to have a statement-free `runWithReporter` at HEAD before deletion. The removed ids are listed in `lib/src/removed_rule_names.dart` and as `"new": null` entries in `lib/src/config/rule_renames.json`, so `require_ignore_comment_plugin_prefix` and `--find-stale-ignores` report them as removed instead of suggesting an unrelated rule, and the extension's rule migration drops them from ignore comments. The three cross-file ideas are parked in `plans/deferred/cross_file_removed_placeholder_rules.md`. The sections above describe the state before this change.
 
 ---
 
 ## Tests Added
 
 Unit tests and fixtures for the 9 implemented rules under `test/rules/` and `example*/lib/`.
+
+- `test/integrity/empty_rule_body_guard_test.dart`: fails when any registered rule has an empty `runWithReporter`.
+- `test/integrity/rule_renames_test.dart`: the removed-rule list and the rename registry agree, and no removed id is registered.
+- `test/scan/removed_rule_ignore_test.dart`: removed ids are reported as removed, with no typo suggestion.
 
 ---
 
@@ -224,3 +230,9 @@ None.
 - saropa_lints version: 17.14.1 (pubspec.yaml)
 - Dart SDK version: not recorded (source inspection only)
 - Triggering project/file: repo source
+
+---
+
+## Resolution
+
+Fixed in 17.15.1. 9 rules implemented, 56 removed, and an integrity test now blocks registering a rule with an empty body. The 9 implemented rules are verified only with unit tests, mocks and fixtures, not against the real Flutter or Firebase SDKs.

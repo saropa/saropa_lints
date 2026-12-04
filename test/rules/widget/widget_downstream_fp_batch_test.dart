@@ -179,6 +179,39 @@ class W extends StatelessWidget {
         1,
       );
     });
+
+    // Regression: the tap-target walk climbed to the build method, so a page
+    // wrapped in a dismiss-keyboard GestureDetector exempted every Padding.
+    test('fires: tap target above a multi-child list', () async {
+      expect(
+        await widget(
+          'GestureDetector(onTap: () {}, child: Column(children: '
+          "[Padding(padding: padding, child: const Text('a'))]))",
+        ),
+        1,
+      );
+    });
+
+    test('fires: tap target beyond the wrapper depth cap', () async {
+      expect(
+        await widget(
+          'InkWell(onTap: () {}, child: ToastCard(child: ToastCard(child: '
+          'ToastCard(child: Padding(padding: padding, '
+          "child: const Text('a'))))))",
+        ),
+        1,
+      );
+    });
+
+    test('silent: tap target through two single-child wrappers', () async {
+      expect(
+        await widget(
+          'InkWell(onTap: () {}, child: ToastCard(child: ToastCard(child: '
+          "Padding(padding: padding, child: const Text('a')))))",
+        ),
+        0,
+      );
+    });
   });
 
   group('avoid_opacity_misuse', () {

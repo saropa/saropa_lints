@@ -10,7 +10,7 @@ How to file, investigate, and close bugs and feature requests in `saropa_lints`.
 2. **One verified defect per report.**
 3. **Run the reproducer before filing** and paste the command and its actual output into the report (see below). For a false positive, wrong fix or crash, the output shows the rule firing or failing. For a false negative, it shows the rule staying silent.
 4. **The reproducer matches the real triggering site**: same declaration kind (field, parameter, local, function, method), same visibility, same `await`s, types and thresholds. Scan the real file too and paste that output. If the reduced code behaves differently, it is not a reproducer.
-5. **Search `bugs/` and `plans/history/` for duplicates** first: `grep -rl "rule_name" bugs plans/history`. Extend an open report instead of filing a second one; cite closed ones.
+5. **Search `bugs/` and `plans/` (including `plans/history/`) for duplicates** first: `grep -rl "rule_name" bugs plans`. Extend an open report instead of filing a second one; cite closed ones.
 6. **State only verified causes.** A cause is verified when the rule source was read and the claim tested. Label everything else `Unverified`.
 7. **Check that the requested behavior is decidable.** Say what the rule must know to stay silent. If that depends on code it cannot see (other files, callers of a public member, runtime values), say so; "stop reporting" is not a fix if real violations would be lost.
 8. **The filing agent owns the report.** Commit only the report files it created, tell its user what was filed and where, and never leave a report untracked or for someone else to discover.
@@ -39,7 +39,7 @@ The trailing `-- <path>` keeps other work in the tree out of the commit.
 
 **False positives are in scope.** If a rule flags code that is correct (or the diagnostic is clearly wrong), file it here under `bugs/` (subject to the mandatory rules above) using the [False positive](#false-positive) naming pattern and the [bug report template](#bug-report-template)—not only in a downstream app’s chat or issue tracker. Downstream repos can link to the issue file once filed; the fix and fixture live in `saropa_lints`.
 
-**Feature requests are in scope.** New rule proposals, quick fix ideas, tier changes, infrastructure improvements, and tooling enhancements belong here under `bugs/` using the [Feature request](#feature-request) naming pattern and the [feature request template](#feature-request-template).
+**Feature requests are in scope.** New rule proposals, quick fix ideas, tier changes, infrastructure improvements, and tooling enhancements belong in `plans/` using the [Feature request](#feature-request) naming pattern and the [feature request template](#feature-request-template).
 
 ---
 
@@ -184,7 +184,7 @@ grep -rn "'rule_name'" ../saropa_drift_advisor/lib/src/ ../saropa_drift_advisor/
 ## Duplicate Search
 
 ```bash
-grep -rl "rule_name" bugs plans/history
+grep -rl "rule_name" bugs plans
 # Paste the result. Cite related reports and say why this one is different.
 ```
 
@@ -329,7 +329,7 @@ Copy the block below into a new file.
 Created: YYYY-MM-DD
 Type: New rule / Quick fix / Tier change / Tooling / Infrastructure
 Related rules: `rule_name` (if modifying or extending an existing rule)
-Duplicate search: `grep -rl "keyword_or_rule_name" bugs plans/history` -> result
+Duplicate search: `grep -rl "keyword_or_rule_name" bugs plans` -> result
 
 ---
 
@@ -506,7 +506,7 @@ A rule causes analysis to hang or take unreasonably long.
 
 A lint rule that does not exist yet.
 
-**How to report:** Create `bugs/proposal_rule_name.md`, copy the [Feature Request Template](#feature-request-template), and complete **Detection / Behavior** (bad/good examples) plus **Proposed Tier**.
+**How to report:** Create `plans/proposal_rule_name.md`, copy the [Feature Request Template](#feature-request-template), and complete **Detection / Behavior** (bad/good examples) plus **Proposed Tier**.
 
 **Evaluation criteria:**
 - Does the rule catch real bugs or enforce a meaningful code quality bar?
@@ -527,13 +527,13 @@ A new automated fix for an existing rule, or an improvement to an existing fix.
 
 Move an existing rule to a different tier.
 
-**How to report:** Create `bugs/proposal_tier_rule_name_description.md` and explain why the current tier is wrong — too aggressive for the tier's audience, or too valuable to leave in a higher tier.
+**How to report:** Create `plans/proposal_tier_rule_name_description.md` and explain why the current tier is wrong — too aggressive for the tier's audience, or too valuable to leave in a higher tier.
 
 ### Tooling / Infrastructure Request
 
 Improvements to the scan CLI, publish pipeline, test harness, or other infrastructure.
 
-**How to report:** Create `bugs/proposal_infra_description.md` and describe the current behavior, desired behavior, and motivation.
+**How to report:** Create `plans/proposal_infra_description.md` and describe the current behavior, desired behavior, and motivation.
 
 ---
 
@@ -647,13 +647,15 @@ Closed              ← merged, verified, file moved to history
 
 ### Moving to History
 
+Closed or declined reports and handovers move to `plans/history/YYYY.MM/YYYY.MM.DD/`. Proposals live in `plans/`, not `bugs/`.
+
 When an issue is closed (or a proposal is declined), `git mv` its file into the shared history root — the same `plans/history/` tree the `/finish` workflow archives closed plans into, not a separate `bugs/history/`:
 
 ```
 bugs/rule_name_false_positive_description.md
   → plans/history/YYYY.MM/YYYY.MM.DD/rule_name_false_positive_description.md
 
-bugs/proposal_rule_name.md
+plans/proposal_rule_name.md
   → plans/history/YYYY.MM/YYYY.MM.DD/proposal_rule_name.md
 ```
 
@@ -676,7 +678,7 @@ Use the date the issue was closed, e.g. `plans/history/2026.09/2026.09.19/`. Cre
 
 - Reference bugs from commits: `fix: description (rule_name false positive)`
 - Reference proposals from commits: `feat: description (proposal_rule_name)`
-- Reference issues from ROADMAP: `[issue file](bugs/rule_name_false_positive_description.md)` or `[proposal](bugs/proposal_rule_name.md)`
+- Reference issues from ROADMAP: `[issue file](bugs/rule_name_false_positive_description.md)` or `[proposal](plans/proposal_rule_name.md)`
 - Reference related history: `Related: plans/history/YYYY.MM/YYYY.MM.DD/filename.md`
 
 ---
@@ -686,6 +688,6 @@ Use the date the issue was closed, e.g. `plans/history/2026.09/2026.09.19/`. Cre
 Do not log project-specific findings or proposals directly in this guide.
 
 - This file is process documentation only.
-- Every concrete bug or feature request must live in a separate file under `bugs/` using the naming rules above.
+- Every concrete bug must live in a separate file under `bugs/`. Every feature request or proposal must live in a separate file under `plans/`. Both use the naming rules above.
 - If you discover this happened again, move the content into dedicated issue files immediately and leave only this policy note.
 

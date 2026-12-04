@@ -13,7 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:saropa_lints/src/rule_name_utils.dart'
-    show allSaropaRuleNames, closestRuleName;
+    show allSaropaRuleNames, closestRuleName, isRemovedRuleName;
 import 'package:saropa_lints/src/saropa_lint_rule.dart' show SaropaLintRule;
 
 import 'ignore_directive_parser.dart';
@@ -26,6 +26,11 @@ enum UnknownIgnoreKind {
   /// `saropa_lints/<name>` where no rule or alias has that name: retired,
   /// renamed without an alias, or a typo.
   unknown,
+
+  /// A rule saropa_lints removed with no successor (`removedRuleNames`). The
+  /// comment never suppressed anything and should be deleted; no "closest
+  /// rule" is offered because it would name an unrelated rule.
+  removed,
 }
 
 /// One ignore id that names no current saropa_lints rule.
@@ -166,6 +171,16 @@ bool _isHonoredAlias(String id, UnknownIgnoreKind kind) =>
       suggestion: null,
     );
   }
+  // A removed rule id is reported in either spelling: the removed names are
+  // saropa_lints' own (core-lint collisions are blocked at publish), so even
+  // an unprefixed one is a dead comment, not another tool's id.
+  if (isRemovedRuleName(canonical)) {
+    return (
+      kind: UnknownIgnoreKind.removed,
+      replacement: null,
+      suggestion: null,
+    );
+  }
   // An unprefixed unknown name is most likely an SDK or other plugin id.
   if (!prefixed) return null;
   return (
@@ -219,6 +234,8 @@ List<String> unknownIgnoresToText(
         u.suggestion == null
             ? 'no such rule'
             : 'no such rule; closest is ${u.suggestion}',
+      // Removed rules never reported, so the id can simply be deleted.
+      UnknownIgnoreKind.removed => 'rule removed from saropa_lints; delete it',
     };
     lines.add('  $where  ${u.id}  ($hint)');
   }

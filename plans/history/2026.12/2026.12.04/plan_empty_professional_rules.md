@@ -1,6 +1,6 @@
 # PLAN: Triage of the 65 empty Professional-tier rules
 
-Source bug: [bugs/infra_professional_tier_empty_rules_never_report.md](../bugs/infra_professional_tier_empty_rules_never_report.md)
+Source bug: [infra_professional_tier_empty_rules_never_report.md](infra_professional_tier_empty_rules_never_report.md)
 
 Created: 2026-12-04.
 
@@ -8,7 +8,7 @@ Created: 2026-12-04.
 
 - Implemented (9): `require_config_validation`, `require_context_in_build_descendants`, `use_closest_build_context`, `prefer_class_destructuring`, `prefer_connectivity_debounce`, `prefer_firebase_transaction_for_counters`, `prefer_correct_topics`, `require_firebase_email_enumeration_protection`, `prefer_find_child_index_callback` (batches A-D).
 - Not run against the real Flutter or Firebase SDKs: verified only with unit tests, mocks and fixtures.
-- Remaining (56): the removal and the empty-body guard test are not done.
+- Removed (56): done in 17.15.1, with the empty-body guard test (`test/integrity/empty_rule_body_guard_test.dart`) and a removed-rules list (`lib/src/removed_rule_names.dart`, mirrored in `lib/src/config/rule_renames.json`). Cross-file ideas parked in `plans/deferred/cross_file_removed_placeholder_rules.md`.
 
 The table below records the triage verdicts as written before implementation.
 

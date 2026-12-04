@@ -27,7 +27,104 @@ export function buildRenameMap(entries: readonly RenameEntry[]): RenameMap {
 }
 
 // Ported from lib/src/init/migration.dart; `\s` narrowed to [ \t] so a match never spans lines.
-const IGNORE_RE = /(\/\/[ \t]*ignore(?:_for_file)?[ \t]*:[ \t]*)([\w/, \t-]+)/;
+// Group 2 is the id list only: ids separated by commas. It used to be the
+// character class [\w/, \t-]+, which swallowed a trailing reason such as
+// ` -- why` into the last id (so the id never matched a rename) and left
+// other reasons (`(see ticket)`, `. Legacy API.`, `: why`) outside the
+// match with nothing to say they were comment text. Stopping at the last id
+// puts every reason in the text after the match, where the caller can see it.
+const IGNORE_RE = /(\/\/[ \t]*ignore(?:_for_file)?[ \t]*:[ \t]*)([\w/-]+(?:[ \t]*,[ \t]*[\w/-]+)*)/;
+
+/** True for `///` doc comment lines: they document ignores, they are not ignores. */
+function isDocCommentLine(line: string): boolean {
+  return line.trimStart().startsWith('///');
+}
+
+/**
+ * Lexical context carried from line to line. A plain per-line regex also
+ * matched `// ignore:` text inside string literals and block comments, and
+ * deleting "the rest of the comment" then cut a string or a `/* ... *\/` in
+ * half (`'x // ignore: saropa_lints/gone'` became `'x`), and silently edited
+ * multi-line test sources held in `'''` strings. Tracking strings, string
+ * interpolation and (nested) block comments lets the rewriter edit only text
+ * that is really a `//` line comment.
+ */
+type Frame =
+  | { kind: 'code'; braces: number }
+  | { kind: 'str'; quote: string; raw: boolean }
+  | { kind: 'block' };
+
+/** Starts a string literal at `i` (quote char there), noting raw `r'...'` and triple quotes. */
+function openString(line: string, i: number): Frame {
+  const ch = line[i];
+  const quote = line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+  // `r` is a raw prefix only when it is not the tail of an identifier (`bar'`).
+  const raw = i > 0 && line[i - 1] === 'r' && !(i > 1 && /[\w$]/.test(line[i - 2]));
+  return { kind: 'str', quote, raw };
+}
+
+/** Advances inside a string frame; returns the next index. */
+function stepString(line: string, i: number, top: Extract<Frame, { kind: 'str' }>, stack: Frame[]): number {
+  // A backslash escapes the next character, including a quote, in non-raw strings.
+  if (!top.raw && line[i] === '\\') return i + 2;
+  if (line.startsWith(top.quote, i)) {
+    stack.pop();
+    return i + top.quote.length;
+  }
+  // `${` switches back to code until its matching `}`.
+  if (!top.raw && line.startsWith('${', i)) {
+    stack.push({ kind: 'code', braces: 0 });
+    return i + 2;
+  }
+  return i + 1;
+}
+
+/** Advances inside a code frame; returns the next index. */
+function stepCode(line: string, i: number, top: Extract<Frame, { kind: 'code' }>, stack: Frame[]): number {
+  const ch = line[i];
+  if (line.startsWith('/*', i)) {
+    stack.push({ kind: 'block' });
+    return i + 2;
+  }
+  if (ch === "'" || ch === '"') {
+    const frame = openString(line, i);
+    stack.push(frame);
+    return i + (frame as { quote: string }).quote.length;
+  }
+  if (ch === '{') top.braces++;
+  // A `}` with no open brace ends a `${...}` interpolation (never the outermost frame).
+  else if (ch === '}' && top.braces === 0 && stack.length > 1) stack.pop();
+  else if (ch === '}') top.braces = Math.max(0, top.braces - 1);
+  return i + 1;
+}
+
+/**
+ * Scans one line, updating `stack`, and returns the index where a real `//`
+ * line comment starts, or -1 when the line has none.
+ */
+function lineCommentStart(line: string, stack: Frame[]): number {
+  let i = 0;
+  while (i < line.length) {
+    const top = stack[stack.length - 1];
+    if (top.kind === 'block') {
+      // Dart block comments nest, so `/*` opens another level.
+      if (line.startsWith('/*', i)) stack.push({ kind: 'block' });
+      else if (line.startsWith('*/', i)) stack.pop();
+      i += line.startsWith('/*', i) || line.startsWith('*/', i) ? 2 : 1;
+    } else if (top.kind === 'str') {
+      i = stepString(line, i, top, stack);
+    } else if (line.startsWith('//', i)) {
+      return i;
+    } else {
+      i = stepCode(line, i, top, stack);
+    }
+  }
+  // A single-quoted string cannot span lines; drop an unterminated one (a
+  // syntax error in the source) so the rest of the file is still read right.
+  const unterminated = stack.findIndex((f) => f.kind === 'str' && f.quote.length === 1);
+  if (unterminated > 0) stack.length = unterminated;
+  return -1;
+}
 
 interface Segment {
   lead: string;
@@ -48,10 +145,20 @@ export function rewriteDartIgnores(text: string, renames: RenameMap): RewriteRes
   let hits = 0;
   const parts = text.split(/(\r\n|\n|\r)/); // even = line, odd = EOL
   const out: string[] = [];
+  // Lexical state shared by all lines, so a `'''` string or `/*` comment
+  // opened on one line is still known on the next.
+  const stack: Frame[] = [{ kind: 'code', braces: 0 }];
   for (let i = 0; i < parts.length; i += 2) {
     const line = parts[i];
     const eol = parts[i + 1] ?? '';
-    const m = IGNORE_RE.exec(line);
+    // Every line is scanned, edited or not, to keep the lexical state right.
+    const commentAt = lineCommentStart(line, stack);
+    // Doc comments that mention an ignore (`/// // ignore: saropa_lints/x`)
+    // are prose, so editing them would rewrite documentation, not suppressions.
+    // Only text inside the real line comment is searched, so ignore-like text
+    // in a string or block comment earlier on the line is never edited.
+    const found = commentAt < 0 || isDocCommentLine(line) ? null : IGNORE_RE.exec(line.slice(commentAt));
+    const m = found === null ? null : { index: commentAt + found.index, 0: found[0], 1: found[1], 2: found[2] };
     if (!m) {
       out.push(line + eol);
       continue;
@@ -92,14 +199,19 @@ export function rewriteDartIgnores(text: string, renames: RenameMap): RewriteRes
     const before = line.slice(0, m.index);
     const after = line.slice(m.index + m[0].length);
     if (kept.length === 0) {
-      const rest = before + after;
-      if (rest.trim() === '') continue; // whole line was the comment: drop it with its EOL
-      out.push(before.replace(/[ \t]+$/, '') + after + eol);
+      // Every id was removed, so the whole `// ...` tail goes, including any
+      // reason after the ids. Everything after `//` is comment text; keeping
+      // `after` while deleting the `//` (the old behavior) turned a reason
+      // such as `(see ticket)` or `— why` into code and broke the file. The
+      // reason explained an ignore that no longer exists, so it is dropped too.
+      if (before.trim() === '') continue; // whole line was the comment: drop it with its EOL
+      out.push(before.replace(/[ \t]+$/, '') + eol);
       continue;
     }
     const list = kept
       .map((s, idx) => (idx === 0 ? '' : s.lead) + s.tok)
       .join(',');
+    // Some ids survive: keep the comment and its reason text untouched.
     out.push(before + m[1] + list + overallTrail + after + eol);
   }
   return { text: out.join(''), hits, findings };

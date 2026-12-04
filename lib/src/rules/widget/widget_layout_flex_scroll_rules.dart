@@ -1756,7 +1756,7 @@ class AvoidLayoutBuilderInScrollableRule extends SaropaLintRule {
 
 /// Warns when IntrinsicWidth/Height could improve layout.
 ///
-/// Since: v1.4.2 | Updated: v4.13.0 | Rule version: v5
+/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v6
 ///
 /// IntrinsicWidth/Height can help with sizing widgets to their content.
 ///
@@ -1789,7 +1789,7 @@ class RequireScrollControllerRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'require_scroll_controller',
-    '[require_scroll_controller] Add ScrollController for scroll tracking. ScrollController is needed for infinite scroll and scroll position tracking. Scrollable lists must have a ScrollController. {v3}',
+    '[require_scroll_controller] Add ScrollController for scroll tracking. ScrollController is needed for infinite scroll and scroll position tracking. Scrollable lists must have a ScrollController. {v6}',
     correctionMessage:
         'Add controller: _scrollController for infinite scroll. Test on multiple screen sizes to verify the layout adapts correctly.',
     severity: DiagnosticSeverity.INFO,
@@ -3120,66 +3120,6 @@ class AvoidUnboundedListviewInColumnRule extends SaropaLintRule {
   }
 }
 
-// =========================================================================
-// Rule: avoid_textfield_in_row
-// =========================================================================
-
-/// Warns when `TextField` or `TextFormField` is placed inside a `Row`
-///
-/// Since: v4.9.14 | Updated: v4.13.0 | Rule version: v3
-///
-/// without width constraints.
-///
-/// `TextField` tries to expand to fill its parent's width. `Row` provides
-/// unbounded width to its children. This causes an unbounded width crash.
-///
-/// **BAD:**
-/// ```dart
-/// Row(children: [Icon(Icons.search), TextField()]) // Crash!
-/// ```
-///
-/// **GOOD:**
-/// ```dart
-/// Row(children: [Icon(Icons.search), Expanded(child: TextField())])
-/// ```
-class PreferFlexForComplexLayoutRule extends SaropaLintRule {
-  @override
-  List<SaropaFixGenerator> get fixGenerators => [
-    ({required CorrectionProducerContext context}) =>
-        AddClampingScrollPhysicsFix(context: context),
-  ];
-  PreferFlexForComplexLayoutRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'flutter', 'ui'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_flex_for_complex_layout',
-    '[prefer_flex_for_complex_layout] Prefer Row/Column (Flex) with '
-        'Expanded/Flexible for complex layouts instead of deep nesting.',
-    correctionMessage:
-        'Use Flex, Expanded, and Flexible for predictable layout behavior.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
 // =============================================================================
 // prefer_find_child_index_callback
 // =============================================================================
@@ -3195,6 +3135,9 @@ class PreferFlexForComplexLayoutRule extends SaropaLintRule {
 /// Applies to `ListView.builder`, `ListView.separated`, and
 /// `SliverChildBuilderDelegate`. Keys built only from the item index (or from
 /// constants) are not reported, because they identify a position, not an item.
+///
+/// On `ListView.separated` use `findItemIndexCallback`, which returns an item
+/// index; `findChildIndexCallback` there counts separators as children.
 ///
 /// **BAD:**
 /// ```dart
@@ -3240,12 +3183,13 @@ class PreferFindChildIndexCallbackRule extends SaropaLintRule {
   static const LintCode _code = LintCode(
     'prefer_find_child_index_callback',
     '[prefer_find_child_index_callback] Lazy list items have a ValueKey or '
-        'ObjectKey but the list has no findChildIndexCallback. When items are '
+        'ObjectKey but the list has no index lookup callback. When items are '
         'reordered, inserted, or removed, the list cannot locate a moved child '
         'by its key, so its element and state are discarded and rebuilt. {v2}',
     correctionMessage:
-        'Add findChildIndexCallback that returns the current index of the item '
-        'with the given key.',
+        'Add findChildIndexCallback (findItemIndexCallback on '
+        'ListView.separated) that returns the current index of the item with '
+        'the given key.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -3404,6 +3348,10 @@ class PreferFindChildIndexCallbackRule extends SaropaLintRule {
 class _RootIdentifierCollector extends RecursiveAstVisitor<void> {
   final Set<String> names = <String>{};
 
+  /// Names that read as constants when nothing resolves them: types
+  /// (`Keys.row`) and the `kName` convention.
+  static final RegExp _constantName = RegExp(r'^_*(?:[A-Z]|k[A-Z])');
+
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     final AstNode? parent = node.parent;
@@ -3413,7 +3361,25 @@ class _RootIdentifierCollector extends RecursiveAstVisitor<void> {
       return;
     }
     if (parent is PropertyAccess && parent.propertyName == node) return;
-    if (parent is PrefixedIdentifier && parent.identifier == node) return;
-    names.add(node.name);
+    // `prefix.name` through an import prefix reads `name`, not a member.
+    if (parent is PrefixedIdentifier &&
+        parent.identifier == node &&
+        parent.prefix.element is! PrefixElement) {
+      return;
+    }
+    // A constant is the same for every item, so it cannot make a data key.
+    if (!_isConstantRead(node)) names.add(node.name);
+  }
+
+  /// True for const variables, and for type or import-prefix qualifiers.
+  static bool _isConstantRead(SimpleIdentifier node) {
+    final Element? element = node.element;
+    return switch (element) {
+      null => _constantName.hasMatch(node.name),
+      InterfaceElement() || TypeAliasElement() || PrefixElement() => true,
+      VariableElement() => element.isConst,
+      PropertyAccessorElement() => element.variable.isConst,
+      _ => false,
+    };
   }
 }

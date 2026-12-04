@@ -177,8 +177,6 @@ void main() {
         'prefer_secure_random_for_crypto',
         'require_completer_error_handling',
         'avoid_void_async_extended',
-        'prefer_compile_time_config',
-        'prefer_flavor_configuration',
         'prefer_connectivity_debounce',
         'prefer_correct_json_casts',
         'prefer_future_wait',

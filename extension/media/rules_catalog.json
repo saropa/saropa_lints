@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "ruleCount": 2388,
+  "ruleCount": 2332,
   "rules": {
     "abi_specific_integer_invalid": {
       "ruleType": "bug",
@@ -14315,28 +14315,6 @@
         "web": []
       }
     },
-    "avoid_screenshot_in_ci": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "testing"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Gate screenshot tests or run only on stable agents.",
-      "problemMessage": "[avoid_screenshot_in_ci] Avoid screenshot tests in CI unless stable and fast.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "avoid_screenshot_sensitive": {
       "ruleType": "securityHotspot",
       "ruleStatus": "ready",
@@ -14523,29 +14501,6 @@
       "correction": "Add a comment above this widget explaining why it is decorative or redundant content that screen readers should skip. Include the semantic information provided by surrounding context.",
       "problemMessage": "[avoid_semantics_exclusion] excludeFromSemantics: true detected without accompanying documentation. Screen reader users will encounter hidden content without understanding why it was excluded, making it difficult to debug accessibility issues or verify the exclusion was intentional. {v3}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "avoid_semantics_in_animation": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Exclude semantics from animated subtree or announce after animation.",
-      "problemMessage": "[avoid_semantics_in_animation] Avoid semantics that change during animation; can confuse screen readers.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -16935,8 +16890,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Wrap in if (kDebugMode) or if (DebugType.*.isDebug). Consider using debug() instead, which is production-safe.",
-      "problemMessage": "[avoid_unguarded_debug] debugPrint() is not guarded by a debug mode check. {v3}",
+      "correction": "Wrap in if (kDebugMode), if (!kReleaseMode) to keep profile output, or if (DebugType.*.isDebug). Consider using debug() instead, which is production-safe.",
+      "problemMessage": "[avoid_unguarded_debug] debugPrint() is not guarded by a debug mode check. {v4}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -19625,7 +19580,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Append an explanation on the same line, e.g. `// ignore: rule_name -- reason here`.",
-      "problemMessage": "[document_analyzer_ignore_rationale] Ignore directive lists only rule names with no explanation. Add a short rationale on the same line (for example after `--`) so future readers know why the ignore exists. {v1}",
+      "problemMessage": "[document_analyzer_ignore_rationale] Ignore directive lists only rule names with no explanation. Add a short rationale on the same line (for example after `--`) so future readers know why the ignore exists. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -19739,7 +19694,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Remove the duplicate diagnostic name from the comment.",
-      "problemMessage": "[duplicate_ignore_comment] The same diagnostic is listed more than once in this ignore comment.",
+      "problemMessage": "[duplicate_ignore_comment] The same diagnostic is listed more than once in this ignore comment. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -23321,29 +23276,6 @@
         "web": []
       }
     },
-    "prefer_announce_for_changes": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Semantics(liveRegion: true) or SemanticsService.announce.",
-      "problemMessage": "[prefer_announce_for_changes] Announce live region changes for screen readers.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_any_or_every": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -24408,29 +24340,6 @@
         "web": []
       }
     },
-    "prefer_branch_io_or_firebase_links": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Branch.io or Firebase Dynamic Links for robust deep link handling.",
-      "problemMessage": "[prefer_branch_io_or_firebase_links] Prefer Branch.io or Firebase Dynamic Links for deferred deep linking and attribution.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_broadcast_stream": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -24469,28 +24378,6 @@
       },
       "correction": "Use if/return pattern for cleaner code: if (cond) return A(); return B();. Profile the affected code path to confirm the improvement under realistic workloads.",
       "problemMessage": "[prefer_builder_for_conditional] Complex widget in ternary conditional. Prefer if/return for readability. This introduces unnecessary computational overhead that degrades responsiveness and increases battery drain on mobile. {v1}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_builder_pattern": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "architecture"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Consider a builder or factory for complex construction.",
-      "problemMessage": "[prefer_builder_pattern] Prefer builder pattern for complex or optional construction to improve readability and flexibility.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -24714,28 +24601,6 @@
       },
       "correction": "Use ResolutionPreset.medium for video calls, .high for photos. Verify the change works correctly with existing tests and add coverage for the new behavior.",
       "problemMessage": "[prefer_camera_resolution_selection] CameraController with max resolution. Prefer app-specific needs. Camera resolution affects performance, battery, and storage. Always specify the desired resolution for your use case. {v2}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_cancellation_token_pattern": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use CancelToken or similar to support cancellation of in-flight requests.",
-      "problemMessage": "[prefer_cancellation_token_pattern] Prefer passing a cancellation token (e.g. Dio CancelToken) to async operations so they can be canceled when the caller is disposed.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -25093,28 +24958,6 @@
         "web": []
       }
     },
-    "prefer_closest_context": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use context from the widget that owns the action, or check mounted.",
-      "problemMessage": "[prefer_closest_context] Prefer the closest BuildContext to the widget that needs it to avoid using a context that may be unmounted.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_coarse_location_when_sufficient": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -25287,28 +25130,6 @@
       },
       "correction": "Remove the blank line after declarations to keep variable definitions close to the code that uses them.",
       "problemMessage": "[prefer_compact_declarations] Unnecessary blank line after variable declarations pushes related logic further from the variables it uses, increasing the vertical distance readers must scan. {v3}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_compile_time_config": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "config"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use String.fromEnvironment or --dart-define for config where possible.",
-      "problemMessage": "[prefer_compile_time_config] Prefer compile-time configuration (String.fromEnvironment, --dart-define) for environment-specific values so they can be tree-shaken and validated at build time.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -25599,7 +25420,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add the const keyword before the collection literal.",
-      "problemMessage": "[prefer_const_literals_to_create_immutables_widget_scoped] Non-const collection literal passed to an immutable class. Add const to avoid allocating on every rebuild.",
+      "problemMessage": "[prefer_const_literals_to_create_immutables_widget_scoped] Non-const collection literal passed to an immutable class. Add const to avoid allocating on every rebuild. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -26629,30 +26450,6 @@
         "web": []
       }
     },
-    "prefer_deactivate_for_cleanup": {
-      "ruleType": "bug",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "disposal",
-        "flutter",
-        "reliability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Bug rule default target: zero false positives."
-      },
-      "correction": "Use deactivate() for cleanup that should run before dispose when needed.",
-      "problemMessage": "[prefer_deactivate_for_cleanup] Prefer deactivate() for cleanup that must run when the widget is removed from the tree (e.g. cancel subscriptions) when dispose is too late.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_debug_print": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -26719,28 +26516,6 @@
         "web": []
       }
     },
-    "prefer_deep_link_auth": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Validate deep link payloads and check auth before showing protected content.",
-      "problemMessage": "[prefer_deep_link_auth] Validate deep link data and require authentication for protected routes opened via deep links.",
-      "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_default_enum_case": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -26757,28 +26532,6 @@
       },
       "correction": "Add a default case to handle unknown or future enum values gracefully and prevent compile-time breakage on enum changes.",
       "problemMessage": "[prefer_default_enum_case] Exhaustive enum switches break at compile time when new values are added, requiring immediate updates across the codebase. A default case handles unknown values gracefully. {v1}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_deferred_imports": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "architecture"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use import 'package:foo/foo.dart' deferred as foo; and await foo.loadLibrary().",
-      "problemMessage": "[prefer_deferred_imports] Use deferred imports for large optional libraries.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -27047,28 +26800,6 @@
       },
       "correction": "Set dio.transformer = BackgroundTransformer() for off-main-thread parsing. Verify the change works correctly with existing tests and add coverage for the new behavior.",
       "problemMessage": "[prefer_dio_transformer] Dio instance without custom transformer for large data. Parsing large JSON responses on the main thread causes jank. Use BackgroundTransformer or compute() for heavy parsing. {v2}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_disk_cache_for_persistence": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use a disk cache (e.g. path_provider + file) for persistent data.",
-      "problemMessage": "[prefer_disk_cache_for_persistence] Use disk-backed cache for data that must persist across app restarts; in-memory cache is lost on kill.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -28124,29 +27855,6 @@
         "web": []
       }
     },
-    "prefer_external_keyboard": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Shortcuts and Focus widgets for keyboard users.",
-      "problemMessage": "[prefer_external_keyboard] Support external keyboard navigation and shortcuts.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_extracting_callbacks": {
       "ruleType": null,
       "ruleStatus": "ready",
@@ -28512,8 +28220,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Add findChildIndexCallback that returns the current index of the item with the given key.",
-      "problemMessage": "[prefer_find_child_index_callback] Lazy list items have a ValueKey or ObjectKey but the list has no findChildIndexCallback. When items are reordered, inserted, or removed, the list cannot locate a moved child by its key, so its element and state are discarded and rebuilt. {v2}",
+      "correction": "Add findChildIndexCallback (findItemIndexCallback on ListView.separated) that returns the current index of the item with the given key.",
+      "problemMessage": "[prefer_find_child_index_callback] Lazy list items have a ValueKey or ObjectKey but the list has no index lookup callback. When items are reordered, inserted, or removed, the list cannot locate a moved child by its key, so its element and state are discarded and rebuilt. {v2}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -28600,7 +28308,7 @@
         "expectZeroFalsePositives": true,
         "description": "Bug rule default target: zero false positives."
       },
-      "correction": "Use FieldValue.increment(n), or read and write inside FirebaseFirestore.instance.runTransaction.",
+      "correction": "Use FieldValue.increment(n), or read and write through the Transaction (get, update) inside FirebaseFirestore.instance.runTransaction.",
       "problemMessage": "[prefer_firebase_transaction_for_counters] Counter written to Firestore as a previously read value plus or minus an amount. Concurrent writers overwrite each other and updates are silently lost. {v2}",
       "impact": "info",
       "owasp": {
@@ -28691,51 +28399,6 @@
       },
       "correction": "Remove blank lines between import groups so the entire import block stays compact and alphabetically sorted.",
       "problemMessage": "[prefer_flat_imports] Import block uses blank-line grouping that fragments the import list. A flat, alphabetically sorted import block is easier to scan and produces fewer merge conflicts. {v4}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_flavor_configuration": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "config"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use flavors or build flavors to switch config per build.",
-      "problemMessage": "[prefer_flavor_configuration] Prefer flavor-based configuration (dev/staging/prod) for environment-specific builds.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_flex_for_complex_layout": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Flex, Expanded, and Flexible for predictable layout behavior.",
-      "problemMessage": "[prefer_flex_for_complex_layout] Prefer Row/Column (Flex) with Expanded/Flexible for complex layouts instead of deep nesting.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -29631,29 +29294,6 @@
       "correction": "Convert to TODO(author): description (with owner) or remove the HACK.",
       "problemMessage": "[prefer_hack_format] HACK comment detected. Consider converting to a TODO(author): description or removing the hack. {v3}",
       "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_high_contrast_mode": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Respect high-contrast mode via MediaQuery or ensure sufficient contrast.",
-      "problemMessage": "[prefer_high_contrast_mode] Consider high-contrast mode for accessibility. Use MediaQuery.highContrastOf(context) or semantic contrast when styling critical UI.",
-      "impact": "warning",
       "owasp": {
         "mobile": [],
         "web": []
@@ -31013,28 +30653,6 @@
         "web": []
       }
     },
-    "prefer_isar_for_complex_queries": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Isar filter/link queries for type-safe complex queries.",
-      "problemMessage": "[prefer_isar_for_complex_queries] Prefer Isar for complex local queries over raw SQL.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_isar_index_for_queries": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -31595,7 +31213,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Consider LayoutBuilder with constraints.maxWidth/maxHeight for constraint-dependent sizing.",
-      "problemMessage": "[prefer_layout_builder_for_constraints] Use LayoutBuilder for constraint-aware layout instead of MediaQuery for widget sizing. MediaQuery-based sizing rebuilds on any MediaQuery change.",
+      "problemMessage": "[prefer_layout_builder_for_constraints] Use LayoutBuilder for constraint-aware layout instead of MediaQuery for widget sizing. MediaQuery-based sizing rebuilds on any MediaQuery change. {v3}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -33325,29 +32943,6 @@
         "web": []
       }
     },
-    "prefer_outlined_icons": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Icons.*_outlined where available for Material 3 style.",
-      "problemMessage": "[prefer_outlined_icons] Prefer outlined icons for consistency and clarity.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_overflow_bar_over_button_bar": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -33542,28 +33137,6 @@
       "correction": "Wrap operands in parentheses for clarity. Verify the change works correctly with existing tests and add coverage for the new behavior.",
       "problemMessage": "[prefer_parentheses_with_if_null] Add parentheses to clarify if-null expression precedence. If-null operator (??) is used without parentheses in potentially ambiguous expressions. This excessive complexity makes the code harder to understand, test, and maintain. {v4}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_part_over_import": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "architecture"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use part 'bar.dart'; in library and part of in part file when splitting same package.",
-      "problemMessage": "[prefer_part_over_import] Prefer part/part of for same-package splits over import.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -35687,29 +35260,6 @@
         "web": []
       }
     },
-    "prefer_show_hide": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Semantics(visible: false) or ExcludeSemantics when hiding.",
-      "problemMessage": "[prefer_show_hide] Prefer semantics show/hide for conditional content for screen readers.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_simpler_boolean_expressions": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -36646,28 +36196,6 @@
         "web": []
       }
     },
-    "prefer_stale_while_revalidate": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "network"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Serve cached data immediately and refresh in background.",
-      "problemMessage": "[prefer_stale_while_revalidate] Consider stale-while-revalidate for cached API data.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_state_class_below_widget": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -37408,28 +36936,6 @@
       },
       "correction": "Rename the test to follow the should-when pattern: test('should [behavior] when [condition]', ...) for clarity.",
       "problemMessage": "[prefer_test_name_should_when] Test name does not follow the \"should X when Y\" pattern, making it harder to understand the expected behavior and triggering condition at a glance. Restructure as \"should [behavior] when [condition]\". {v2}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_test_report": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "testing"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use --reporter or test reporter for machine-readable output.",
-      "problemMessage": "[prefer_test_report] Prefer test reporters (e.g. JSON) for CI integration.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -38532,28 +38038,6 @@
         "web": []
       }
     },
-    "prefer_weak_references": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "resources"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use WeakReference or Expando where strong reference is not required.",
-      "problemMessage": "[prefer_weak_references] Prefer WeakReference for caches to avoid retaining objects.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "prefer_weak_references_for_cache": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -38689,31 +38173,6 @@
       },
       "correction": "Replace where((e) => e is T) with whereType<T>() for concise, type-safe filtering without a manual cast.",
       "problemMessage": "[prefer_wheretype_over_where_is] Collection uses where((e) => e is T) for type filtering, which requires a manual cast afterward. Use whereType<T>() instead to filter and cast in one step for cleaner, type-safe code. {v2}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_whitelist_validation": {
-      "ruleType": "vulnerability",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [
-        20
-      ],
-      "certIds": [],
-      "tags": [
-        "security"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": false,
-        "minTruePositiveRate": 0.8,
-        "description": "Vulnerability default target: >= 80% true positives."
-      },
-      "correction": "Validate against allowed values instead of disallowed.",
-      "problemMessage": "[prefer_whitelist_validation] Prefer allowlist over blocklist for input validation.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -38861,28 +38320,6 @@
       },
       "correction": "Use path_provider (getApplicationSupportDirectory, getApplicationCacheDirectory) which respects XDG variables.",
       "problemMessage": "[prefer_xdg_directory_convention] Manual XDG directory path construction detected. This ignores XDG environment overrides. {v3}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "prefer_zone_error_handler": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "reliability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Wrap main or runApp in runZonedGuarded to catch async errors.",
-      "problemMessage": "[prefer_zone_error_handler] Use runZonedGuarded or Zone.handleUncaughtError for top-level errors.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -39568,28 +39005,6 @@
         "web": []
       }
     },
-    "require_api_version_handling": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "network"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Include version in path or Accept header for API compatibility.",
-      "problemMessage": "[require_api_version_handling] Consider API version in URL or headers.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_app_lifecycle_handling": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -39820,28 +39235,6 @@
         "web": []
       }
     },
-    "require_auto_route_deep_link_config": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Add path and deep link config to route definitions.",
-      "problemMessage": "[require_auto_route_deep_link_config] Configure deep links for auto_route routes.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_auto_route_full_hierarchy": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -40016,29 +39409,6 @@
       "correction": "Add onBackgroundMessage with a top-level handler function.",
       "problemMessage": "[require_background_message_handler] Push notifications received when app is terminated are silently dropped without handler. {v3}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_backup_exclusion": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "platform"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Exclude sensitive files from backup in AndroidManifest.",
-      "problemMessage": "[require_backup_exclusion] Sensitive data may be included in Android backup. Consider android:allowBackup or fullBackupContent.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -40807,28 +40177,6 @@
         "web": []
       }
     },
-    "require_cancellable_operations": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Accept CancelToken or similar and check cancellation in loops.",
-      "problemMessage": "[require_cancellable_operations] Long-running async operation. Consider supporting cancellation.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_catch_logging": {
       "ruleType": "securityHotspot",
       "ruleStatus": "ready",
@@ -41065,28 +40413,6 @@
       "correction": "Wrap connectivity checks in try-catch to handle platform exceptions.",
       "problemMessage": "[require_connectivity_error_handling] Connectivity check without error handling. checkConnectivity() can throw platform exceptions. {v2}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_connectivity_resume_check": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "network"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Listen to WidgetsBindingObserver and re-check connectivity on resume.",
-      "problemMessage": "[require_connectivity_resume_check] Re-check connectivity when app resumes. Android 8+ stops background updates.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -42140,28 +41466,6 @@
         "web": []
       }
     },
-    "require_dispose_verification_tests": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "testing"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Test that dispose() is invoked when widget is removed.",
-      "problemMessage": "[require_dispose_verification_tests] Add tests that verify dispose is called on controllers/subscriptions.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_drag_alternatives": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -42630,28 +41934,6 @@
         "web": []
       }
     },
-    "require_error_context_in_logs": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "reliability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Add context (e.g. userId, requestId) to error log messages.",
-      "problemMessage": "[require_error_context_in_logs] Error logged without context. Include user/request id for debugging.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_error_handling_graceful": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -42741,28 +42023,6 @@
         "web": []
       }
     },
-    "require_error_message_clarity": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "reliability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Avoid technical jargon; explain what went wrong and next steps.",
-      "problemMessage": "[require_error_message_clarity] Use clear, user-facing error messages.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_error_message_context": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -42781,28 +42041,6 @@
       "correction": "Replace generic messages with field-specific guidance: use \"Email address format is invalid\" instead of \"Invalid\" or \"Phone number is required\" instead of \"Required\".",
       "problemMessage": "[require_error_message_context] Form validation returns a generic error message without explaining what the user did wrong or how to fix it. Vague messages like \"Invalid\" or \"Required\" frustrate users, increase form abandonment rates, and fail accessibility standards that require specific, actionable error feedback to help users correct their input. {v3}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_error_recovery": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "reliability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Offer retry or fallback so the user can continue.",
-      "problemMessage": "[require_error_recovery] Provide a recovery path when errors occur (retry, fallback).",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -43353,28 +42591,6 @@
         "web": []
       }
     },
-    "require_firebase_offline_persistence": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Enable Firestore.settings with cacheSizeBytes.",
-      "problemMessage": "[require_firebase_offline_persistence] Consider Firestore offline persistence.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_firebase_reauthentication": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -43551,29 +42767,6 @@
       "correction": "Add _focusNode.dispose() in the State.dispose() method before calling super.dispose() to release focus tree references and listeners.",
       "problemMessage": "[require_focus_node_dispose] FocusNode created but not disposed. Undisposed focus nodes retain listeners and focus tree references, causing memory leaks and stale focus behavior that accumulates as users navigate between screens with form inputs. {v7}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_focus_order": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Set focusOrder on FocusNode or use FocusTraversalOrder.",
-      "problemMessage": "[require_focus_order] Consider focusOrder for keyboard and screen reader navigation.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -44020,28 +43213,6 @@
         "web": []
       }
     },
-    "require_getit_dispose_registration": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Call getIt.reset() in tearDown or when app exits.",
-      "problemMessage": "[require_getit_dispose_registration] Dispose GetIt in tests or on shutdown to avoid leaks.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_getit_registration_order": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -44410,29 +43581,6 @@
       },
       "correction": "Add a descriptive operation name immediately after the query, mutation, or subscription keyword in your GraphQL document. This improves maintainability, debugging, and compatibility with GraphQL tooling.",
       "problemMessage": "[require_graphql_operation_names] Defining anonymous GraphQL queries, mutations, or subscriptions (without an operation name) makes debugging, error tracking, and persisted queries more difficult. Operation names are essential for identifying and managing GraphQL operations in large codebases and production environments. {v2}",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_heading_hierarchy": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Set header: true and headerLevel (1–6) on Semantics.",
-      "problemMessage": "[require_heading_hierarchy] Use semantic heading levels for screen readers.",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -45156,28 +44304,6 @@
         "web": []
       }
     },
-    "require_image_memory_cache_limit": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "media"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Limit image cache size to avoid OOM.",
-      "problemMessage": "[require_image_memory_cache_limit] Set PaintingBinding.instance.imageCache.maximumSize.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_image_picker_error_handling": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -45498,28 +44624,6 @@
       "correction": "Add timeout: Timeout(Duration(minutes: X)) to the test. Update related tests to reflect the new structure and verify they still pass.",
       "problemMessage": "[require_integration_test_timeout] Integration test without timeout. May hang CI indefinitely. Long-running tests without timeouts can hang CI indefinitely. Always set timeouts on integration tests to catch infinite loops. {v2}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_interface_for_dependency": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "architecture"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Register and inject interface types for testability.",
-      "problemMessage": "[require_interface_for_dependency] Depend on abstractions (interfaces), not concrete classes.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -47109,29 +46213,6 @@
         "web": []
       }
     },
-    "require_json_date_format_consistency": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "reliability",
-        "type-safety"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Serialize/parse dates with a single format (e.g. toIso8601String).",
-      "problemMessage": "[require_json_date_format_consistency] Use consistent date format (ISO 8601) in JSON.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_json_decode_try_catch": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -47315,31 +46396,6 @@
         "web": []
       }
     },
-    "require_keychain_access": {
-      "ruleType": "vulnerability",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [
-        522
-      ],
-      "certIds": [],
-      "tags": [
-        "security"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": false,
-        "minTruePositiveRate": 0.8,
-        "description": "Vulnerability default target: >= 80% true positives."
-      },
-      "correction": "Store tokens/credentials in Keychain via flutter_secure_storage.",
-      "problemMessage": "[require_keychain_access] On iOS, use Keychain for sensitive data (e.g. flutter_secure_storage).",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_keys_in_animated_lists": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -47425,29 +46481,6 @@
       "correction": "Implement WidgetsBindingObserver and handle didChangeAppLifecycleState to pause, stop, or clean up background tasks when the app is not active, or cancel/close the field in dispose() if the app-lifecycle state does not matter for this work.",
       "problemMessage": "[require_lifecycle_observer] Long-running timers, streams, or background tasks must be paused or stopped when the app is backgrounded, or canceled/closed in dispose() if they are a foreground-only ticker. Failing to observe lifecycle changes can drain battery, consume CPU, and cause stale callbacks to execute when the app resumes, leading to inconsistent state and poor user experience. This may also violate platform guidelines and result in app store rejection. {v5}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_link_distinction": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use link role and visible link styling for accessibility.",
-      "problemMessage": "[require_link_distinction] Links should be distinguishable (e.g. underline, role).",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -48109,31 +47142,6 @@
       "correction": "Add \"if (!mounted) return;\" before setState after await.",
       "problemMessage": "[require_mounted_check_after_await] setState called after await without mounted check. Widget may have been disposed. {v2}",
       "impact": "error",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_multi_factor": {
-      "ruleType": "vulnerability",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [
-        287
-      ],
-      "certIds": [],
-      "tags": [
-        "security"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": false,
-        "minTruePositiveRate": 0.8,
-        "description": "Vulnerability default target: >= 80% true positives."
-      },
-      "correction": "Add second factor (OTP, biometric) for high-risk operations.",
-      "problemMessage": "[require_multi_factor] Consider MFA for sensitive auth flows.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -48818,28 +47826,6 @@
         "web": []
       }
     },
-    "require_performance_test": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "testing"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Add benchmarks or performance tests for hot paths.",
-      "problemMessage": "[require_performance_test] Consider performance tests for critical paths.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_permission_denied_handling": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -48857,31 +47843,6 @@
       "correction": "Check for isDenied and isPermanentlyDenied states after requesting permissions. Show clear explanations and provide a link to app settings if needed.",
       "problemMessage": "[require_permission_denied_handling] Requesting permissions without handling denied or permanently denied states leaves users unable to proceed, with no explanation or way to enable permissions. This can block critical app features and frustrate users. {v4}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_permission_lifecycle_observer": {
-      "ruleType": "vulnerability",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [
-        285
-      ],
-      "certIds": [],
-      "tags": [
-        "security"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": false,
-        "minTruePositiveRate": 0.8,
-        "description": "Vulnerability default target: >= 80% true positives."
-      },
-      "correction": "Use WidgetsBindingObserver or lifecycle callbacks to re-check permissions.",
-      "problemMessage": "[require_permission_lifecycle_observer] Handle permission changes when app resumes.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -49223,28 +48184,6 @@
         "web": []
       }
     },
-    "require_provider_update_should_notify": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Call notifyListeners() after mutating state so listeners rebuild.",
-      "problemMessage": "[require_provider_update_should_notify] ChangeNotifier should call notifyListeners() when state changes.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_public_api_documentation": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -49425,29 +48364,6 @@
         "web": []
       }
     },
-    "require_reduced_motion_support": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Check reducedMotion and shorten or disable animations when set.",
-      "problemMessage": "[require_reduced_motion_support] Respect MediaQuery.reducedMotion.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_refresh_indicator": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -49464,7 +48380,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Wrap the scrollable list with RefreshIndicator(onRefresh: () async => fetchData(), child: listView) to enable pull-to-refresh for data refresh.",
-      "problemMessage": "[require_refresh_indicator] List displaying remote data without pull-to-refresh forces users to navigate away and back to see updated content. This common UX pattern is expected on both platforms, and its absence makes the app feel unresponsive when data becomes stale. Users have no self-service way to recover from a failed initial load. {v5}",
+      "problemMessage": "[require_refresh_indicator] List displaying remote data without pull-to-refresh forces users to navigate away and back to see updated content. This common UX pattern is expected on both platforms, and its absence makes the app feel unresponsive when data becomes stale. Users have no self-service way to recover from a failed initial load. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -49807,29 +48723,6 @@
         "web": []
       }
     },
-    "require_rtl_support": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use Directionality, TextDirection, or directional widgets.",
-      "problemMessage": "[require_rtl_support] Support RTL layouts for Arabic/Hebrew locales.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_safe_area_handling": {
       "ruleType": null,
       "ruleStatus": "ready",
@@ -49902,7 +48795,7 @@
       "tags": [],
       "accuracyTarget": null,
       "correction": "Add controller: _scrollController for infinite scroll. Test on multiple screen sizes to verify the layout adapts correctly.",
-      "problemMessage": "[require_scroll_controller] Add ScrollController for scroll tracking. ScrollController is needed for infinite scroll and scroll position tracking. Scrollable lists must have a ScrollController. {v3}",
+      "problemMessage": "[require_scroll_controller] Add ScrollController for scroll tracking. ScrollController is needed for infinite scroll and scroll position tracking. Scrollable lists must have a ScrollController. {v6}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -50583,28 +49476,6 @@
         "web": []
       }
     },
-    "require_sqflite_index_for_queries": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "packages"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Create INDEX in migrations for WHERE/ORDER BY columns.",
-      "problemMessage": "[require_sqflite_index_for_queries] Add indexes for frequently queried columns.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_sqflite_migration": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -50830,28 +49701,6 @@
         "web": []
       }
     },
-    "require_stream_cancel_on_error": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use takeUntil or handleError and cancel in cleanup.",
-      "problemMessage": "[require_stream_cancel_on_error] Cancel stream subscriptions on error to avoid leaks.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_stream_controller_close": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -51009,28 +49858,6 @@
         "web": []
       }
     },
-    "require_subscription_composite": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "dart-core"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Use combineLatest/zip or a single subscription to simplify disposal.",
-      "problemMessage": "[require_subscription_composite] Multiple stream subscriptions should be combined (e.g. Rx.combineLatest) for single cancel.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_subscription_status_check": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -51160,29 +49987,6 @@
       "correction": "Add errorBuilder to handle SVG loading failures. Verify the change works correctly with existing tests and add coverage for the new behavior.",
       "problemMessage": "[require_svg_error_handler] SvgPicture without errorBuilder shows blank on invalid SVG. SVG loading can fail for various reasons. Without an error builder, the UI may break or show nothing when an SVG fails to load. {v3}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_switch_control": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "accessibility",
-        "flutter"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Ensure focus order and activation work with switch control.",
-      "problemMessage": "[require_switch_control] Support switch control / external input for key actions.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -52366,31 +51170,6 @@
         "web": []
       }
     },
-    "require_webview_user_agent": {
-      "ruleType": "vulnerability",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [
-        16
-      ],
-      "certIds": [],
-      "tags": [
-        "security"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": false,
-        "minTruePositiveRate": 0.8,
-        "description": "Vulnerability default target: >= 80% true positives."
-      },
-      "correction": "Use userAgent or custom userAgentFrom to identify in-app browser.",
-      "problemMessage": "[require_webview_user_agent] Set a custom user agent on WebView when needed for compatibility.",
-      "impact": "info",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
     "require_widget_key_strategy": {
       "ruleType": "codeSmell",
       "ruleStatus": "ready",
@@ -52431,29 +51210,6 @@
       "correction": "Wrap in WidgetsBinding.instance.addPostFrameCallback((_) { ... }).",
       "problemMessage": "[require_widgets_binding_callback] showDialog/showModalBottomSheet in initState without addPostFrameCallback may fail. {v2}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "require_will_pop_scope": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "flutter",
-        "ui"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Wrap with PopScope (or WillPopScope) to confirm or intercept back.",
-      "problemMessage": "[require_will_pop_scope] Use WillPopScope/PopScope to handle back button when needed.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []
@@ -53439,28 +52195,6 @@
       "correction": "Check mounted before calling setState after await. Verify the change works correctly with existing tests and add coverage for the new behavior.",
       "problemMessage": "[use_setstate_synchronously] setState called after async gap without mounted check. Quick fix available: Wraps the setState call in if (mounted) { .. }. This violates the widget lifecycle, risking setState-after-dispose errors or silent state corruption. {v11}",
       "impact": "warning",
-      "owasp": {
-        "mobile": [],
-        "web": []
-      }
-    },
-    "use_specific_deprecation": {
-      "ruleType": "codeSmell",
-      "ruleStatus": "ready",
-      "requiresReview": false,
-      "defaultReviewState": null,
-      "cweIds": [],
-      "certIds": [],
-      "tags": [
-        "maintainability"
-      ],
-      "accuracyTarget": {
-        "expectZeroFalsePositives": true,
-        "description": "Code smell default target: zero false positives."
-      },
-      "correction": "Add replacement and since/expiry to @Deprecated.",
-      "problemMessage": "[use_specific_deprecation] Prefer @Deprecated with a specific replacement and expiry.",
-      "impact": "info",
       "owasp": {
         "mobile": [],
         "web": []

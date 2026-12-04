@@ -97,6 +97,25 @@ class S {
         1,
       );
     });
+
+    // Regression: writes other than `v = x` / `this.v = x` were not counted,
+    // so `late final` was offered for fields that are written again.
+    for (final MapEntry<String, String> e in <String, String>{
+      'postfix ++': 'void inc() { v++; }',
+      'prefix --': 'void dec() { --v; }',
+      'cascade write': 'void reset() { this..v = 2; }',
+      'write through another instance': 'void copy(P o) { o.v = 3; }',
+    }.entries) {
+      test('initState plus ${e.key} -> silent', () async {
+        expect(await late_('void initState() { v = 0; } ${e.value}'), 0);
+      });
+    }
+
+    test('++ inside initState alone -> silent', () async {
+      // The `++` reads the uninitialized field and writes it again; neither
+      // is a one-time initialization the fix could rely on.
+      expect(await late_('void initState() { v = 0; v++; }'), 0);
+    });
   });
 
   group('no_equal_arguments', () {

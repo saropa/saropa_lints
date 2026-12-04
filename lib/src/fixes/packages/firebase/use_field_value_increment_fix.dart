@@ -6,7 +6,8 @@ import 'package:analyzer/source/source_range.dart';
 import '../../../firebase_rule_utils.dart';
 import '../../../native/saropa_fix.dart';
 
-/// Replaces `likes + 1` with `FieldValue.increment(1)` inside an `update` map.
+/// Replaces `likes + 1` with `FieldValue.increment(1)` inside an `update` map,
+/// when `likes` is shown to be read from the document being written.
 class UseFieldValueIncrementFix extends SaropaFixProducer {
   UseFieldValueIncrementFix({required super.context});
 
@@ -35,6 +36,12 @@ class UseFieldValueIncrementFix extends SaropaFixProducer {
     if (call is! MethodInvocation || call.methodName.name != 'update') return;
     if (!_canNameFieldValue(node)) return;
 
+    // A value copied from elsewhere is reported but must not become an
+    // increment of whatever the target document currently holds.
+    final Expression? target = call.realTarget;
+    if (target == null || !isCounterReadFromTarget(node, entry.key, target)) {
+      return;
+    }
     final Expression? amount = firestoreCounterAmount(node, entry.key);
     if (amount == null) return;
     String step = amount.toSource();

@@ -198,11 +198,6 @@ void main() {
       'require_firebase_email_enumeration_protection',
       () => RequireFirebaseEmailEnumerationProtectionRule(),
     );
-    testRule(
-      'PreferDeepLinkAuthRule',
-      'prefer_deep_link_auth',
-      () => PreferDeepLinkAuthRule(),
-    );
   });
   group('Firebase Rules - Fixture Verification', () {
     final fixtureDir = Directory('example_packages/lib/firebase');

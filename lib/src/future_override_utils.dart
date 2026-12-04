@@ -76,7 +76,49 @@ bool _hasSameFileOverride(String name, String typeName, CompilationUnit unit) {
       }
     }
   }
-  return subtypes.any((CompilationUnitMember d) => _declaresMember(d, name));
+  return subtypes.any(
+    (CompilationUnitMember d) =>
+        _declaresMember(d, name) || _appliesOverridingMixin(d, name, unit),
+  );
+}
+
+/// Whether subtype [d] mixes in something that may declare [name].
+///
+/// Bug fix: only the subtype's own body was checked, so `class X extends C
+/// with M {}` where `mixin M on C { String? get u => null; }` replaced C's
+/// member without being seen. A mixin from another file is opaque: for a
+/// public [name] it may declare it, while a private [name] there is a
+/// different, library-scoped member and cannot override.
+bool _appliesOverridingMixin(
+  CompilationUnitMember d,
+  String name,
+  CompilationUnit unit,
+) {
+  final Map<String, MixinDeclaration> local = <String, MixinDeclaration>{
+    for (final MixinDeclaration m
+        in unit.declarations.whereType<MixinDeclaration>())
+      m.name.lexeme: m,
+  };
+  for (final String mixin in _mixinNames(d)) {
+    final MixinDeclaration? m = local[mixin];
+    if (m == null) {
+      if (!name.startsWith('_')) return true;
+      continue;
+    }
+    if (_declaresMember(m, name)) return true;
+  }
+  return false;
+}
+
+/// Names in the `with` clause of [d].
+Iterable<String> _mixinNames(CompilationUnitMember d) {
+  final List<NamedType> types = switch (d) {
+    ClassDeclaration() => d.withClause?.mixinTypes ?? const <NamedType>[],
+    ClassTypeAlias() => d.withClause.mixinTypes,
+    EnumDeclaration() => d.withClause?.mixinTypes ?? const <NamedType>[],
+    _ => const <NamedType>[],
+  };
+  return types.map((NamedType t) => t.name.lexeme);
 }
 
 /// Name of a declaration that can inherit members; null for all others.
@@ -106,11 +148,13 @@ Iterable<String> _superNames(CompilationUnitMember d) {
 
 /// Whether [d] declares a non-static method, getter, setter or field [name].
 bool _declaresMember(CompilationUnitMember d, String name) {
-  final List<ClassMember> members = d is ClassDeclaration
-      ? d.bodyMembers
-      : d is EnumDeclaration
-      ? d.bodyMembers
-      : const <ClassMember>[];
+  // Mixins are included so a same-file mixin applied to a subtype is checked.
+  final List<ClassMember> members = switch (d) {
+    ClassDeclaration() => d.bodyMembers,
+    EnumDeclaration() => d.bodyMembers,
+    MixinDeclaration() => d.bodyMembers,
+    _ => const <ClassMember>[],
+  };
   for (final ClassMember m in members) {
     if (m is MethodDeclaration && !m.isStatic && m.name.lexeme == name) {
       return true;

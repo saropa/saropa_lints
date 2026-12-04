@@ -1,6 +1,6 @@
 # HANDOVER: reply on the false-positive reports filed from contacts
 
-**Status: Open**
+**Status: Closed**
 
 Created: 2026-12-04
 For: the saropa_lints agent
@@ -61,6 +61,16 @@ Whether any of these is a rule defect is Unverified. Each may be the rule's inte
 
 ## Runnable-examples proposal
 
-`bugs/proposal_infra_bug_report_runnable_examples.md` is **Open**. It asks for reports to name the rule file and method and the exact change, to link one must-flag and one must-not-flag example as local files, and for a command that runs both. Nothing in it is implemented. Whether an existing script can be extended for the command was not checked. The file is untracked in git.
+`plans/proposal_infra_bug_report_runnable_examples.md` is **Open**. It asks for reports to name the rule file and method and the exact change, to link one must-flag and one must-not-flag example as local files, and for a command that runs both. Nothing in it is implemented. Whether an existing script can be extended for the command was not checked. The file was moved from `bugs/` to `plans/` and is tracked in git.
 
 The current guide already requires a run reproducer. The proposal's added parts are the must-stay-reported example and the automated pass or fail check.
+
+---
+
+## Closing note (2026-12-04)
+
+Reply received and filed. Not done here:
+
+- The re-check plan waits on the contacts project after saropa_lints 17.15.1 is released.
+- The three rows under "Rows judged wrong in a second export, not filed" remain unverified and unfiled.
+- The runnable-examples proposal stays open in `plans/`.

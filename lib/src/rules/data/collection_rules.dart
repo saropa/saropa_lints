@@ -506,6 +506,12 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
           return;
         }
 
+        // Last (it scans the file): every caller of a private helper checks
+        // the length before passing the list in.
+        if (_isProvenByEveryCaller(node, node.realTarget, propertyName)) {
+          return;
+        }
+
         if (_hasNonEmptyMarker(node, context)) return;
 
         reporter.atNode(node);
@@ -547,11 +553,55 @@ class AvoidUnsafeCollectionMethodsRule extends SaropaLintRule {
           return;
         }
 
+        // Last (it scans the file): every caller of a private helper checks
+        // the length before passing the list in.
+        if (_isProvenByEveryCaller(node, node.prefix, propertyName)) return;
+
         if (_hasNonEmptyMarker(node, context)) return;
 
         reporter.atNode(node);
       }
     });
+  }
+
+  /// FP fix: `_pick(List l) => l.first;` reached only through callers that
+  /// check `xs.isEmpty` first was reported, because the guard sits in
+  /// another function. Accepted only for `.first`/`.last` on a parameter of
+  /// a private same-file function whose every call passes a guarded plain
+  /// variable (see [isParameterNonEmptyAtEveryCall] for the conditions).
+  /// `.single` is excluded: the caller guards prove "not empty", not "one".
+  bool _isProvenByEveryCaller(
+    AstNode node,
+    Expression target,
+    String property,
+  ) {
+    if (property != 'first' && property != 'last') return false;
+    if (target is! SimpleIdentifier) return false;
+    return isParameterNonEmptyAtEveryCall(
+      node,
+      target.name,
+      _isProvenCallArgument,
+    );
+  }
+
+  /// True when [argument] passed in [call] is non-empty at the call: a
+  /// split / enum `values` / fixed literal, or a plain variable guarded by
+  /// the same checks the rule accepts for a direct access, and untouched
+  /// between the guard and the call.
+  bool _isProvenCallArgument(MethodInvocation call, Expression argument) {
+    if (_isGuaranteedNonEmpty(argument) ||
+        isStaticallyNonEmptyIterable(argument)) {
+      return true;
+    }
+    // Property paths and fields reached through other objects are out of
+    // scope: any getter could hand back a different list.
+    if (argument is! SimpleIdentifier) return false;
+    if (!isStableUntilCall(call, argument)) return false;
+    final String name = argument.name;
+    // The enclosing-loop guard is deliberately not reused: it accepts
+    // `while (xs.length < n)`, which also holds for an empty list.
+    return _isGuardedAccess(call, name) ||
+        _isCollectionGuardedByEarlyReturn(call, name);
   }
 
   /// Exposed for unit tests: whether the `.first`/`.last`/`.single` access on

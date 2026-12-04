@@ -405,8 +405,9 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
       final FunctionBody? body = _callbackBody(first.argumentExpression);
       if (body == null) return;
 
-      final _ConnectivityCallbackVisitor visitor =
-          _ConnectivityCallbackVisitor();
+      final _ConnectivityCallbackVisitor visitor = _ConnectivityCallbackVisitor(
+        _eventParameters(body),
+      );
       body.accept(visitor);
       if (visitor.updatesUi && !visitor.comparesState) {
         reporter.atNode(node.methodName);
@@ -414,8 +415,23 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
     });
   }
 
-  /// True only for the `onConnectivityChanged` getter declared by a class named
-  /// `Connectivity`. Any intermediate operator makes the target a method call,
+  /// The parameters of the listener owning [body]: the incoming event.
+  static Set<Element> _eventParameters(FunctionBody body) {
+    final AstNode? owner = body.parent;
+    final FormalParameterList? list = switch (owner) {
+      FunctionExpression() => owner.parameters,
+      MethodDeclaration() => owner.parameters,
+      _ => null,
+    };
+    return <Element>{
+      for (final FormalParameter p
+          in list?.parameters ?? const <FormalParameter>[])
+        ?p.declaredFragment?.element,
+    };
+  }
+
+  /// True only for the `onConnectivityChanged` getter of a `Connectivity`
+  /// class declared by a connectivity package. Any intermediate operator makes the target a method call,
   /// so debounced chains never match. Unresolved code is left alone.
   static bool _isConnectivityStream(Expression? target) {
     final SimpleIdentifier? property = switch (target) {
@@ -427,8 +443,12 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
       return false;
     }
     final Element? element = property.element;
-    return element is GetterElement &&
-        element.enclosingElement.name == 'Connectivity';
+    if (element is! GetterElement) return false;
+    if (element.enclosingElement.name != 'Connectivity') return false;
+    // A project's own `Connectivity` look-alike makes no emission promises.
+    final String uri = element.library.uri.toString();
+    return uri.startsWith('package:connectivity_plus/') ||
+        uri.startsWith('package:connectivity/');
   }
 
   /// The body of an inline closure or of a same-file method tear-off.
@@ -450,10 +470,17 @@ class PreferConnectivityDebounceRule extends SaropaLintRule {
 /// Inspects a connectivity listener for an immediate UI/state update and for
 /// hand-written de-duplication.
 class _ConnectivityCallbackVisitor extends RecursiveAstVisitor<void> {
+  _ConnectivityCallbackVisitor(this._eventValues);
+
+  /// The event parameters, plus variables assigned from them as the walk
+  /// proceeds. Only comparisons touching one of these can filter repeats.
+  final Set<Element> _eventValues;
+
   /// The callback calls `setState`, `emit`, or `notifyListeners` itself.
   bool updatesUi = false;
 
-  /// The callback compares two non-constant values, i.e. filters repeats.
+  /// The callback compares the event with another non-constant value, i.e.
+  /// filters repeats.
   bool comparesState = false;
 
   static const Set<String> _updateCalls = <String>{
@@ -481,7 +508,10 @@ class _ConnectivityCallbackVisitor extends RecursiveAstVisitor<void> {
         (target == null || target is ThisExpression)) {
       updatesUi = true;
     }
-    if (_equalityHelpers.contains(name)) comparesState = true;
+    if (_equalityHelpers.contains(name) &&
+        node.argumentList.arguments.any(_readsEvent)) {
+      comparesState = true;
+    }
     super.visitMethodInvocation(node);
   }
 
@@ -495,15 +525,100 @@ class _ConnectivityCallbackVisitor extends RecursiveAstVisitor<void> {
     super.visitFunctionExpressionInvocation(node);
   }
 
+  /// Fields compared with a non-constant value in this callback, each paired
+  /// with the variables that value reads (`r == _last` gives `_last`, {r}).
+  final List<(Element, Set<Element>)> _comparedFields =
+      <(Element, Set<Element>)>[];
+
   @override
   void visitBinaryExpression(BinaryExpression node) {
     final String operator = node.operator.lexeme;
-    if ((operator == '==' || operator == '!=') &&
+    final bool isEquality = operator == '==' || operator == '!=';
+    if (isEquality &&
         !_isConstantOperand(node.leftOperand) &&
         !_isConstantOperand(node.rightOperand)) {
-      comparesState = true;
+      // `user.id == currentId` says nothing about repeated events.
+      if (_readsEvent(node.leftOperand) || _readsEvent(node.rightOperand)) {
+        comparesState = true;
+      }
+      // Remembered for the compare-then-store check in
+      // [visitAssignmentExpression]; a value re-queried inside the callback
+      // (`await checkConnectivity()`) never reads the event parameter.
+      _rememberComparedField(node.leftOperand, node.rightOperand);
+      _rememberComparedField(node.rightOperand, node.leftOperand);
     }
     super.visitBinaryExpression(node);
+  }
+
+  /// Records [fieldSide] when it names a field, with the variables [other]
+  /// reads. Values that read no variable cannot be the "new" state.
+  void _rememberComparedField(Expression fieldSide, Expression other) {
+    final Element? field = _fieldOf(fieldSide);
+    if (field == null) return;
+    final Set<Element> reads = _variablesReadBy(other);
+    if (reads.isNotEmpty) _comparedFields.add((field, reads));
+  }
+
+  /// The field or top-level variable [expr] reads directly (`_last`,
+  /// `this._last`); null for anything else.
+  static Element? _fieldOf(Expression expr) {
+    final Element? element = switch (expr) {
+      SimpleIdentifier() => expr.element,
+      PropertyAccess(target: ThisExpression()) => expr.propertyName.element,
+      _ => null,
+    };
+    final Element? variable = _variableOf(element);
+    return variable is FieldElement || variable is TopLevelVariableElement
+        ? variable
+        : null;
+  }
+
+  /// Every variable element (local, parameter or field) read under [node].
+  static Set<Element> _variablesReadBy(AstNode node) {
+    final _VariableReadCollector collector = _VariableReadCollector();
+    node.accept(collector);
+    return collector.variables;
+  }
+
+  /// `final online = result != ...` carries the event into a new name.
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final Expression? value = node.initializer;
+    final Element? element = node.declaredFragment?.element;
+    if (value != null && element != null && _readsEvent(value)) {
+      _eventValues.add(element);
+    }
+    super.visitVariableDeclaration(node);
+  }
+
+  /// Same as above for assignment to an existing local or field.
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    final Element? written = _variableOf(node.writeElement);
+    if (written != null && _readsEvent(node.rightHandSide)) {
+      _eventValues.add(written);
+    }
+    // FP fix: `final r = await c.checkConnectivity(); if (r == _last) return;
+    // _last = r;` re-queries the state instead of using the event, so the
+    // comparison never read an event-derived value and the listener was
+    // reported. Comparing a field with a value and then storing that value
+    // in the same field is hand-written de-duplication whatever the source.
+    if (written != null) {
+      final Set<Element> stored = _variablesReadBy(node.rightHandSide);
+      for (final (Element field, Set<Element> compared) in _comparedFields) {
+        if (field == written && compared.any(stored.contains)) {
+          comparesState = true;
+        }
+      }
+    }
+    super.visitAssignmentExpression(node);
+  }
+
+  /// True when anything under [node] reads a value derived from the event.
+  bool _readsEvent(AstNode node) {
+    final _EventReadFinder finder = _EventReadFinder(_eventValues);
+    node.accept(finder);
+    return finder.found;
   }
 
   /// Literals and `ConnectivityResult.x` classify an event; they do not
@@ -512,6 +627,37 @@ class _ConnectivityCallbackVisitor extends RecursiveAstVisitor<void> {
       operand is Literal ||
       (operand is PrefixedIdentifier &&
           operand.prefix.name == 'ConnectivityResult');
+}
+
+/// A field is read through its getter and written through its setter; both
+/// map to the one variable.
+Element? _variableOf(Element? element) =>
+    element is PropertyAccessorElement ? element.variable : element;
+
+/// Collects every variable a subtree reads, mapping getters to their field.
+class _VariableReadCollector extends RecursiveAstVisitor<void> {
+  final Set<Element> variables = <Element>{};
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final Element? element = _variableOf(node.element);
+    // Only variables carry state between events; methods and types do not.
+    if (element is VariableElement) variables.add(element);
+  }
+}
+
+/// Records whether a subtree reads one of the event-derived variables.
+class _EventReadFinder extends RecursiveAstVisitor<void> {
+  _EventReadFinder(this.eventValues);
+
+  final Set<Element> eventValues;
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final Element? element = _variableOf(node.element);
+    if (element != null && eventValues.contains(element)) found = true;
+  }
 }
 
 // =============================================================================
@@ -566,39 +712,4 @@ class PreferInternetConnectionCheckerRule extends SaropaLintRule {
       reporter.atNode(node);
     });
   }
-}
-
-// =============================================================================
-// require_connectivity_resume_check
-// =============================================================================
-
-/// Suggests re-checking connectivity when app resumes (Android 8+).
-class RequireConnectivityResumeCheckRule extends SaropaLintRule {
-  RequireConnectivityResumeCheckRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'network'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  static const LintCode _code = LintCode(
-    'require_connectivity_resume_check',
-    '[require_connectivity_resume_check] Re-check connectivity when app resumes. Android 8+ stops background updates.',
-    correctionMessage:
-        'Listen to WidgetsBindingObserver and re-check connectivity on resume.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }

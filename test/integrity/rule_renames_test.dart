@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:saropa_lints/saropa_lints.dart';
+import 'package:saropa_lints/src/removed_rule_names.dart';
 import 'package:test/test.dart';
 
 List<int> _version(String v) =>
@@ -49,6 +50,23 @@ void main() {
         if (live.contains(r['old'])) r['old'],
     ];
     expect(bad, isEmpty, reason: 'old names must not be registered');
+  });
+
+  // The Dart tooling (ignore audit, typo suggester) reads removedRuleNames;
+  // the extension migration reads the JSON. Both must name the same set, or
+  // one surface would call an id "removed" while the other ignores it.
+  test('removed entries match removedRuleNames', () {
+    final removedInJson = {
+      for (final r in renames)
+        if (r['new'] == null) r['old'] as String,
+    };
+    expect(removedInJson, equals(removedRuleNames));
+  });
+
+  // A removed id must not be registered again: the suggester and the ignore
+  // audit would then call a live rule "removed".
+  test('no removed name is a live rule', () {
+    expect(removedRuleNames.where(live.contains), isEmpty);
   });
 
   test('no rename chain loops', () {

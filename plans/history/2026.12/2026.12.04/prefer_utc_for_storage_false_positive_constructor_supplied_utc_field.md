@@ -1,6 +1,6 @@
 # BUG: `prefer_utc_for_storage` — serializing a constructor-supplied field that is always UTC is reported
 
-**Status: Open (not fixed: by design)**
+**Status: Closed: declined (by design)**
 
 Created: 2026-12-04
 Rule: `prefer_utc_for_storage`
@@ -82,3 +82,9 @@ Add each reproducer case to the rule fixture.
 ## Resolution
 
 Not changed. The reproducer class is public, so code in other files can pass a local `DateTime`; the report is correct to fire. The rule documents that constructor callers are never traced, and an earlier construction-site trace was removed as unsound (see `_isUpstreamUtc`). Options for the app: call `.toUtc()` at the serialization site, or `assert(field.isUtc)` in a non-const constructor. Gap: a `const` constructor such as `CapitalWeatherDay` cannot take that assert.
+
+---
+
+## Closing note (2026-12-04)
+
+Declined: no one-file change can prove every construction path of a public class, so the case keeps reporting.

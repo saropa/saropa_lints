@@ -3496,7 +3496,7 @@ bool _isFirebaseType(
 
 /// Warns when a Firestore counter is written as "old value plus/minus amount".
 ///
-/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+/// Since: v4.15.0 | Updated: v17.15.1 | Rule version: v2
 ///
 /// `update({'likes': likes + 1})` writes a value computed from an earlier read.
 /// Two clients that read the same value both write the same result, so one
@@ -3509,7 +3509,10 @@ bool _isFirebaseType(
 ///   `currentLikes`, `post.likes`, `data['likes']`, `snap.get('likes')`);
 /// - the other operand is a number literal, or any number when the read is
 ///   `data['likes']` / `snap.get('likes')`;
-/// - the call is not inside a `runTransaction` callback.
+///
+/// A direct `DocumentReference` write inside `runTransaction` is reported too:
+/// it bypasses the transaction, so it is not atomic with the read. Writes
+/// through the `Transaction` are not reported.
 ///
 /// **BAD:**
 /// ```dart
@@ -3522,7 +3525,8 @@ bool _isFirebaseType(
 /// ```
 ///
 /// **Quick fix available:** for `update`, replaces the arithmetic with
-/// `FieldValue.increment`.
+/// `FieldValue.increment` when the old value is shown to be read from the
+/// written document and any `??` fallback is zero.
 class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
   PreferFirebaseTransactionForCountersRule() : super(code: _code);
 
@@ -3551,8 +3555,8 @@ class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
         'as a previously read value plus or minus an amount. Concurrent '
         'writers overwrite each other and updates are silently lost. {v2}',
     correctionMessage:
-        'Use FieldValue.increment(n), or read and write inside '
-        'FirebaseFirestore.instance.runTransaction.',
+        'Use FieldValue.increment(n), or read and write through the Transaction '
+        '(get, update) inside FirebaseFirestore.instance.runTransaction.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -3578,8 +3582,8 @@ class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
       }
       final Argument? data = node.argumentList.arguments.firstOrNull;
       if (data is! SetOrMapLiteral) return;
-      // A transaction callback re-runs on conflict, so it is left alone.
-      if (_isInsideRunTransaction(node)) return;
+      // No runTransaction exemption: this receiver is a DocumentReference, so
+      // even inside a callback the write bypasses the transaction.
 
       for (final CollectionElement element in data.elements) {
         if (element is! MapLiteralEntry) continue;
@@ -3590,21 +3594,6 @@ class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
       }
     });
   }
-
-  /// True when [node] sits in a function passed to `runTransaction`.
-  static bool _isInsideRunTransaction(AstNode node) {
-    for (AstNode? n = node.parent; n != null; n = n.parent) {
-      if (n is! FunctionExpression) continue;
-      final AstNode? args = n.parent;
-      final AstNode? call = args?.parent;
-      if (args is ArgumentList &&
-          call is MethodInvocation &&
-          call.methodName.name == 'runTransaction') {
-        return true;
-      }
-    }
-    return false;
-  }
 }
 
 // =============================================================================
@@ -3613,7 +3602,7 @@ class PreferFirebaseTransactionForCountersRule extends SaropaLintRule {
 
 /// Warns when an FCM topic literal contains characters FCM does not allow.
 ///
-/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+/// Since: v4.15.0 | Updated: v17.15.1 | Rule version: v2
 ///
 /// `firebase_messaging` requires topic names to match
 /// `[a-zA-Z0-9-_.~%]{1,900}` and asserts on anything else, including the
@@ -3713,58 +3702,20 @@ class PreferCorrectTopicsRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// prefer_deep_link_auth
-// =============================================================================
-
-/// Prefer validating deep links and requiring auth when needed.
-class PreferDeepLinkAuthRule extends SaropaLintRule {
-  PreferDeepLinkAuthRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.warning;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'packages'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_deep_link_auth',
-    '[prefer_deep_link_auth] Validate deep link data and require '
-        'authentication for protected routes opened via deep links.',
-    correctionMessage:
-        'Validate deep link payloads and check auth before showing protected content.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
 // require_firebase_email_enumeration_protection
 // =============================================================================
 
 /// Warns when sign-in errors tell an unknown email apart from a wrong password.
 ///
-/// Since: v4.15.0 | Updated: v17.16.0 | Rule version: v2
+/// Since: v4.15.0 | Updated: v17.15.1 | Rule version: v2
 ///
 /// Different messages for `user-not-found` and `wrong-password` let an attacker
 /// test which email addresses have accounts.
 ///
 /// Checks a `switch` or `if` chain on the `code` of a `FirebaseAuthException`.
 /// Reported only when both codes have their own branch, each branch contains a
-/// multi-word string literal (logging calls excluded), and those strings
+/// multi-word string literal (`print`, `log` and level methods on a logger
+/// excluded; `toast.error(...)` counts), and those strings
 /// differ. Messages built from localization getters are not detected.
 ///
 /// **BAD:**
@@ -3839,65 +3790,83 @@ class RequireFirebaseEmailEnumerationProtectionRule extends SaropaLintRule {
     SaropaContext context,
   ) {
     // `switch (e.code) { ... }` statement form.
-    context.addSwitchStatement((SwitchStatement node) {
-      if (_authCodeTarget(node.expression) == null) return;
-      final Map<String, (AstNode, List<AstNode>)> branches = {};
-      for (int i = 0; i < node.members.length; i++) {
-        final SwitchMember member = node.members[i];
-        // An empty case falls through to the next member that has a body.
-        final List<Statement> body =
-            node.members
-                .skip(i)
-                .map((SwitchMember m) => m.statements)
-                .where((NodeList<Statement> s) => s.isNotEmpty)
-                .firstOrNull ??
-            const <Statement>[];
-        for (final String code in _memberCodes(member)) {
-          branches.putIfAbsent(code, () => (member, body));
-        }
-      }
-      _compare(reporter, branches[_noUser], branches[_badPassword]);
-    });
-
+    context.addSwitchStatement(
+      (SwitchStatement node) => _checkSwitchStatement(reporter, node),
+    );
     // `final msg = switch (e.code) { ... };` expression form.
-    context.addSwitchExpression((SwitchExpression node) {
-      if (_authCodeTarget(node.expression) == null) return;
-      final Map<String, (AstNode, List<AstNode>)> branches = {};
-      for (final SwitchExpressionCase c in node.cases) {
-        // A guarded case only handles some occurrences of the code.
-        if (c.guardedPattern.whenClause != null) continue;
-        for (final String code in _patternCodes(c.guardedPattern.pattern)) {
-          branches.putIfAbsent(
-            code,
-            () => (c.guardedPattern, <AstNode>[c.expression]),
-          );
-        }
-      }
-      _compare(reporter, branches[_noUser], branches[_badPassword]);
-    });
+    context.addSwitchExpression(
+      (SwitchExpression node) => _checkSwitchExpression(reporter, node),
+    );
+    // `if / else if` chains and sibling `if`s.
+    context.addIfStatement((IfStatement node) => _checkIfChain(reporter, node));
+  }
 
-    // `if / else if` chains and sibling `if`s; anchored on user-not-found so
-    // each pair is reported once.
-    context.addIfStatement((IfStatement node) {
-      final (String target, Set<String> codes)? first = _conditionCodes(
-        node.expression,
-      );
-      if (first == null) return;
-      if (!first.$2.contains(_noUser) || first.$2.contains(_badPassword)) {
-        return;
+  /// Compares the two codes' case bodies in a switch statement.
+  static void _checkSwitchStatement(
+    SaropaDiagnosticReporter reporter,
+    SwitchStatement node,
+  ) {
+    if (_authCodeTarget(node.expression) == null) return;
+    final Map<String, (AstNode, List<AstNode>)> branches = {};
+    for (int i = 0; i < node.members.length; i++) {
+      final SwitchMember member = node.members[i];
+      // An empty case falls through to the next member that has a body.
+      final List<Statement> body =
+          node.members
+              .skip(i)
+              .map((SwitchMember m) => m.statements)
+              .where((NodeList<Statement> s) => s.isNotEmpty)
+              .firstOrNull ??
+          const <Statement>[];
+      for (final String code in _memberCodes(member)) {
+        branches.putIfAbsent(code, () => (member, body));
       }
-      for (final IfStatement other in _relatedIfs(node)) {
-        final (String, Set<String>)? match = _conditionCodes(other.expression);
-        if (match == null || match.$1 != first.$1) continue;
-        if (!match.$2.contains(_badPassword)) continue;
-        _compare(
-          reporter,
-          (node.expression, <AstNode>[node.thenStatement]),
-          (other.expression, <AstNode>[other.thenStatement]),
+    }
+    _compare(reporter, branches[_noUser], branches[_badPassword]);
+  }
+
+  /// Compares the two codes' result expressions in a switch expression.
+  static void _checkSwitchExpression(
+    SaropaDiagnosticReporter reporter,
+    SwitchExpression node,
+  ) {
+    if (_authCodeTarget(node.expression) == null) return;
+    final Map<String, (AstNode, List<AstNode>)> branches = {};
+    for (final SwitchExpressionCase c in node.cases) {
+      // A guarded case only handles some occurrences of the code.
+      if (c.guardedPattern.whenClause != null) continue;
+      for (final String code in _patternCodes(c.guardedPattern.pattern)) {
+        branches.putIfAbsent(
+          code,
+          () => (c.guardedPattern, <AstNode>[c.expression]),
         );
-        return;
       }
-    });
+    }
+    _compare(reporter, branches[_noUser], branches[_badPassword]);
+  }
+
+  /// Pairs a user-not-found `if` with its wrong-password counterpart. Anchored
+  /// on user-not-found so each pair is reported once.
+  static void _checkIfChain(
+    SaropaDiagnosticReporter reporter,
+    IfStatement node,
+  ) {
+    final (String, Set<String>)? first = _conditionCodes(node.expression);
+    if (first == null) return;
+    if (!first.$2.contains(_noUser) || first.$2.contains(_badPassword)) {
+      return;
+    }
+    for (final IfStatement other in _relatedIfs(node)) {
+      final (String, Set<String>)? match = _conditionCodes(other.expression);
+      if (match == null || match.$1 != first.$1) continue;
+      if (!match.$2.contains(_badPassword)) continue;
+      _compare(
+        reporter,
+        (node.expression, <AstNode>[node.thenStatement]),
+        (other.expression, <AstNode>[other.thenStatement]),
+      );
+      return;
+    }
   }
 
   /// Reports the wrong-password branch when both branches show text and the
@@ -4017,13 +3986,18 @@ class RequireFirebaseEmailEnumerationProtectionRule extends SaropaLintRule {
 class _MessageCollector extends RecursiveAstVisitor<void> {
   final Set<String> messages = <String>{};
 
-  /// Calls whose string arguments never reach the user.
+  /// Calls whose string arguments never reach the user, whatever the receiver.
   static const Set<String> _logCalls = <String>{
     'print',
     'debugPrint',
     'log',
     'logEvent',
     'recordError',
+  };
+
+  /// Level names too generic to trust alone (`toast.error`, `snack.e` show
+  /// text to the user); skipped only when the receiver is a logger.
+  static const Set<String> _levelCalls = <String>{
     'debug',
     'info',
     'warning',
@@ -4039,9 +4013,33 @@ class _MessageCollector extends RecursiveAstVisitor<void> {
     'v',
   };
 
+  /// Receiver or type names that identify a logger. A lowercase `log` suffix
+  /// is not accepted, so `dialog` does not qualify.
+  static final RegExp _loggerName = RegExp(
+    r'(?:^_*[Ll]og|[a-z0-9]Log|_log|[Ll]ogger|[Ll]ogging|[Tt]alker|'
+    r'[Cc]rashlytics)s?$',
+  );
+
+  /// True when [target] is named or typed like a logger.
+  static bool _isLogger(Expression? target) {
+    final String? name = switch (target) {
+      SimpleIdentifier() => target.name,
+      PrefixedIdentifier() => target.identifier.name,
+      PropertyAccess() => target.propertyName.name,
+      MethodInvocation() => target.methodName.name,
+      InstanceCreationExpression() => target.constructorName.type.name.lexeme,
+      _ => null,
+    };
+    final String? type = target?.staticType?.element?.name;
+    return (name != null && _loggerName.hasMatch(name)) ||
+        (type != null && _loggerName.hasMatch(type));
+  }
+
   /// Two words separated by space: filters out codes, keys and route names.
   static final RegExp _sentence = RegExp(r'\S\s+\S');
 
+  /// The sentence-like user messages written anywhere inside [nodes], so two
+  /// branches can be compared by the text they show.
   static Set<String> collect(List<AstNode> nodes) {
     final _MessageCollector collector = _MessageCollector();
     for (final AstNode node in nodes) {
@@ -4057,7 +4055,9 @@ class _MessageCollector extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (_logCalls.contains(node.methodName.name)) return;
+    final String name = node.methodName.name;
+    if (_logCalls.contains(name)) return;
+    if (_levelCalls.contains(name) && _isLogger(node.realTarget)) return;
     super.visitMethodInvocation(node);
   }
 
@@ -4082,45 +4082,6 @@ class _MessageCollector extends RecursiveAstVisitor<void> {
         )
         .join(),
   );
-}
-
-// =============================================================================
-// require_firebase_offline_persistence
-// =============================================================================
-
-class RequireFirebaseOfflinePersistenceRule extends SaropaLintRule {
-  RequireFirebaseOfflinePersistenceRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'packages'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  @override
-  Set<String>? get requiredPatterns => const <String>{'cloud_firestore'};
-
-  static const LintCode _code = LintCode(
-    'require_firebase_offline_persistence',
-    '[require_firebase_offline_persistence] Consider Firestore offline persistence.',
-    correctionMessage: 'Enable Firestore.settings with cacheSizeBytes.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }
 
 // =============================================================================

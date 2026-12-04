@@ -1,6 +1,6 @@
 # BUG: `avoid_unsafe_collection_methods` — several proofs of non-emptiness are not recognized
 
-**Status: Partly fixed**
+**Status: Closed: partly fixed, remainder declined**
 
 Created: 2026-12-04
 Rule: `avoid_unsafe_collection_methods`
@@ -86,3 +86,11 @@ Add each reproducer case to the rule fixture.
 ## Progress
 
 Fixed (rule v11): preceding unconditional `add`, compound null-or-empty ternary, `.first`/`.last` on a fixed literal (including through `.map`). Still reported: an `add` made inside a helper method, one-in one-out results (`decodeChunk([x]).single`) and caller-side length checks; each needs interprocedural analysis.
+
+---
+
+## Closing note (2026-12-04)
+
+Fixed: an add inside a private same-file helper that always ends with that add, and caller-side length checks for `.first`/`.last` on a parameter of a private same-file function when every call passes a guarded value. Public, torn-off, part-file, async and closure forms still report. Tests: `test/rules/data/guard_proof_false_positive_test.dart`.
+
+Declined: one-in one-out results (`decodeChunk([x]).single`). A one-element input does not prove a one-element result without analyzing the callee body and everything it calls, so the case keeps reporting. Public or cross-file helpers and callers keep reporting for the same reason.

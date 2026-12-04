@@ -3,6 +3,22 @@ import 'dart:io';
 import 'package:saropa_lints/src/rules/testing/debug_rules.dart';
 import 'package:test/test.dart';
 import '../../helpers/fixture_discovery.dart';
+import '../../support/resolved_rule_harness.dart';
+
+/// Wraps [body] in a function with local stand-ins for the Flutter symbols
+/// (the example package has no Flutter dependency) and returns how many times
+/// `avoid_unguarded_debug` fires.
+Future<int> _unguardedCount(String body) async {
+  final diags = await runRuleResolved(AvoidUnguardedDebugRule(), '''
+const bool kReleaseMode = false;
+void debugPrint(String message) {}
+
+void run(bool verbose) {
+$body
+}
+''');
+  return diags.length;
+}
 
 /// Tests for 12 Debug lint rules.
 ///
@@ -89,6 +105,52 @@ void main() {
       expect(rule.code.problemMessage.length, greaterThan(50));
       expect(rule.code.correctionMessage, isNotNull);
     });
+  });
+
+  group('avoid_unguarded_debug - kReleaseMode guards', () {
+    // Each body holds exactly one debugPrint that release builds never reach.
+    const silent = <String>[
+      "if (kReleaseMode) return; debugPrint('a');",
+      "if (kReleaseMode) { return; } verbose = true; debugPrint('a');",
+      "if (kReleaseMode == true) return; debugPrint('a');",
+      "if (false != kReleaseMode) return; debugPrint('a');",
+      "if (kReleaseMode || verbose) return; debugPrint('a');",
+      "if (!kReleaseMode) { debugPrint('a'); }",
+      "if (!(kReleaseMode)) debugPrint('a');",
+      "if (kReleaseMode == false) { debugPrint('a'); }",
+      "if (kReleaseMode != true) { debugPrint('a'); }",
+      "if (!kReleaseMode && verbose) { debugPrint('a'); }",
+      "if (kReleaseMode) {} else { debugPrint('a'); }",
+      "if (kReleaseMode) {} else debugPrint('a');",
+      "if (!kReleaseMode) { if (verbose) { debugPrint('a'); } }",
+      "if (kReleaseMode) return; [1].forEach((_) { debugPrint('a'); });",
+    ];
+    // Each body holds exactly one debugPrint that release builds can reach.
+    const firing = <String>[
+      "debugPrint('a');",
+      "if (kReleaseMode) { debugPrint('a'); }",
+      "if (!kReleaseMode) return; debugPrint('a');",
+      "if (!kReleaseMode) {} else { debugPrint('a'); }",
+      "if (kReleaseMode && verbose) return; debugPrint('a');",
+      "if (!kReleaseMode || verbose) { debugPrint('a'); }",
+      "if (kReleaseMode && verbose) {} else { debugPrint('a'); }",
+      "if (kReleaseMode == false) return; debugPrint('a');",
+      "debugPrint('a'); if (kReleaseMode) return;",
+      "if (kReleaseMode) { verbose = true; } debugPrint('a');",
+      "if (kReleaseMode) return; else {} debugPrint('a');",
+      "if (verbose) { if (kReleaseMode) return; } debugPrint('a');",
+    ];
+
+    for (final body in silent) {
+      test('silent: $body', () async {
+        expect(await _unguardedCount(body), 0);
+      });
+    }
+    for (final body in firing) {
+      test('fires: $body', () async {
+        expect(await _unguardedCount(body), 1);
+      });
+    }
   });
 
   group('Debug Rules - Fixture Verification', () {

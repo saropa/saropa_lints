@@ -60,6 +60,43 @@ void main() {
             'l.where((e) => e.n != null).map((a) => a.n!);',
         'non-null assignment just above':
             'class A { String? _v; String f() { _v = "a"; return _v!; } }',
+        // A parameter cannot be nulled by code it never sees.
+        'local guard survives a call':
+            'void g() {} void f(String? x) { if (x == null) return; g(); '
+            'print(x!); }',
+        'field guard with nothing in between':
+            'class C { String? _u; String f() { if (_u == null) return ""; '
+            'return _u!; } }',
+        // Regression: a final field cannot be reassigned, so the call-window
+        // check must not void its guard, as long as no subclass can replace
+        // the field with a getter (closed class, private type or name, enum).
+        'final field of a final class survives a call':
+            'final class C { C(this.u); final String? u; void g() {} '
+            'String f() { if (u == null) return ""; g(); return u!; } }',
+        'final field via this. of a sealed class survives a call':
+            'sealed class C { C(this.u); final String? u; void g() {} '
+            'String f() { if (this.u == null) return ""; g(); '
+            'return this.u!; } }',
+        'final field of a private class survives a call':
+            'class _C { _C(this.u); final String? u; void g() {} '
+            'String f() { if (u == null) return ""; g(); return u!; } } '
+            'Object k() => _C(null);',
+        'private final field survives a call':
+            'class C { C(this._u); final String? _u; void g() {} '
+            'String f() { if (_u == null) return ""; g(); return _u!; } }',
+        'final field of an enum survives a call':
+            'enum E { a(null); const E(this.u); final String? u; void g() {} '
+            'String f() { if (u == null) return ""; g(); return u!; } }',
+        // A const creation runs no constructor body.
+        'const creation between field guard and use':
+            'class K { const K(); } class C { String? _u; '
+            'void f() { if (_u == null) return; const K(); print(_u!); } }',
+        // Regression: `_m != null` resolved to the user `operator ==` and
+        // counted as a call inside the window that starts at that check.
+        'null check on a type with a same-library operator ==':
+            'class M { int id = 0; @override bool operator ==(Object o) => '
+            'identical(this, o); @override int get hashCode => 0; } '
+            'class S { M? _m; void f() { if (_m != null) print(_m!.id); } }',
       });
     });
 
@@ -93,6 +130,53 @@ void main() {
         'user-defined lerp':
             'double? lerpDouble(double a, double b, double t) => null; '
             'double f() => lerpDouble(1, 2, 0.5)!;',
+        // Regression: an early-exit guard on a field was trusted across code
+        // that may set the field back to null.
+        'call between field guard and use':
+            'class C { String? _u; void out() { _u = null; } '
+            'void f() { if (_u == null) return; out(); print(_u!); } }',
+        'await between field guard and use':
+            'class C { String? _u; Future<void> out() async { _u = null; } '
+            'Future<void> f() async { if (_u == null) return; await out(); '
+            'print(_u!); } }',
+        'local written by a local function':
+            'void f(String? x) { void clear() { x = null; } '
+            'if (x == null) return; clear(); print(x!); }',
+        // Regression: a non-const constructor body runs code that can null
+        // the field, but only method/function invocations were counted.
+        'constructor call between field guard and use':
+            'class D { D(C c) { c._u = null; } } class C { String? _u; '
+            'void f() { if (_u == null) return; D(this); print(_u!); } }',
+        // Regression: a subclass getter can replace a final field and return
+        // null on the next read, so the guard is not trusted across a call
+        // when an override is possible.
+        'public final field of an open class across a call':
+            'class C { C(this.u); final String? u; void g() {} '
+            'String f() { if (u == null) return ""; g(); return u!; } }',
+        'private final field overridden by a same-file getter':
+            'class C { C(this._u); final String? _u; void g() {} '
+            'String f() { if (_u == null) return ""; g(); return _u!; } } '
+            'class D extends C { D() : super("x"); bool _b = false; '
+            'String? get _u { _b = !_b; return _b ? null : "x"; } }',
+        'final class field overridden by a same-file mixin':
+            'final class C { C(this.u); final String? u; void g() {} '
+            'String f() { if (u == null) return ""; g(); return u!; } } '
+            'mixin M on C { String? get u => null; } '
+            'final class D extends C with M { D() : super("x"); }',
+        // A local shadowing a final field is judged as the local.
+        'local shadowing a final field':
+            'class C { C(this.u); final String? u; '
+            'void f(String? u) { void clear() { u = null; } '
+            'if (u == null) return; clear(); print(u!); } }',
+        // Regression: an assignment above a closure does not cover the
+        // closure's later execution.
+        'assignment above a returned closure':
+            'class C { Object? _s; void Function() f() { _s = Object(); '
+            'return () => print(_s!); } void d() { _s = null; } }',
+        'assignment above a registered closure':
+            'class C { Object? _s; void f(void Function(void Function()) reg) '
+            '{ _s = Object(); reg(() => print(_s!)); } '
+            'void d() { _s = null; } }',
       });
     });
 
@@ -157,6 +241,24 @@ void main() {
             'int? f(List<int>? s) => s == null || s.isEmpty ? null : s.first;',
         'mapped literal':
             'int f(int x) => [1, 2].map((v) => v * x).toList().first;',
+        // A local that never leaves the body is immune to calls.
+        'private local across a call':
+            'void g() {} int f() { final xs = <int>[]; xs.add(1); g(); '
+            'return xs.last; }',
+        'index entry added then read':
+            'int f(Map<String, List<int>> g, String k) { g[k]!.add(1); '
+            'return g[k]!.last; }',
+        // A local built by a factory or toList() is still private.
+        'private copy across a call':
+            'void g() {} int f(List<int> o) { final xs = List<int>.of(o); '
+            'xs.add(1); g(); return xs.last; }',
+        'private toList across a call':
+            'void g() {} int f(Iterable<int> o) { final xs = o.toList(); '
+            'xs.add(1); g(); return xs.last; }',
+        // Reading a known property does not hand the list out.
+        'length read passed to a call':
+            'void g(int n) {} int f() { final xs = <int>[]; xs.add(1); '
+            'g(xs.length); return xs.last; }',
       });
     });
 
@@ -184,6 +286,164 @@ void main() {
         'isNotEmpty early return':
             'int f(List<int> s) { if (s.isNotEmpty) return 0; return s.first; }',
         'filtered literal': 'int f() => [1, 2].where((v) => v > 9).first;',
+        // Regression: writes that replace the list `g[k]` / `o.items` reads
+        // (the entry, the index variable, the root object) were missed.
+        'index entry replaced':
+            'void f(Map<String, List<int>> g, String k) { g[k]!.add(1); '
+            'g[k] = <int>[]; print(g[k]!.first); }',
+        'index variable changed':
+            'void f(Map<int, List<int>> m, int k) { m[k]!.add(1); k = 2; '
+            'print(m[k]!.first); }',
+        'root object replaced':
+            'class O { List<int> items = []; } '
+            'void f(O o) { o.items.add(1); o = O(); print(o.items.first); }',
+        // Regression: a local that escapes can be emptied by other code.
+        'aliased local cleared':
+            'void f() { final a = <int>[]; final b = a; a.add(1); b.clear(); '
+            'print(a.first); }',
+        'local captured by a local function':
+            'void f() { final xs = <int>[]; void reset() => xs.clear(); '
+            'xs.add(1); reset(); print(xs.first); }',
+        'parameter across a call':
+            'void g() {} void f(List<int> l) { l.add(1); g(); print(l.last); }',
+        // Regression: a local that aliases a field shares the field's list,
+        // which a call can clear.
+        'local aliasing a field':
+            'class A { final List<int> _items = []; void r() => _items.clear(); '
+            'int f() { final xs = _items; xs.add(1); r(); return xs.last; } }',
+        'local reassigned to a field':
+            'class A { final List<int> _items = []; void r() => _items.clear(); '
+            'int f() { var xs = <int>[]; xs = _items; xs.add(1); r(); '
+            'return xs.last; } }',
+        // Regression: a method tear-off hands the list to other code.
+        'method tear-off of a local':
+            'void Function()? _cb; void reg(void Function() c) => _cb = c; '
+            'void g() => _cb?.call(); '
+            'int f() { final xs = <int>[]; reg(xs.clear); xs.add(1); g(); '
+            'return xs.last; }',
+        // Regression: a non-const constructor body can clear a field.
+        'constructor call between add and field read':
+            'class D { D(A a) { a.l.clear(); } } '
+            'class A { final List<int> l = []; '
+            'int f() { l.add(1); D(this); return l.last; } }',
+      });
+    });
+
+    // An add made inside a private same-file helper counts only when the
+    // helper always ends with that add and every call to it is in view.
+    group('helper add: proven -> silent', () {
+      cases(AvoidUnsafeCollectionMethodsRule.new, 0, <String, String>{
+        'block helper':
+            'void _fill(List<int> l) { l.add(1); } '
+            'void f(List<int> l) { _fill(l); print(l.last); }',
+        'expression helper':
+            'void _fill(List<int> l) => l.add(1); '
+            'void f(List<int> l) { _fill(l); print(l.first); }',
+        'work before the add':
+            'void _fill(List<int> l, int v) { final x = v * 2; l.add(x); } '
+            'void f(List<int> l) { _fill(l, 3); print(l.last); }',
+        'private method helper':
+            'class A { final List<int> xs = []; '
+            'void _fill(List<int> l) { l.add(1); return; } '
+            'int f() { _fill(xs); return xs.last; } }',
+      });
+    });
+
+    group('helper add: not proven -> reported', () {
+      cases(AvoidUnsafeCollectionMethodsRule.new, 1, <String, String>{
+        'early return before the add':
+            'void _fill(List<int> l, bool b) { if (b) return; l.add(1); } '
+            'void f(List<int> l) { _fill(l, true); print(l.last); }',
+        'conditional add':
+            'void _fill(List<int> l, bool b) { if (b) l.add(1); } '
+            'void f(List<int> l) { _fill(l, true); print(l.last); }',
+        'code after the add':
+            'List<int> _keep = []; '
+            'void _fill(List<int> l) { l.add(1); _keep.clear(); } '
+            'void f() { _fill(_keep); print(_keep.last); }',
+        'public helper':
+            'void fill(List<int> l) { l.add(1); } '
+            'void f(List<int> l) { fill(l); print(l.last); }',
+        'helper torn off elsewhere':
+            'void _fill(List<int> l) { l.add(1); } '
+            'final Object t = _fill; '
+            'void f(List<int> l) { _fill(l); print(l.last); }',
+        'async helper not awaited':
+            'Future<void> _fill(List<int> l) async { await null; l.add(1); } '
+            'void f(List<int> l) { _fill(l); print(l.last); }',
+        'list passed twice':
+            'void _fill(List<int> a, List<int> b) { a.add(1); } '
+            'void f(List<int> l) { _fill(l, l); print(l.last); }',
+        'shadowed parameter':
+            'void _fill(List<int> l) { { final l = <int>[]; l.add(1); } } '
+            'void f(List<int> l) { _fill(l); print(l.last); }',
+        'call between helper and read':
+            'void g() {} void _fill(List<int> l) { l.add(1); } '
+            'void f(List<int> l) { _fill(l); g(); print(l.last); }',
+      });
+    });
+
+    // A guard written by every caller of a private same-file function covers
+    // the function's read of the parameter.
+    group('caller length check: proven -> silent', () {
+      cases(AvoidUnsafeCollectionMethodsRule.new, 0, <String, String>{
+        'early return in the caller':
+            'int _pick(List<int> l) => l.first; '
+            'int f(List<int> xs) { if (xs.isEmpty) return 0; '
+            'return _pick(xs); }',
+        'ternary in every caller':
+            'int _pick(List<int> l) => l.last; '
+            'int? f(List<int> xs) => xs.isEmpty ? null : _pick(xs); '
+            'int g(List<int> ys) => ys.isNotEmpty ? _pick(ys) : 0;',
+        'private method':
+            'class A { int _pick(List<int> l) => l.first; '
+            'int f(List<int> xs) => xs.length > 0 ? _pick(xs) : 0; }',
+        'literal argument':
+            'int _pick(List<int> l) => l.first; int f() => _pick([1, 2]);',
+      });
+    });
+
+    group('caller length check: not proven -> reported', () {
+      cases(AvoidUnsafeCollectionMethodsRule.new, 1, <String, String>{
+        'one unguarded caller':
+            'int _pick(List<int> l) => l.first; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs); '
+            'int g(List<int> ys) => _pick(ys);',
+        'call between guard and call':
+            'void r() {} int _pick(List<int> l) => l.first; '
+            'int f(List<int> xs) { if (xs.isEmpty) return 0; r(); '
+            'return _pick(xs); }',
+        'emptied after the guard':
+            'int _pick(List<int> l) => l.first; '
+            'int f(List<int> xs) { if (xs.isEmpty) return 0; xs.length = 0; '
+            'return _pick(xs); }',
+        'other argument runs code':
+            'int _n() => 0; int _pick(List<int> l, int n) => l.first; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs, _n());',
+        'callee calls before the read':
+            'void g() {} int _pick(List<int> l) { g(); return l.first; } '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs);',
+        'read inside a closure':
+            'int Function() _pick(List<int> l) => () => l.first; '
+            'Object f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs);',
+        'torn off':
+            'int _pick(List<int> l) => l.first; final Object t = _pick; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs);',
+        'single is not covered':
+            'int _pick(List<int> l) => l.single; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs);',
+        'omitted optional argument':
+            'int _pick([List<int> l = const []]) => l.first; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : _pick(xs); '
+            'int g() => _pick();',
+        'public function':
+            'int pick(List<int> l) => l.first; '
+            'int f(List<int> xs) => xs.isEmpty ? 0 : pick(xs);',
+        'caller is a closure':
+            'int _pick(List<int> l) => l.first; '
+            'Object f(List<int> xs) => () { if (xs.isEmpty) return 0; '
+            'return _pick(xs); };',
+        'no callers': 'int _pick(List<int> l) => l.first;',
       });
     });
   });

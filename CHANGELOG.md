@@ -68,26 +68,26 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ## [17.15.1] — Unreleased
 
-Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Nine rules that never reported now do, so expect new findings. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
+Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Nine rules that never reported now do, so expect new findings, and 56 placeholder rules that never reported are removed. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
 
 ### Fixed
 
 - `avoid_gesture_only_interactions`, `require_button_semantics`, `require_focus_indicator`, `require_hover_states` and `prefer_cursor_for_buttons` no longer report a detector whose only callbacks are empty tap absorbers.
-- `avoid_gesture_only_interactions` and `require_button_semantics` recognize a `Semantics` wrapper applied to a detector held in a local variable.
-- `avoid_motion_without_reduce` no longer reports an animation that follows an early return for reduced motion or zero duration.
+- `avoid_gesture_only_interactions` and `require_button_semantics` recognize a `Semantics` wrapper applied to a detector held in a local variable, within the same few widget layers as a direct wrapper and not across a page boundary.
+- `avoid_motion_without_reduce` no longer reports an animation that follows an early return for reduced motion (including a bool named `reduce`) or zero duration.
 - `prefer_scalable_text` no longer reports disabled scaling when the font size was already computed with `TextScaler.scale` in the same function.
 - `require_ios_accessibility_large_text` accepts an explicit `TextScaler.noScaling` on a `TextPainter`.
-- `avoid_manual_date_formatting` no longer reports an ISO-8601 substring used as a key or bucket, judged by the variable or function name.
+- `avoid_manual_date_formatting` no longer reports an ISO-8601 substring used as a key or bucket, judged by whole words of the variable or function name: `key`, `id` and `tag` match only as whole words, plurals and all-caps spellings such as `userIDs` included.
 - `require_rtl_layout_support` no longer reports `EdgeInsets.fromLTRB` with equal left and right values.
 - `document_analyzer_ignore_rationale` and `duplicate_ignore_comment` no longer report one line too low or fail on a comment on a file's last line.
 - A trailing `// ignore:` comment is now honored when the flagged code sits early on a long line.
-- `avoid_future_in_build` skips same-file methods that return a cached `Future`.
-- `avoid_assert_in_production` skips an assert comparing a constant with the length of a list built from a list literal in the same file.
+- `avoid_future_in_build` skips same-file methods that return a cached `Future`, unless `build` itself overwrites the cached field. A refill under `if (key != _lastKey)` that stores the new key in the same branch counts as cached.
+- `avoid_assert_in_production` skips an assert comparing a constant with the length only of a const list, or of a list built from a list literal in the same file that is never resized or passed on; handing out one of its methods, such as `register(list.add)`, counts as passing it on.
 - `require_json_decode_try_catch` skips a private or local decoder when every caller chain handles the error.
 - `prefer_api_pagination` skips methods whose only `.get()` calls are local Drift queries.
 - `require_firebase_error_handling` credits a try-catch reached through a chain of private helpers.
 - `always_remove_listener` accepts listeners added through a cascade or local alias and removed through the field.
-- `avoid_misnamed_padding` skips padding inside a tappable widget.
+- `avoid_misnamed_padding` skips padding inside a tappable widget, reached through at most two single-child wrappers.
 - `avoid_opacity_misuse` skips opacity computed from builder data, ternaries in animation builders, and invisible space-reserving placeholders.
 - `prefer_layout_builder_for_constraints` skips a screen dimension passed by name to a calculation returning an integer, boolean or enum.
 - `avoid_mediaquery_in_build` skips `MediaQuery.of(context)` passed to a `MediaQueryData` parameter.
@@ -98,11 +98,12 @@ Many rules that reported correct code are fixed, across accessibility, widgets, 
 - `avoid_ignoring_return_values` skips a discarded `removeObserver` result.
 - `avoid_string_substring` skips literal slices of `toIso8601String()` or of strings filtered by a sufficient `.where` length check.
 - `move_variable_closer_to_its_usage` no longer asks to move a state read past `setState`.
-- `prefer_late_final` reports only fields assigned once by initializer, constructor or `initState`, so its quick fix no longer causes `LateInitializationError`.
-- `avoid_unsafe_collection_methods` recognizes a preceding add, null-or-empty ternaries and fixed literals.
+- `prefer_late_final` reports only fields assigned once by initializer, constructor or `initState`, so its quick fix no longer causes `LateInitializationError`. Fields also written by `++`/`--`, a cascade or another instance are no longer offered `late final`.
+- `avoid_unsafe_collection_methods` recognizes a preceding add (including one made by a private helper in the same file), a length check by the caller, null-or-empty ternaries and fixed literals. It reports again when the list is replaced, aliased, captured or has a method torn off after the proof, or when a call, constructor call, or a getter, setter or operator declared in the same library can change a field, a parameter, an escaping local or a local holding another variable's list.
 - `avoid_unsafe_collection_methods` no longer treats an `isNotEmpty` early return as proof of non-emptiness, so new warnings can appear.
 - `avoid_unsafe_reduce` skips `reduce` on a mapped non-empty literal.
-- `avoid_null_assertion` recognizes early-exit guards, `?? true`/`?? false` checks, compound conditions, preceding `.where` null filters, fresh non-null assignments and SDK `lerp` with non-null inputs.
+- `avoid_null_assertion` recognizes early-exit guards, `?? true`/`?? false` checks, compound conditions, preceding `.where` null filters, fresh non-null assignments and SDK `lerp` with non-null inputs. It reports again when a call, constructor call, `await`, or a getter, setter or operator declared in the same library runs after the guard (including inside an `if (x != null)` branch, a ternary or a later `&&` operand) and can reset a non-local value, when the value is written through a cascade or a same-named member of another object, or when the `!` runs later in a closure. A `final` field is trusted across calls only when no subclass can replace it with a getter: an enum, a private field or class, or a `final`, `sealed` or `interface` class with no overriding subtype or mixin in the file; a public `final` field of an extensible class is reported again when a call follows the guard. A `!= null` check on a type with its own `operator ==` no longer counts as such a call; calls after an outer guard are checked even when an inner condition also names the value, and a `!` inside a local function declared under the guard is treated like one in a closure.
+- `require_error_widget` no longer trusts a traced member that a same-file mixin applied to a subtype may override, or, for a public member, a mixin from another file.
 - `no_equal_arguments` skips `Alignment(d, d)` and `AlignmentDirectional(d, d)`.
 - `avoid_case_sensitive_path_comparison` skips widget change detection, last-value caches, same-list identity, comparisons with `"/"`, and URL path matching.
 - `avoid_screenshot_sensitive` reports account, profile and settings screens only when they also reference sensitive content.
@@ -112,6 +113,8 @@ Many rules that reported correct code are fixed, across accessibility, widgets, 
 - `require_notify_listeners` skips dispose, timer and ticker handling, value-returning lazy loads, private state that listeners cannot read, and methods that notify through a helper.
 - `prefer_static_method` skips methods using `Enum.name` or an extension member on the current object.
 - `avoid_clip_path_in_animated_builder` skips reveal transitions whose animated clip is removed on completion.
+- `avoid_unguarded_debug` (v4) skips debug calls that release builds cannot reach, such as those after an early return on `kReleaseMode`.
+- `avoid_misnamed_padding`, `avoid_gesture_only_interactions`, `require_button_semantics` and `avoid_future_in_build` no longer skip code outside the exemptions described above.
 - `avoid_skipped_tests` no longer reports a skip whose value a host check such as `Platform.isWindows` decides, written inline, held in a `final` or `const` (including values such as `Platform.operatingSystem` or a `String.fromEnvironment` compared later), or returned by a helper in the same file, guard clauses included, because the test still runs on other hosts. A skip that only mentions the host, such as a reason string naming the OS or `true || Platform.isWindows`, is still reported.
 - `require_test_description_convention` accepts short descriptions built on verbs such as "adds", "removes", "rewrites" or "unwraps", which already state the expected behavior. A description that is only one such word, such as "adds", is still reported.
 - `use_closest_build_context` now reports builder callbacks using an outer `BuildContext`, outside dialog and route builders (previously never reported), with a quick fix.
@@ -121,11 +124,18 @@ Many rules that reported correct code are fixed, across accessibility, widgets, 
 - `prefer_correct_topics` now reports FCM topic literals `firebase_messaging` rejects, with a quick fix removing `/topics/`.
 - `require_firebase_email_enumeration_protection` now reports different user-facing messages for `user-not-found` and `wrong-password`.
 - `require_config_validation` now reports `String`/`int.fromEnvironment` values with no `defaultValue` never checked in the file.
-- `prefer_connectivity_debounce` now reports direct `onConnectivityChanged` listeners that update state without debouncing.
+- `prefer_connectivity_debounce` now reports direct `onConnectivityChanged` listeners that update state without debouncing. Comparing a value with a field and then storing it in that field counts as de-duplication, even when the value is re-queried instead of read from the event.
 - `prefer_find_child_index_callback` now reports lazy lists with data-keyed items and no index lookup callback, and drops the unrelated `itemExtent` quick fix.
+
+### Removed
+
+- 56 Professional-tier rules that were placeholders with no detection logic and never reported. Leftover config keys and ignore comments naming them are harmless; `require_ignore_comment_plugin_prefix` and `--find-stale-ignores` now call such ids removed instead of suggesting an unrelated rule. Extension: **Saropa Lints: Migrate Renamed Rules** (also offered after a version migration) deletes their `saropa_lints/` ids from `// ignore:` and `// ignore_for_file:` comments, removing the whole comment, including any reason text after the ids, when no id is left; ignore-like text inside string literals (including multi-line strings) and block comments is never edited; their keys are also removed from `analysis_options.yaml` diagnostics, `analysis_options_custom.yaml` and baselines. Ids without the `saropa_lints/` prefix and `///` doc comments are left unchanged. `dart run saropa_lints:init` now warns when `analysis_options.yaml` or `analysis_options_custom.yaml` still configures a removed rule, instead of skipping the entry silently.
+- Duplicates of an existing rule, which covers the case instead: `prefer_announce_for_changes` (`require_live_region`); `prefer_cancellation_token_pattern` (`prefer_dio_cancel_token`, `require_cancel_token`); `prefer_closest_context` (`use_closest_build_context`); `prefer_compile_time_config` (`avoid_hardcoded_config`); `prefer_deep_link_auth` (`require_deep_link_validation`); `prefer_deferred_imports` (`prefer_deferred_loading_web`); `prefer_external_keyboard` (`prefer_keyboard_shortcuts`); `prefer_flavor_configuration` (`avoid_hardcoded_config`); `prefer_flex_for_complex_layout` (`avoid_deep_widget_nesting`, `avoid_deeply_nested_widgets`); `prefer_weak_references` (`prefer_weak_references_for_cache`); `prefer_zone_error_handler` (`require_app_startup_error_handling`); `require_backup_exclusion` (`require_android_backup_rules`); `require_cancellable_operations` (`require_cancel_token`); `require_error_context_in_logs` (`require_error_context`); `require_error_message_clarity` (`require_error_message_context`); `require_error_recovery` (`require_retry_logic`); `require_focus_order` (`prefer_focus_traversal_order`); `require_getit_dispose_registration` (`require_getit_reset_in_tests`); `require_heading_hierarchy` (`require_heading_semantics`); `require_image_memory_cache_limit` (`require_image_cache_management`); `require_interface_for_dependency` (`prefer_abstract_dependencies`, `prefer_abstraction_injection`); `require_json_date_format_consistency` (`prefer_iso8601_dates`); `require_keychain_access` (`require_ios_keychain_for_credentials`, `avoid_shared_prefs_sensitive_data`); `require_provider_update_should_notify` (`require_notify_listeners`); `require_reduced_motion_support` (`avoid_motion_without_reduce`); `require_rtl_support` (`require_rtl_layout_support`, `require_directional_widgets`); `require_will_pop_scope` (`avoid_nested_navigators_misuse`); `use_specific_deprecation` (`require_deprecation_message`).
+- Not detectable from Dart source, or needing cross-file analysis: `avoid_screenshot_in_ci`, `avoid_semantics_in_animation`, `prefer_branch_io_or_firebase_links`, `prefer_builder_pattern`, `prefer_deactivate_for_cleanup`, `prefer_disk_cache_for_persistence`, `prefer_high_contrast_mode`, `prefer_isar_for_complex_queries`, `prefer_outlined_icons`, `prefer_part_over_import`, `prefer_show_hide`, `prefer_stale_while_revalidate`, `prefer_test_report`, `prefer_whitelist_validation`, `require_api_version_handling`, `require_auto_route_deep_link_config`, `require_connectivity_resume_check`, `require_dispose_verification_tests`, `require_firebase_offline_persistence`, `require_link_distinction`, `require_multi_factor`, `require_performance_test`, `require_permission_lifecycle_observer`, `require_sqflite_index_for_queries`, `require_stream_cancel_on_error`, `require_subscription_composite`, `require_switch_control`, `require_webview_user_agent`.
 
 ### Internal
 
+- An integrity test fails when a registered rule has an empty `runWithReporter`.
 - Language server tests share their session startup through `setUp`.
 
 ---
@@ -511,154 +521,6 @@ Many lint rules report fewer false positives, covering paths, caches, async guar
 - The locale parity test and `bad_translations.py` now fail on a leaked numbered translator prompt, a word or phrase repeated three times in a row, or a long value more than 2.5 times the English length; flagged entries are also pruned from the translation cache.
 - The same guards now also fail on 85 known invented phrases (`extension/scripts/i18n/invented_phrases.json`, each excused when the English justifies it) and on Chinese, Japanese or Korean text repeated back to back; the hand repairs live in `extension/scripts/i18n/invented_repairs/`.
 - Added behavioral tests for `require_copy_with_null_handling` and documented that it judges the `copyWith` declaration only, not callers or clear-by-empty conventions; detection is unchanged.
-
----
-
-## [17.9.1]
-
-Package Vibrancy is more accurate about which `dependency_overrides` entries are still needed, and now records in its log why a check was skipped instead of failing silently. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-9-1)
-
-### Fixed (Extension)
-
-- Package Vibrancy no longer flags a needed override as stale when the parent package's constraint line carries a trailing comment; skipped constraint reads are now logged. No action required.
-- The Package Vibrancy stale-override warning can now be dismissed for a deliberate override with a quick fix, "Suppress (override is intentional)", which adds `# saropa_lints:ignore stale-override` to the line. No action required.
-- Overrides whose check could not complete (dependency graph failed, or a parent package's pubspec was unreadable) now show as "Unverified" instead of "Stale", so they are never presented as safe to remove. Re-run the scan once the cause (named in the tooltip and log) is fixed.
-
----
-
-## [17.9.0]
-
-Package Vibrancy no longer rewrites `pubspec.lock` in FVM-pinned projects, now uses the project's pinned SDK and respects `saropaLints.enabled`; `avoid_screenshot_sensitive` reports fewer false positives and catches more real authentication and verification screens; and `prefer_test_find_by_key` is now opt-in. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-9-0)
-
-### Added
-
-- **Explain Last Vibrancy Skip**: when Package Vibrancy skips a pub query to protect `pubspec.lock`, a status-bar item now appears; clicking it (or running the command) shows which SDK was selected, where it came from, the project SDK version, and the rule that caused the skip, with a button to run `pub get` using the project SDK (`dart pub get` for pure-Dart projects, `flutter pub get` for Flutter projects, with an extra confirmation when the SDK would come from PATH). Multi-root workspaces list each skipped folder.
-
-### Fixed
-
-- Package Vibrancy no longer rewrites `pubspec.lock` with the wrong SDK. Its `dart pub outdated` / `dart pub deps` / `flutter` calls now use the workspace SDK (`dart.sdkPath`, `dart.flutterSdkPath`, or the FVM pin) instead of whatever is first on PATH, and a pub query is skipped when the SDK differs from the one that last resolved the project. The startup scan and the new-version watcher also respect `saropaLints.enabled: false`.
-- `avoid_screenshot_sensitive` matched sensitive words as substrings of class names (`pin` inside "mapping" or "shipping"); it now matches whole camelCase words, so only classes that name a screen, page, view or widget for payment, login, PIN and similar flows are reported. The debug/tooling exclusion is also whole-word now, so `viewer` no longer hides `ReviewerPaymentScreen`. State, ViewModel and controller classes are skipped, and a StatefulWidget is cleared when its `State` class applies `FLAG_SECURE`. It also now catches authentication, authorization, verification and passcode screens (for example `AuthenticationScreen`, `VerificationScreen`), which were missed before; no action required.
-
-### Changed
-
-- **`prefer_test_find_by_key` is now opt-in**: it moved from the Recommended tier to the stylistic (opt-in) set and left the `testing` rule pack, because it flagged every `find.byType()` and fixing it meant adding Keys to production widgets. Enable it explicitly in `diagnostics:` if the project wants key-based finders.
-
-### Internal
-
-- Vibrancy pub-guard strings are hand-translated in all 24 locales, and the stale `pubGuard.skipped` key (leaked machine-translation prompt text) is removed. No action required.
-- The locale audit (`generate_locales.py --fail-on-missing`, the publish gate) now reads the shipped catalogs: keys absent from a locale, leaked MT prompt text, repeat loops and wrong-script characters fail the gate, and coverage badges count them. About 340 corrupted catalog values across 20+ locales were hand-retranslated so the gate passes; new standalone `extension/scripts/i18n/check_locale_garbage.py`.
-
----
-
-## [17.8.0]
-
-Fewer false positives: over 20 rules no longer flag code that was already correct (cached notifiers, loop-disposed controllers, `InkWell` hover/focus, button busy spinners, projects without an `ios/` folder and more), the VS Code LSP server stops rewriting `pubspec.lock` in FVM-pinned projects, and published rule counts and the Vietnamese comparison label are fixed. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-8-0)
-
-### Changed
-
-- Rule-count claims in the README, extension README, extension manifest strings, translated catalogs, welcome panel fallback, About pages, Professional Services page and every migration guide now say "2350+" instead of a mix of 1400+, 1500+, 2100+ and 2300+; no action required.
-
-### Internal
-
-- New `scripts/checks/check_report_attribution.py` proves a reported diagnostic is a saropa_lints rule before a bug is filed or fixed; `bugs/ISSUE_REPORT_GUIDE.md` now routes Dart SDK diagnostics upstream and asks reporters to retest on the latest release.
-
-### Added
-
-- New rule `prefer_generated_data_classes` (Professional, INFO): in projects that depend on dart_mappable, freezed or json_serializable, flags a class that hand-writes `copyWith`, `==` together with `hashCode`, or `toJson`/`fromJson` using two or more string keys. Classes annotated `@MappableClass`, `@freezed`, `@unfreezed` or `@JsonSerializable`, classes using a generated mixin, and abstract classes are skipped; `toString` alone does not trigger it. Reported in #415.
-- VS Code: **Saropa Lints: Scan with Latest Engine (Older Dart Projects)** runs the newest scan engine under a newer Dart SDK (PATH `dart`, or `saropaLints.externalEngine.dartSdkPath`) against a project pinned below Dart 3.11, and lists the findings in the Problems panel. It also appears as a **Scan with latest engine** row in the sidebar Actions list, shown only when the project's Dart SDK is below 3.11. The first run asks before installing the engine globally; the project's `pubspec.yaml` and SDK pin are untouched. New guide: `doc/guides/older_dart_sdks.md`.
-
-### Fixed
-
-- VS Code: the LSP server never started because the extension passed `--no-pub` to `dart run`, an option Dart 3.8 and 3.14 both reject. It now launches `bin/lsp_server.dart` directly against the project's `package_config.json`, which also avoids any implicit `pub get`.
-- VS Code: the LSP server no longer crash-loops five times when the project's locked `saropa_lints` is older than 15.2.10 (no `bin/lsp_server.dart`, e.g. 4.15.1); the extension skips the spawn and shows one warning naming the installed version, the minimum, the exact `pubspec.yaml` edit (or the Dart SDK upgrade needed first when the project is below Dart 3.9), and an **Open pubspec.yaml** button.
-- `avoid_skipped_tests` no longer flags a `skip:` driven by `bool.fromEnvironment` / `String.fromEnvironment` / `Platform.environment` (directly or via a variable initialized from one), since that is an opt-in gate; `skip: true` and string reasons are still reported; no action required.
-- VS Code: **Run analysis** in the sidebar now restarts the Dart analysis server, shows scan progress with a Cancel button, and refreshes the views and status bar with the issue count; previously it only re-copied existing diagnostics and showed nothing when issues were found.
-- VS Code: the LSP server now launches with the workspace's pinned Dart SDK (`dart.sdkPath`, `dart.flutterSdkPath`, or `.fvm/flutter_sdk`, falling back to PATH) and runs with `--no-pub`, so it no longer rewrites `pubspec.lock` or `package_config.json` in FVM-pinned projects.
-- VS Code: the Package Vibrancy `sdk-constraint` warning on `pubspec.yaml` can now be silenced with `# saropa_lints:ignore sdk-constraint` on the `sdk:`/`flutter:` line or the line above, or via the new "Suppress (intentional old SDK)" quick fix, for projects that deliberately pin an old SDK. A `# saropa_lints:ignore-file` comment (optionally followed by codes) now silences those codes for a whole `pubspec.yaml`.
-- `avoid_change_notifier_in_widget` no longer flags a notifier created with `_field ??= Notifier()` inside `build()`, since it is cached in a State field; no action required.
-- `avoid_ios_hardcoded_status_bar` no longer flags `SizedBox(height: 20/44/47/59)` used as spacing or a fixed row height inside a `children` list; no action required.
-- `avoid_keyboard_overlap` no longer flags a TextField inside a widget that returns a bare Column/Row with no Scaffold of its own, because the scroll view is owned by the hosting page; no action required.
-- `avoid_undisposed_instances` no longer flags controllers disposed by a `for (final c in [_a, _b]) c.dispose();` loop in `dispose()`; no action required.
-- Hover, focus, cursor, refresh-indicator, scroll-controller, intrinsic-dimensions and gesture-behavior lints no longer fire on map-marker or `Semantics(button: true)` tap targets, non-scrolling or dialog/popup lists, or stretch Columns whose width is already bounded; no action required.
-- `prefer_abstraction_injection` no longer flags factory-function parameters such as `Dio Function()? dioFactory`, since the closure is the injection seam; no action required.
-- `prefer_number_format` no longer flags `DateTime` day/hour/minute/month/weekday values in text, since they never need locale grouping; no action required.
-- `prefer_positioned_directional` no longer flags `Positioned` whose `left`/`right` derive from Offset `.dx`/`.dy` geometry (absolute canvas layouts); no action required.
-- `prefer_scalable_text` no longer flags a literal `TextStyle(fontSize:)`, since Flutter scales it by default; it now reports only `Text` or `RichText` that disables scaling (`TextScaler.noScaling` or `textScaleFactor: 1`); no action required.
-- `prefer_skeleton_over_spinner` no longer flags a progress indicator used as a button's busy icon (`icon:`, `child:` or `label:` of a `*Button` widget); spinners outside buttons are still reported; no action required.
-- `prefer_static_method` no longer flags instance methods that read only bare `final` instance fields (for example immutable value classes); no action required.
-- `require_copy_with_null_handling` no longer flags a `copyWith` that clears a nullable field through a boolean flag such as `noExtra` or `clearExtra`; no action required.
-- `require_hover_states`, `prefer_cursor_for_buttons` and `require_focus_indicator` no longer flag `InkWell`/`InkResponse`, which already provide hover, focus and click cursor; only `GestureDetector` is reported; no action required.
-- `require_ios_multitasking_support` no longer fires in projects with no `ios/` directory (for example Android/Windows-only apps); no action required.
-- `require_semantic_label_icons` no longer flags decorative icons passed as `icon:`, `prefixIcon:`, `suffixIcon:` or `leading:` to a widget that already has a text label (`ButtonSegment`, `FilledButton.icon`, `InputDecoration.labelText`); no action required.
-- `require_text_overflow_handling` no longer flags dynamic `Text` used as the `title`/`subtitle` of ListTile-family widgets or as the direct child of `Expanded`/`Flexible`, since those slots already wrap and bound width; no action required.
-- The Vietnamese label under the package count in the comparison view no longer reads "so sánh trong khi so sánh." and now reads "đang so sánh"; no action required.
-
----
-
-## [17.7.0]
-
-Scanning now uses your computer's cores while staying careful with its memory: large projects scan several times faster, the VS Code whole-project scan finishes in about a minute instead of tens of minutes, and a scan that would strain your machine slows itself down — and tells you how to fix it — instead of freezing it. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-7-0)
-
-### Added
-
-- `scan` runs in parallel by default (`--jobs <n|auto|off>`), sized from your CPUs, free memory and container limits, so large scans finish sooner on CI and desktops alike — use `--jobs 1` for the old serial behavior.
-- `scan` watches its own memory (`--max-memory-mb`), sheds workers under pressure, and stops early with exit code 3 rather than risk the machine — a gate can no longer pass on a partial scan.
-- `scan` recovers from a file that hangs a worker (`--chunk-timeout`), skips and names it, and reports slow files (`--slow-file-ms`) so you can see what makes a scan slow.
-- `scan --progress plain` prints a status line every 15 seconds, which is readable in CI logs; the GitHub Action gained `jobs` and `max-memory-mb` inputs.
-- VS Code: **Scan Whole Project for Issues** now defaults to a fast parallel scan (`saropaLints.scanOnSave.baselineMode`) and offers the type-aware deep scan afterwards with a time and memory estimate; no action required.
-- VS Code: **Saropa Lints: Scan Performance and Memory Settings…** shows what each profile (`gentle`, `balanced`, `fast`) would do on your machine and recommends one; fine-tune with `saropaLints.scan.maxWorkers` and `saropaLints.scan.maxMemoryMb`.
-- `scan --max-issues <n>` (also `SAROPA_LINTS_MAX`) sets how many non-error issues are reported; the default is now unlimited so reports and `--fail-on-count` thresholds are complete, and errors are never capped — pass `--max-issues 500` to restore the old cutoff.
-- A new `max_rss_mb` key in `analysis_options_custom.yaml` sets the live analyzer plugin's hard memory cap without needing an environment variable; `SAROPA_LINTS_MAX_RSS_MB` still overrides it.
-- VS Code: choosing the gentle profile (or opening a project on a small computer with no limits set) offers a one-click, machine-sized memory limit and graceful rule shedding for live analysis, then offers to restart the analysis server.
-- VS Code: `saropaLints.scan.maxIssues` controls the issue cap for whole-project and on-save scans (default unlimited).
-- VS Code: when free memory is low, the multi-GB type-aware scan is skipped or paused with a notification offering one-click fixes (use the fast scan, turn off type resolution, resume, or open settings) instead of starting on a struggling computer.
-
-### Changed
-
-- The scan CLI and VS Code scan daemon no longer silently drop non-error issues beyond 500, which previously made reports and count-based CI thresholds incomplete; the analyzer plugin keeps its 500-issue Problems-tab default.
-- VS Code scan processes now run at reduced CPU priority (`saropaLints.scan.lowPriority`, on by default) so typing stays smooth during a scan; no action required.
-- A fast whole-project scan no longer overwrites findings from files that were already scanned with type resolution; no action required.
-
-### Internal
-
-- New locale strings (`scanResources.*`) ship in English in every locale until the translation pipeline is run; they are allowlisted in `english_allowed.json`.
-
----
-
-## [17.6.0]
-
-The extension's rating prompts, welcome panel, scan progress message and several other strings now read natively in all 24 supported languages instead of falling back to English. Eleven false positives are also fixed. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-6-0)
-
-### Fixed
-
-- `avoid_context_after_navigation` no longer reports the awaited navigator call itself (e.g. `await Navigator.maybePop(context)`). The `context` argument is evaluated before the await, so only uses after the await are checked.
-- `avoid_gesture_only_interactions` no longer flags a GestureDetector when an ancestor `Semantics` supplies `onTap`/`onLongPress`, or when it is an opaque `SizedBox`/`ColoredBox` hit region with nothing to focus.
-- `avoid_variable_shadowing` no longer reports Dart 3 wildcard `_` locals, loop variables or parameters.
-- `require_ios_accessibility_large_text` no longer flags a literal `TextStyle(fontSize:)` consumed by `Text`/`RichText` (ambient `TextScaler`) or a `TextPainter` with a `textScaler:`. It still reports bare styles and consumers that pin scaling off (`TextScaler.noScaling`, `textScaleFactor: 1`).
-- `invalid_field_name` no longer reports contextual keywords (e.g. `when`) used as record field names; only reserved words are flagged.
-- `prefer_static_method` no longer flags a state-free method that other code in the library calls through an instance receiver (`widget.button.buildTile()`). Making it static would break those callers.
-- `avoid_motion_without_reduce` no longer reports animated widgets whose duration (or enclosing class) is gated through a project reduce-motion helper such as `isMotionReduced`, or that use `Duration.zero`.
-- `avoid_public_members_in_states` no longer flags `@override` members that implement a user-defined mixin or base-class contract.
-- `prefer_stream_distinct` no longer fires when the `listen` callback ignores its event parameter (`(_) => ...` or an unused parameter).
-- `require_permission_manifest_android` now reads the project's AndroidManifest.xml. It no longer reports `permission_handler` imports when the manifest already declares permissions or when there is no manifest to check.
-- `avoid_implicitly_nullable_extension_types` now reports only extension types with a nullable or bare-type-parameter representation. Non-nullable representations (`int`, `List<T>`) are no longer flagged.
-- `avoid_public_members_in_states` now exempts an `@override` only when it comes from a mixin or an SDK/Flutter type, and again reports overrides of app-defined State base classes. It also now checks transitive State subclasses.
-- `avoid_gesture_only_interactions` ignores `Semantics(onTap: null)` and no longer accepts a distant page-level `Semantics`; only a near ancestor counts.
-- `avoid_motion_without_reduce` matches reduce-motion helper names on identifier boundaries, so `unreducedMotionDuration` no longer counts as a guard.
-- `require_ios_accessibility_large_text` treats `TextScaler.linear(1)` and `textScaleFactor: 1.0` as pinned scaling.
-- `avoid_implicitly_nullable_extension_types` also flags `dynamic` and `Null` representation types.
-- `require_permission_manifest_android` also reads debug/profile manifests, ignores commented-out `<uses-permission>` entries, and looks up the manifest only once a `permission_handler` import is seen. Flutter's default debug manifest declares INTERNET, so the reminder is now silent for default projects.
-- `prefer_static_method` now also treats cascade calls, tear-offs and `this.m()` as instance use, with one pass per file instead of one per method.
-
-### Changed
-
-- Added hand-written translations for the rate-and-feedback prompts, "What's New" panel, workspace scan progress and roughly 100 smaller strings across the translated locales. They have not had native-speaker review.
-
-### Internal
-
-- Scan tests (`git_changed_files_test`, `scan_analyzer_exclude_test`) now compare separator-neutral paths on Windows; the anti-pattern `.contains()` guard is satisfied by the iOS large-text rule.
-- Fixed `ScanRunner.runResolved` silently skipping explicitly requested files that the project's `analyzer: exclude:` removes, which broke the resolved-superset-of-syntactic invariant. Also normalized the path in `_createContextUnit` so mixed-separator targets no longer throw "Path must be normalized" on Windows, and made the git-changed-files and analyzer-exclude tests separator-neutral.
-- i18n dictionaries: technical labels (pubspec/plugin-route version sources, RSS/heap readout, `WASM`, `GitHub Actions CI`, `N/A`, `UPDATE`) are now passthroughs in every locale, and `dev` is a cognate in the nine locales that kept it. Hand translations live in `extension/scripts/i18n/manual_translations.py` and `manual_translations_gaps.py`.
 
 ---
 

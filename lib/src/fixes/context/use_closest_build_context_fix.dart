@@ -1,6 +1,7 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/source/source_range.dart';
 
 import '../../native/saropa_fix.dart';
@@ -11,7 +12,9 @@ import '../../rules/core/context_rules.dart';
 ///
 /// A named builder parameter replaces the reference. A wildcard parameter
 /// (`_`) has no name to refer to, so it is renamed to `context`, which shadows
-/// the outer one and repairs every such reference in the builder at once.
+/// the outer one and repairs every such reference in the builder at once. The
+/// rename is withheld when it would also rebind a read the rule did not report,
+/// such as a `context.mounted` check.
 class UseClosestBuildContextFix extends SaropaFixProducer {
   UseClosestBuildContextFix({required super.context});
 
@@ -44,6 +47,8 @@ class UseClosestBuildContextFix extends SaropaFixProducer {
     if (_isShadowed(reference, closest, newName)) return;
     // Renaming a wildcard must not collide with a sibling parameter.
     if (isWildcard && _declares(closest, newName)) return;
+    // The rename rebinds every read of the name, including exempt ones.
+    if (isWildcard && _capturesUnreported(closest, newName)) return;
 
     await builder.addDartFileEdit(file, (edit) {
       if (isWildcard) {
@@ -85,8 +90,38 @@ class UseClosestBuildContextFix extends SaropaFixProducer {
     return false;
   }
 
+  /// True when naming [closest]'s parameter [name] would change what a read
+  /// the rule did not report refers to.
+  bool _capturesUnreported(FunctionExpression closest, String name) {
+    final reads = _NameReadCollector(name);
+    closest.body.accept(reads);
+    return reads.found.any((SimpleIdentifier read) {
+      // A nested declaration of the same name keeps its own binding.
+      if (_isShadowed(read, closest, name)) return false;
+      final Expression? outer = outerContextReference(read);
+      return outer == null || closestBuilderFor(outer) == null;
+    });
+  }
+
   /// True when [function] has a parameter called [name].
   bool _declares(FunctionExpression function, String name) =>
       function.parameters?.parameters.any((p) => p.name?.lexeme == name) ??
       false;
+}
+
+/// Collects unqualified reads of one name; `a.name` is unaffected by a rename.
+class _NameReadCollector extends RecursiveAstVisitor<void> {
+  _NameReadCollector(this.name);
+
+  final String name;
+  final List<SimpleIdentifier> found = <SimpleIdentifier>[];
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.name != name || node.inDeclarationContext()) return;
+    final AstNode? parent = node.parent;
+    if (parent is PropertyAccess && parent.propertyName == node) return;
+    if (parent is PrefixedIdentifier && parent.identifier == node) return;
+    found.add(node);
+  }
 }

@@ -168,6 +168,36 @@ bool _isOverlayOpener(MethodInvocation call) {
       _overlayWrapperName.hasMatch(method);
 }
 
+/// Route classes whose builder is mounted under the navigator rather than
+/// under the widget that created the route.
+const Set<String> _modalRouteNames = <String>{
+  ..._pageRouteNames,
+  'DialogRoute',
+  'CupertinoDialogRoute',
+  'RawDialogRoute',
+  'ModalBottomSheetRoute',
+  'CupertinoModalPopupRoute',
+};
+
+/// True when [function] is a builder passed to an overlay opener
+/// (`showDialog`, `showModalBottomSheet`, project wrappers) or to a route.
+///
+/// Why: such a builder's context sits under the navigator, so inherited
+/// widgets visible to the caller's context can be invisible to it.
+bool isModalRouteBuilder(FunctionExpression function) {
+  final AstNode? parent = function.parent;
+  final AstNode? list = parent is NamedArgument ? parent.parent : parent;
+  if (list is! ArgumentList) return false;
+  final AstNode? call = list.parent;
+  if (call is InstanceCreationExpression) {
+    return _modalRouteNames.contains(call.constructorName.type.name.lexeme);
+  }
+  // Unresolved non-const route constructors parse as method invocations.
+  return call is MethodInvocation &&
+      (_isOverlayOpener(call) ||
+          _modalRouteNames.contains(call.methodName.name));
+}
+
 /// True when [node] is built inside a dialog, popup, menu or bottom sheet.
 ///
 /// Why: a list of local toggles in a dialog has nothing to pull-to-refresh

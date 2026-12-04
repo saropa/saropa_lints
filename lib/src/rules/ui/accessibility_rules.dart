@@ -700,7 +700,7 @@ class RequireTextScaleFactorAwarenessRule extends SaropaLintRule {
 
 /// Warns when GestureDetector is used without keyboard accessibility.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v7
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v7
 ///
 /// Touch gestures like tap, long press, etc. need keyboard equivalents
 /// for users who cannot use touch input.
@@ -795,7 +795,13 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
       // parent-chain walk alone cannot see.
       if (!hasKeyboardSupport &&
           (_hasSemanticsActionAncestor(node) ||
-              _isWrappedThroughLocals(node, _hasSemanticsActionAncestor) ||
+              // The walk resumes at each read of the local with the layers
+              // already crossed inside its initializer.
+              _isWrappedThroughLocals(
+                node,
+                (AstNode read, int layers) =>
+                    _hasSemanticsActionAncestor(read, initialLayers: layers),
+              ) ||
               _isInvisibleHitRegion(node))) {
         return;
       }
@@ -859,9 +865,12 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
     // Which `Semantics` actions count; narrowed by callers that must match a
     // specific gesture.
     Set<String> actions = const <String>{'onTap', 'onLongPress'},
+    // Layers already crossed below [start], when the walk resumes at a read
+    // of a local that holds the widget.
+    int initialLayers = 0,
   }) {
     AstNode? current = start.parent;
-    int layers = 0;
+    int layers = initialLayers;
     while (current != null) {
       if (current is FunctionExpression) return false;
       if (current is InstanceCreationExpression) {
@@ -929,16 +938,33 @@ class AvoidGestureOnlyInteractionsRule extends SaropaLintRule {
 /// ancestor of the detector, so both semantics rules reported it. Requiring
 /// EVERY read to be wrapped keeps the report when any path shows the bare
 /// widget.
+///
+/// [wraps] receives each read plus the widget layers already crossed between
+/// the original widget and that read, so a bounded ancestor walk can continue
+/// counting from where the initializer left off.
+///
+/// Bug fix: the layers inside the initializer (and any page boundary there)
+/// used to be forgotten at the local, so
+/// `final page = Scaffold(body: Column(children: [detector]));
+/// return Semantics(onTap: a, child: page);` was treated as if the Semantics
+/// wrapped the detector directly.
 bool _isWrappedThroughLocals(
   AstNode value,
-  bool Function(AstNode read) wraps, [
+  bool Function(AstNode read, int layers) wraps, [
   // Locals on the current path; stops `a = wrap(b); b = wrap(a)` recursion.
   Set<Element>? path,
+  // Widget layers crossed before [value] (from earlier locals on the path).
+  int layersBefore = 0,
 ]) {
   final VariableDeclaration? local = _localHolding(value);
   final Element? element = local?.declaredFragment?.element;
   // No element (unresolved run) or not stored in a local: nothing to follow.
   if (local == null || element == null) return false;
+  final int? inside = _layersInsideInitializer(value);
+  // A page boundary inside the initializer: no Semantics above the local
+  // describes this widget.
+  if (inside == null) return false;
+  final int layers = layersBefore + inside;
   final Set<Element> seen = path ?? <Element>{};
   if (!seen.add(element)) return false;
   final _LocalReadCollector collector = _LocalReadCollector(element);
@@ -947,11 +973,36 @@ bool _isWrappedThroughLocals(
       collector.reads.isNotEmpty &&
       collector.reads.every(
         (SimpleIdentifier read) =>
-            wraps(read) || _isWrappedThroughLocals(read, wraps, seen),
+            wraps(read, layers) ||
+            _isWrappedThroughLocals(read, wraps, seen, layers),
       );
   // Backtrack: two reads may legitimately flow into the same later local.
   seen.remove(element);
   return wrapped;
+}
+
+/// Widget layers between [value] and the root of the local initializer that
+/// holds it, or null when one of them is a page boundary
+/// ([AvoidGestureOnlyInteractionsRule._pageBoundaryWidgets]).
+///
+/// Why: these layers sit between the widget and any Semantics that wraps the
+/// local, exactly as they would if the initializer were written inline.
+int? _layersInsideInitializer(AstNode value) {
+  int layers = 0;
+  for (
+    AstNode? current = value.parent;
+    current != null && current is! VariableDeclaration;
+    current = current.parent
+  ) {
+    if (current is! InstanceCreationExpression) continue;
+    final String? name = current.constructorName.type.element?.name;
+    if (name != null &&
+        AvoidGestureOnlyInteractionsRule._pageBoundaryWidgets.contains(name)) {
+      return null;
+    }
+    layers++;
+  }
+  return layers;
 }
 
 /// The local variable whose initializer contains [value], or null. The climb
@@ -1914,7 +1965,7 @@ class _InteractiveChildVisitor extends RecursiveAstVisitor<void> {
 
 /// Warns when text uses fixed pixel sizes that don't scale with system settings.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
+/// Since: v1.7.2 | Updated: v17.15.1 | Rule version: v3
 ///
 /// Text should scale with system font size settings for users with visual
 /// impairments. Avoid fixed pixel sizes and let text scale naturally.
@@ -2091,7 +2142,7 @@ class _FinalLocalFinder extends RecursiveAstVisitor<void> {
 
 /// Warns when custom tap targets lack Semantics with button: true.
 ///
-/// Since: v1.7.2 | Updated: v4.13.0 | Rule version: v3
+/// Since: v1.7.2 | Updated: v17.15.1 | Rule version: v3
 ///
 /// GestureDetector and InkWell on non-button widgets are invisible to
 /// screen readers unless wrapped with Semantics indicating they're buttons.
@@ -2180,8 +2231,10 @@ class RequireButtonSemanticsRule extends SaropaLintRule {
       if (isTapAbsorberOnly(node.argumentList)) return;
 
       // Check if wrapped in Semantics, directly or through a local variable.
+      // The local path is bounded (layers, page boundaries) because a
+      // Semantics around a local page is not a label for each detector in it.
       if (_hasButtonSemanticsAncestor(node) ||
-          _isWrappedThroughLocals(node, _hasButtonSemanticsAncestor)) {
+          _isWrappedThroughLocals(node, _hasNearButtonSemantics)) {
         return;
       }
 
@@ -2214,6 +2267,48 @@ class RequireButtonSemanticsRule extends SaropaLintRule {
     return false;
   }
 
+  /// True when a `Semantics` stating `button` sits above the local read
+  /// [start] within the same layer budget and page boundaries as
+  /// [AvoidGestureOnlyInteractionsRule._hasSemanticsActionAncestor],
+  /// continuing from the [layers] already crossed inside the initializer.
+  ///
+  /// Bug fix: the through-local path reused the unbounded walk, so a
+  /// `Semantics(button: true)` around a local holding a whole page silenced
+  /// every detector on that page.
+  static bool _hasNearButtonSemantics(AstNode start, int layers) {
+    int crossed = layers;
+    for (
+      AstNode? current = start.parent;
+      current != null &&
+          current is! MethodDeclaration &&
+          current is! FunctionDeclaration;
+      current = current.parent
+    ) {
+      // A builder closure: the Semantics above it does not wrap each child.
+      if (current is FunctionExpression) return false;
+      if (current is! InstanceCreationExpression) continue;
+      if (crossed >
+          AvoidGestureOnlyInteractionsRule._maxSemanticsAncestorLayers) {
+        return false;
+      }
+      final String? name = current.constructorName.type.element?.name;
+      if (name == 'Semantics' &&
+          current.argumentList.arguments.any(
+            (Argument a) => a is NamedArgument && a.name.lexeme == 'button',
+          )) {
+        return true;
+      }
+      if (name != null &&
+          AvoidGestureOnlyInteractionsRule._pageBoundaryWidgets.contains(
+            name,
+          )) {
+        return false;
+      }
+      crossed++;
+    }
+    return false;
+  }
+
   /// True for `excludeFromSemantics: true` with `onLongPress` and no tap
   /// handler, where an outer `Semantics(onLongPress:)` re-exposes the action.
   /// All three are required: without the wrapper the exclusion hides the
@@ -2231,10 +2326,13 @@ class RequireButtonSemanticsRule extends SaropaLintRule {
       }
     }
     if (!excluded) return false;
-    bool exposesLongPress(AstNode start) =>
+    // Bounded like the gesture rule's walk; [layers] carries what the local's
+    // initializer already crossed.
+    bool exposesLongPress(AstNode start, [int layers = 0]) =>
         AvoidGestureOnlyInteractionsRule._hasSemanticsActionAncestor(
           start,
           actions: const <String>{'onLongPress'},
+          initialLayers: layers,
         );
     return exposesLongPress(node) ||
         _isWrappedThroughLocals(node, exposesLongPress);
@@ -3368,7 +3466,7 @@ class PreferMergeSemanticsRule extends SaropaLintRule {
 
 /// Warns when interactive widget lacks visible focus styling.
 ///
-/// Since: v2.0.0 | Updated: v4.13.0 | Rule version: v5
+/// Since: v2.0.0 | Updated: v17.15.1 | Rule version: v5
 ///
 /// Keyboard users need visible focus indicators to know which element
 /// is currently focused. Use Focus widget with visual feedback.
@@ -3732,7 +3830,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v17.11.0 | Rule version: v4
+/// Since: v2.0.0 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3897,6 +3995,13 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       }
       return false;
     }
+    // FP fix: a bool flag named just `reduce` (`if (reduce) return child;`)
+    // was not credited, because the shared pattern needs `Motion` in the
+    // name. Accepted only here, in the early-exit condition, and only as a
+    // bool variable or property read: `list.reduce(...)` is the Iterable
+    // method, and adding `reduce` to the shared pattern would make every
+    // declaration that calls `Iterable.reduce` look motion-aware.
+    if (_isBareReduceFlag(condition)) return true;
     // Only a name that reads as the preference itself.
     final String? name = switch (condition) {
       SimpleIdentifier() => condition.name,
@@ -3906,6 +4011,21 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       _ => null,
     };
     return name != null && reducedMotionPreferencePattern.hasMatch(name);
+  }
+
+  /// True for a `bool` read named exactly `reduce`: a variable/parameter, or
+  /// a property such as `widget.reduce`. Method calls are excluded (the
+  /// `Iterable.reduce` method), and the static type must be `bool` so an
+  /// unrelated field that happens to be named `reduce` does not qualify.
+  static bool _isBareReduceFlag(Expression condition) {
+    final String? name = switch (condition) {
+      SimpleIdentifier() => condition.name,
+      PrefixedIdentifier() => condition.identifier.name,
+      PropertyAccess() => condition.propertyName.name,
+      _ => null,
+    };
+    if (name != 'reduce') return false;
+    return condition.staticType?.isDartCoreBool ?? false;
   }
 
   /// True when both expressions read the same variable or property
@@ -5516,335 +5636,4 @@ class PreferSemanticsSortRule extends SaropaLintRule {
       }
     });
   }
-}
-
-// =============================================================================
-// require_focus_order
-// =============================================================================
-
-class RequireFocusOrderRule extends SaropaLintRule {
-  RequireFocusOrderRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_focus_order',
-    '[require_focus_order] Consider focusOrder for keyboard and screen reader navigation.',
-    correctionMessage:
-        'Set focusOrder on FocusNode or use FocusTraversalOrder.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// require_heading_hierarchy
-// =============================================================================
-
-class RequireHeadingHierarchyRule extends SaropaLintRule {
-  RequireHeadingHierarchyRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_heading_hierarchy',
-    '[require_heading_hierarchy] Use semantic heading levels for screen readers.',
-    correctionMessage: 'Set header: true and headerLevel (1–6) on Semantics.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// require_reduced_motion_support
-// =============================================================================
-
-class RequireReducedMotionSupportRule extends SaropaLintRule {
-  RequireReducedMotionSupportRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_reduced_motion_support',
-    '[require_reduced_motion_support] Respect MediaQuery.reducedMotion.',
-    correctionMessage:
-        'Check reducedMotion and shorten or disable animations when set.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// avoid_semantics_in_animation
-// =============================================================================
-
-class AvoidSemanticsInAnimationRule extends SaropaLintRule {
-  AvoidSemanticsInAnimationRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'avoid_semantics_in_animation',
-    '[avoid_semantics_in_animation] Avoid semantics that change during animation; can confuse screen readers.',
-    correctionMessage:
-        'Exclude semantics from animated subtree or announce after animation.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// prefer_announce_for_changes
-// =============================================================================
-
-class PreferAnnounceForChangesRule extends SaropaLintRule {
-  PreferAnnounceForChangesRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_announce_for_changes',
-    '[prefer_announce_for_changes] Announce live region changes for screen readers.',
-    correctionMessage:
-        'Use Semantics(liveRegion: true) or SemanticsService.announce.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// prefer_show_hide
-// =============================================================================
-
-class PreferShowHideRule extends SaropaLintRule {
-  PreferShowHideRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_show_hide',
-    '[prefer_show_hide] Prefer semantics show/hide for conditional content for screen readers.',
-    correctionMessage:
-        'Use Semantics(visible: false) or ExcludeSemantics when hiding.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// require_link_distinction
-// =============================================================================
-
-class RequireLinkDistinctionRule extends SaropaLintRule {
-  RequireLinkDistinctionRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_link_distinction',
-    '[require_link_distinction] Links should be distinguishable (e.g. underline, role).',
-    correctionMessage:
-        'Use link role and visible link styling for accessibility.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// require_switch_control
-// =============================================================================
-
-class RequireSwitchControlRule extends SaropaLintRule {
-  RequireSwitchControlRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_switch_control',
-    '[require_switch_control] Support switch control / external input for key actions.',
-    correctionMessage:
-        'Ensure focus order and activation work with switch control.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// prefer_external_keyboard
-// =============================================================================
-
-class PreferExternalKeyboardRule extends SaropaLintRule {
-  PreferExternalKeyboardRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'a11y', 'accessibility', 'flutter'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_external_keyboard',
-    '[prefer_external_keyboard] Support external keyboard navigation and shortcuts.',
-    correctionMessage: 'Use Shortcuts and Focus widgets for keyboard users.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }

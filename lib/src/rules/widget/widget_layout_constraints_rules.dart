@@ -135,31 +135,60 @@ class _PaddingMisuseVisitor extends RecursiveAstVisitor<void> {
     'onPressed',
   };
 
-  /// True when [node] is built inside the `child:` of a tappable widget.
+  /// Number of `child:` slots checked on the way up: the tap target's own
+  /// `child:` plus the slots of at most TWO single-child wrappers between the
+  /// Padding and the tap target. The loop gives up once this many slots were
+  /// checked, so a third wrapper puts the tap target out of reach. Beyond
+  /// that the padding no longer shapes the hit area in any way a reader would
+  /// associate with the tap target.
+  static const int _maxChildHops = 3;
+
+  /// True when [node] is built inside the `child:` of a tappable widget,
+  /// reached only through single-child `child:` wrappers.
   ///
   /// Why: spacing inside a tap target enlarges the hit area and the ink, so it
   /// is real padding. Detected from the callback argument rather than a widget
   /// name, so project wrappers around InkWell and buttons count too.
+  ///
+  /// Bug fix: the walk used to climb to the method boundary, so a whole page
+  /// wrapped in a dismiss-keyboard `GestureDetector` exempted every Padding in
+  /// it. It now stops at the first slot that is not `child:` (a page `body:`,
+  /// a multi-child `children:` list, any other widget slot) and after
+  /// [_maxChildHops] `child:` slots, i.e. at most two wrappers in between.
   static bool _isInsideTapTarget(AstNode node) {
+    int hops = 0;
     for (
       AstNode? current = node.parent;
       current != null && current is! MethodDeclaration;
       current = current.parent
     ) {
-      if (current is! NamedArgument || current.name.lexeme != 'child') continue;
+      // A list or set literal means a multi-child parent (`children: [...]`):
+      // the padding spaces siblings, not a tap target's content.
+      if (current is ListLiteral || current is SetOrMapLiteral) return false;
+      if (current is! NamedArgument) continue;
+      // Any slot other than `child:` (`body:`, `home:`, `title:`) leaves the
+      // single-child chain.
+      if (current.name.lexeme != 'child') return false;
       final AstNode? list = current.parent;
-      if (list is! ArgumentList) continue;
-      final bool tappable = list.arguments.any(
-        (Argument a) =>
-            a is NamedArgument &&
-            _tapCallbacks.contains(a.name.lexeme) &&
-            // `onTap: null` can never be tapped.
-            a.argumentExpression is! NullLiteral,
-      );
-      if (tappable) return true;
+      if (list is! ArgumentList) return false;
+      if (_hasTapCallback(list)) return true;
+      // This slot's widget is a wrapper, not the tap target. Stop at the
+      // third wrapper: at most two may sit between the Padding and the target.
+      hops++;
+      if (hops >= _maxChildHops) return false;
     }
     return false;
   }
+
+  /// True when [list] passes a non-null tap callback, making its widget a tap
+  /// target.
+  static bool _hasTapCallback(ArgumentList list) => list.arguments.any(
+    (Argument a) =>
+        a is NamedArgument &&
+        _tapCallbacks.contains(a.name.lexeme) &&
+        // `onTap: null` can never be tapped.
+        a.argumentExpression is! NullLiteral,
+  );
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
@@ -2809,7 +2838,7 @@ class PreferFractionalSizingRule extends SaropaLintRule {
 
 /// Suggests LayoutBuilder for constraint-aware layout instead of MediaQuery sizing.
 ///
-/// Since: v4.13.0 | Rule version: v2
+/// Since: v4.13.0 | Updated: v17.15.1 | Rule version: v3
 ///
 /// Use `LayoutBuilder` when the goal is to size from the parent’s box
 /// constraints. `MediaQuery.of`/`sizeOf` **size** (via `.size.width` /
@@ -2871,7 +2900,7 @@ class PreferLayoutBuilderForConstraintsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_layout_builder_for_constraints',
-    '[prefer_layout_builder_for_constraints] Use LayoutBuilder for constraint-aware layout instead of MediaQuery for widget sizing. MediaQuery-based sizing rebuilds on any MediaQuery change.',
+    '[prefer_layout_builder_for_constraints] Use LayoutBuilder for constraint-aware layout instead of MediaQuery for widget sizing. MediaQuery-based sizing rebuilds on any MediaQuery change. {v3}',
     correctionMessage:
         'Consider LayoutBuilder with constraints.maxWidth/maxHeight for constraint-dependent sizing.',
     severity: DiagnosticSeverity.INFO,
@@ -3526,6 +3555,8 @@ class AvoidOpacityMisuseRule extends SaropaLintRule {
     return visitor.found;
   }
 
+  /// Value of a numeric literal (`0`, `1.0`), or null for anything else, so
+  /// the 0/1 opacity check compares values rather than source text.
   static num? _literalNumber(Expression expression) => switch (expression) {
     IntegerLiteral(:final int? value) => value,
     DoubleLiteral(:final double value) => value,
@@ -6418,9 +6449,3 @@ class _TextInputFinder extends RecursiveAstVisitor<void> {
     super.visitInstanceCreationExpression(node);
   }
 }
-
-// =============================================================================
-// prefer_flex_for_complex_layout
-// =============================================================================
-
-/// Prefer Flex (Row/Column) for complex layouts over nested containers.

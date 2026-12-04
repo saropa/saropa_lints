@@ -220,3 +220,16 @@ Widget _badInvertedGuard(Widget child) {
   // expect_lint: avoid_motion_without_reduce
   return AnimatedContainer(duration: Duration(milliseconds: 300));
 }
+
+// GOOD (FP regression): a bool flag named only `reduce` gates the animation.
+Widget _goodReduceFlag(bool reduce, Duration d, Widget child) {
+  if (reduce) return child;
+  return AnimatedContainer(duration: d);
+}
+
+// BAD: `Iterable.reduce` is a method, not the preference flag.
+Widget _badIterableReduce(List<bool> bits, Duration d, Widget child) {
+  if (bits.reduce((bool a, bool b) => a && b)) return child;
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedContainer(duration: d);
+}

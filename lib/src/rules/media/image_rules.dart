@@ -2068,39 +2068,6 @@ class AvoidCachedImageWebRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// require_image_memory_cache_limit
-// =============================================================================
-
-class RequireImageMemoryCacheLimitRule extends SaropaLintRule {
-  RequireImageMemoryCacheLimitRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'media'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  static const LintCode _code = LintCode(
-    'require_image_memory_cache_limit',
-    '[require_image_memory_cache_limit] Set PaintingBinding.instance.imageCache.maximumSize.',
-    correctionMessage: 'Limit image cache size to avoid OOM.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
 // avoid_unbounded_image_in_full_bleed_container
 // =============================================================================
 

@@ -72,7 +72,7 @@ plus Flutter-specific rules solid_lints doesn't attempt.
 
 ## Rule Mapping
 
-Coverage: 33 rules — 21 HAVE (63%), 3 PARTIAL, 9 TODO (27%)
+Coverage: 33 rules — 21 HAVE (64%), 4 PARTIAL (12%), 8 TODO (24%) of the
 current published rule set (33 rules as of this audit; verified directly against
 `github.com/solid-software/solid_lints` `lib/main.dart`, not just documentation).
 

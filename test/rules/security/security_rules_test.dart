@@ -589,8 +589,12 @@ class _LoginImpl extends SecureBase {
         },
       );
 
-      // Positive guard: genuinely sensitive screens must still be detected.
-      test('still flags genuinely sensitive screen class names', () {
+      // Positive guard: genuinely sensitive screen NAMES must still be
+      // recognized. For names that match only a weak word (settings, account,
+      // profile: `UserSettingsPage`, `SettingsScreen`, `AccountsPage`) this is
+      // the name half only; a diagnostic also needs sensitive content in the
+      // class, which the next test pins in both directions.
+      test('still recognizes genuinely sensitive screen class names', () {
         for (final String name in <String>[
           'PaymentScreen',
           '_bad1012_PaymentScreen',
@@ -620,6 +624,24 @@ class _LoginImpl extends SecureBase {
             reason: '$name must still be treated as a sensitive screen',
           );
         }
+      });
+
+      // A weak-word name is reported only with sensitive content: the same
+      // `AccountsPage` is silent as a plain list and reported once it shows
+      // a balance.
+      test('weak-word AccountsPage needs sensitive content to report', () {
+        const String plain = '''
+class AccountsPage extends StatelessWidget {
+  Widget build(BuildContext context) => Text(name);
+}
+''';
+        const String withBalance = '''
+class AccountsPage extends StatelessWidget {
+  Widget build(BuildContext context) => Text(account.balance);
+}
+''';
+        expect(reports(plain, 'AccountsPage'), isFalse);
+        expect(reports(withBalance, 'AccountsPage'), isTrue);
       });
 
       test(

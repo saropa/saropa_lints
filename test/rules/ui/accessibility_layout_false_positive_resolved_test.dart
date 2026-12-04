@@ -41,6 +41,8 @@ class GestureDetector extends Widget {
   final bool? excludeFromSemantics;
   final Object? child;
 }
+class Scaffold extends Widget { const Scaffold({Object? body}); }
+class Column extends Widget { const Column({List<Object>? children}); }
 class AnimatedSize extends Widget {
   const AnimatedSize({Duration? duration, Object? child});
 }
@@ -174,6 +176,52 @@ void main() {
       test('$name: unwrapped local is reported', () async {
         expect(await _count(create(), _fn('${detector}return detector;')), 1);
       });
+
+      // Regression: layers and page boundaries inside the initializer were
+      // forgotten at the local, so a Semantics around a whole local page
+      // silenced the detector deep inside it.
+      test('$name: Semantics around a local page is reported', () async {
+        expect(
+          await _count(
+            create(),
+            _fn(
+              'final page = Scaffold(body: Column(children: [GestureDetector('
+              'excludeFromSemantics: true, onLongPress: tap)]));\n'
+              'return Semantics(onLongPress: tap, button: true, child: page);',
+            ),
+          ),
+          1,
+        );
+      });
+
+      test('$name: local deeper than the layer budget is reported', () async {
+        expect(
+          await _count(
+            create(),
+            _fn(
+              'final deep = Semantics(child: Semantics(child: Semantics('
+              'child: Semantics(child: GestureDetector('
+              'excludeFromSemantics: true, onLongPress: tap)))));\n'
+              'return Semantics(onLongPress: tap, button: true, child: deep);',
+            ),
+          ),
+          1,
+        );
+      });
+
+      test('$name: one wrapper inside the local is silent', () async {
+        expect(
+          await _count(
+            create(),
+            _fn(
+              'final near = Semantics(child: GestureDetector('
+              'excludeFromSemantics: true, onLongPress: tap));\n'
+              'return Semantics(onLongPress: tap, button: true, child: near);',
+            ),
+          ),
+          0,
+        );
+      });
     }
 
     test('require_button_semantics: tap detector still needs button', () async {
@@ -213,6 +261,35 @@ void main() {
       'if (Motion.isMotionReduced()) { flag = false; }',
       'if (other == Duration.zero) return 0;',
       'if (flag) return 0;',
+    ]) {
+      test('reported after: $guard', () async => expect(await run(guard), 1));
+    }
+  });
+
+  // A flag named only `reduce` is credited in the early-exit condition, but
+  // only as a bool read: the Iterable `reduce` method and non-bool members
+  // named `reduce` must not silence the report.
+  group('avoid_motion_without_reduce - flag named reduce', () {
+    Future<int> run(String guard) => _count(
+      AvoidMotionWithoutReduceRule(),
+      'class Opts { const Opts(this.reduce); final bool reduce; }\n'
+      'Object f(Duration d, bool reduce, Opts o, List<bool> bits) {\n'
+      '  $guard\n  return AnimatedSize(duration: d);\n}',
+    );
+
+    for (final String guard in <String>[
+      'if (reduce) return 0;',
+      'if (o.reduce) { return 0; }',
+      'if (bits.isEmpty || reduce) return 0;',
+    ]) {
+      test('silent after: $guard', () async => expect(await run(guard), 0));
+    }
+
+    for (final String guard in <String>[
+      'if (!reduce) return 0;',
+      'if (reduce && bits.isEmpty) return 0;',
+      'if (bits.reduce((a, b) => a && b)) return 0;',
+      'if (reduce) { bits.clear(); }',
     ]) {
       test('reported after: $guard', () async => expect(await run(guard), 1));
     }
@@ -280,6 +357,34 @@ void main() {
     test('display helper is reported', () async {
       expect(await run('isoLabel'), 1);
     });
+
+    // Regression: `id` / `tag` matched as substrings, exempting display
+    // builders whose names merely contain those letters.
+    for (final String name in <String>[
+      'buildSidebar',
+      'providerLabel',
+      'validUntilText',
+      'stageLabel',
+    ]) {
+      test('$name (token only inside a word) is reported', () async {
+        expect(await run(name), 1);
+      });
+    }
+
+    // Regression: `userIDs` (all-caps run + plural s) split into `I`, `Ds`
+    // and lost its `id` token; `userIds` / `userID` pin the other spellings.
+    for (final String name in <String>[
+      'cacheKey',
+      'userIdText',
+      'day_tags',
+      'userIDs',
+      'userIds',
+      'userID',
+    ]) {
+      test('$name (whole key word) is silent', () async {
+        expect(await run(name), 0);
+      });
+    }
   });
 
   group('require_rtl_layout_support - fromLTRB', () {

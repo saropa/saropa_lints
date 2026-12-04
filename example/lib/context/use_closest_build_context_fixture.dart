@@ -26,15 +26,20 @@ Widget _badWildcard(BuildContext context) {
 }
 
 Widget _goodClosest(BuildContext context) {
-  return Builder(
-    builder: (innerContext) => Text('${Theme.of(innerContext)}'),
+  return Builder(builder: (innerContext) => Text('${Theme.of(innerContext)}'));
+}
+
+// GOOD: a dialog route is mounted under the navigator, so the outer context
+// can see providers the route's context cannot.
+Future<void> _goodModalRoute(BuildContext context) {
+  return showDialog(
+    context: context,
+    builder: (_) => Text('${Theme.of(context)}'),
   );
 }
 
 Widget _goodMounted(BuildContext context) {
-  return Builder(
-    builder: (innerContext) => Text('${context.mounted}'),
-  );
+  return Builder(builder: (innerContext) => Text('${context.mounted}'));
 }
 
 Widget _goodOutsideBuilder(BuildContext context) {

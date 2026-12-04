@@ -75,26 +75,6 @@ void main() {
       expect(rule.code.problemMessage.length, greaterThan(50));
       expect(rule.code.correctionMessage, isNotNull);
     });
-    test('PreferCompileTimeConfigRule', () {
-      final rule = PreferCompileTimeConfigRule();
-      expect(rule.code.lowerCaseName, 'prefer_compile_time_config');
-      expect(
-        rule.code.problemMessage,
-        contains('[prefer_compile_time_config]'),
-      );
-      expect(rule.code.problemMessage.length, greaterThan(50));
-      expect(rule.code.correctionMessage, isNotNull);
-    });
-    test('PreferFlavorConfigurationRule', () {
-      final rule = PreferFlavorConfigurationRule();
-      expect(rule.code.lowerCaseName, 'prefer_flavor_configuration');
-      expect(
-        rule.code.problemMessage,
-        contains('[prefer_flavor_configuration]'),
-      );
-      expect(rule.code.problemMessage.length, greaterThan(50));
-      expect(rule.code.correctionMessage, isNotNull);
-    });
     test('PackageNamesRule', () {
       final rule = PackageNamesRule();
       expect(rule.code.lowerCaseName, 'pubspec_package_name_convention');

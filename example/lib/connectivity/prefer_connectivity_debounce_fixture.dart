@@ -1,11 +1,22 @@
 // ignore_for_file: unused_local_variable, unused_element, unused_field
-// ignore_for_file: depend_on_referenced_packages
+// ignore_for_file: depend_on_referenced_packages, uri_does_not_exist
+// ignore_for_file: undefined_identifier, undefined_function
 
 /// Fixture for `prefer_connectivity_debounce` lint rule.
+///
+/// The rule matches `Connectivity` by declaring package, which the example
+/// package does not depend on, so
+/// test/rules/network/prefer_connectivity_debounce_test.dart resolves this
+/// file against a stand-in `package:connectivity_plus`.
+library;
 
-import 'package:saropa_lints_example/flutter_mocks.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 
-class _BadState extends State<StatefulWidget> {
+class _State {
+  void setState(void Function() fn) {}
+}
+
+class _BadState extends _State {
   Object? _result;
 
   void start() {
@@ -17,7 +28,7 @@ class _BadState extends State<StatefulWidget> {
   }
 }
 
-class _GoodState extends State<StatefulWidget> {
+class _GoodState extends _State {
   Object? _result;
 
   void start() {

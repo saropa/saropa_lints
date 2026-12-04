@@ -18,6 +18,7 @@ import '../../async_context_utils.dart';
 import '../../fixes/context/use_closest_build_context_fix.dart';
 import '../../flutter_widget_utils.dart';
 import '../../saropa_lint_rule.dart';
+import '../../widget_ancestor_utils.dart';
 
 /// Warns when BuildContext is stored in a field.
 ///
@@ -1478,42 +1479,6 @@ class AvoidContextDependencyInCallbackRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// prefer_closest_context
-// =============================================================================
-
-/// Prefer using the closest BuildContext (e.g. from the widget that owns the action).
-class PreferClosestContextRule extends SaropaLintRule {
-  PreferClosestContextRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'dart-core'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  static const LintCode _code = LintCode(
-    'prefer_closest_context',
-    '[prefer_closest_context] Prefer the closest BuildContext to the '
-        'widget that needs it to avoid using a context that may be unmounted.',
-    correctionMessage:
-        'Use context from the widget that owns the action, or check mounted.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
 // require_context_in_build_descendants
 // =============================================================================
 
@@ -1720,12 +1685,15 @@ class RequireContextInBuildDescendantsRule extends SaropaLintRule {
 /// Since: v6.1.3 | Updated: v17.15.1 | Rule version: v2
 ///
 /// The context passed to a builder (`Builder`, `LayoutBuilder`,
-/// `StatefulBuilder`, `showDialog`, list item builders) is the closest one to
+/// `StatefulBuilder`, list item builders) is the closest one to
 /// the widgets being built. Using an outer parameter or `State.context`
 /// instead looks up inherited widgets from the wrong position and does not
 /// register a rebuild dependency for the builder.
 ///
-/// Not reported: `.mounted` checks, and nested non-builder closures that use
+/// Not reported: any use of an outer context inside a dialog, bottom sheet or
+/// route builder (the route is mounted under the navigator, so the outer
+/// context can see providers the route's context cannot), `.mounted` checks,
+/// and nested non-builder closures that use
 /// both contexts (the outer one is then a deliberate choice, such as showing a
 /// snack bar on the page after popping a dialog).
 ///
@@ -1832,20 +1800,29 @@ FunctionExpression? closestBuilderFor(Expression reference) {
   if (element == null || _isMountedRead(reference)) return null;
 
   final closures = <FunctionExpression>[];
+  FunctionExpression? closest;
   AstNode? current = reference.parent;
   while (current != null && current is! ClassMember) {
-    // The context belongs to this scope, so no builder lies in between.
-    if (_declaresParameter(current, element)) return null;
+    // The context belongs to this scope, so nothing further out matters.
+    if (_declaresParameter(current, element)) return closest;
     if (current is FunctionExpression) {
-      final FormalParameter? own = builderContextParameter(current);
-      if (own != null) {
-        return _usesBoth(closures, own) ? null : current;
+      // The read reaches out of a modal route, where swapping in any context
+      // from inside the route can break provider and theme lookups. The walk
+      // continues past the first builder so nested builders are covered too.
+      if (isModalRouteBuilder(current)) return null;
+      if (closest == null) {
+        final FormalParameter? own = builderContextParameter(current);
+        if (own == null) {
+          closures.add(current);
+        } else {
+          if (_usesBoth(closures, own)) return null;
+          closest = current;
+        }
       }
-      closures.add(current);
     }
     current = current.parent;
   }
-  return null;
+  return closest;
 }
 
 /// The BuildContext parameter of [function] when it is a widget builder: a

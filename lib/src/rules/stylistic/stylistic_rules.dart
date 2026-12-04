@@ -4922,7 +4922,7 @@ class AvoidSingleCascadeInExpressionStatementsRule extends SaropaLintRule {
 /// Adjacent string literals are merged at compile time and are the idiomatic Dart pattern.
 /// Use `'a' 'b'` instead of `'a' + 'b'`.
 ///
-/// Since: v6.0.8 | Rule version: v1
+/// Since: v6.0.8 | Updated: v17.15.1 | Rule version: v2
 ///
 /// **Bad:**
 /// ```dart
@@ -5328,7 +5328,7 @@ class DuplicateIgnoreRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'duplicate_ignore_comment',
-    '[duplicate_ignore_comment] The same diagnostic is listed more than once in this ignore comment.',
+    '[duplicate_ignore_comment] The same diagnostic is listed more than once in this ignore comment. {v2}',
     correctionMessage: 'Remove the duplicate diagnostic name from the comment.',
     severity: DiagnosticSeverity.WARNING,
   );
@@ -5521,7 +5521,7 @@ ExecutableElement? _lookupMemberForRedeclare(
 /// `// ignore:` / `// ignore_for_file:` should include an on-line explanation
 /// after the rule list (not only rule names).
 ///
-/// Since: v10.0.3 | Rule version: v1
+/// Since: v10.0.3 | Updated: v17.15.1 | Rule version: v2
 ///
 /// Complements [PreferCommentingAnalyzerIgnoresRule] (preceding comment) by
 /// requiring same-line rationale such as `-- reason` or trailing words.
@@ -5564,7 +5564,7 @@ class DocumentIgnoresRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'document_analyzer_ignore_rationale',
-    '[document_analyzer_ignore_rationale] Ignore directive lists only rule names with no explanation. Add a short rationale on the same line (for example after `--`) so future readers know why the ignore exists. {v1}',
+    '[document_analyzer_ignore_rationale] Ignore directive lists only rule names with no explanation. Add a short rationale on the same line (for example after `--`) so future readers know why the ignore exists. {v2}',
     correctionMessage:
         'Append an explanation on the same line, e.g. `// ignore: rule_name -- reason here`.',
     severity: DiagnosticSeverity.INFO,

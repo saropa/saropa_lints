@@ -1,6 +1,6 @@
 # BUG: `prefer_static_method` — extension members called on implicit this are not counted as instance use
 
-**Status: Partly fixed**
+**Status: Closed: partly fixed, remainder declined**
 
 Created: 2026-12-04
 Rule: `prefer_static_method`
@@ -92,3 +92,9 @@ Add each reproducer case to the rule fixture.
 Rule v6: bare use of an extension instance member, including `Enum.name`, counts as instance use. Regression tests: `test/rules/code_quality/batch_fp_fixes_2026_12_04_test.dart`.
 
 Still open: methods called through an instance only from other files. The rule scans one file; skipping every public method would drop real violations.
+
+---
+
+## Closing note (2026-12-04)
+
+Declined: methods called through an instance only from other files. The rule analyzes one file; skipping every public method would drop real violations, so the case keeps reporting.

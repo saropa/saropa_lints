@@ -3828,6 +3828,8 @@ class _LateFinalFieldInfo {
   final FieldDeclaration field;
 }
 
+/// Counts writes to the tracked late fields inside one member body and
+/// records which fields are written in a way that can run more than once.
 class _LateFinalAssignmentCounterVisitor extends RecursiveAstVisitor<void> {
   _LateFinalAssignmentCounterVisitor(this.counts);
 
@@ -3842,34 +3844,73 @@ class _LateFinalAssignmentCounterVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
-    final Expression left = node.leftHandSide;
-    String? fieldName;
-
-    if (left is SimpleIdentifier) {
-      fieldName = left.name;
-    } else if (left is PrefixedIdentifier) {
-      // this._field or _prefix._field
-      if (left.prefix.name == 'this') {
-        fieldName = left.identifier.name;
-      }
-    } else if (left is PropertyAccess) {
-      final Expression? target = left.target;
-      if (target is ThisExpression) {
-        fieldName = left.propertyName.name;
-      }
-    }
-
-    if (fieldName != null && counts.containsKey(fieldName)) {
-      counts[fieldName] = (counts[fieldName] ?? 0) + 1;
-      assignedFields.add(fieldName);
-      if (_canRepeat(node)) repeatedFields.add(fieldName);
-    }
-
+    _recordWrite(node.leftHandSide, node, node.writeElement);
     super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitPrefixExpression(PrefixExpression node) {
+    // Bug fix: `++_c` / `--_c` reassign the field but were not counted, so a
+    // field incremented elsewhere was still offered `late final`.
+    if (node.operator.type.isIncrementOperator) {
+      _recordWrite(node.operand, node, node.writeElement);
+    }
+    super.visitPrefixExpression(node);
+  }
+
+  @override
+  void visitPostfixExpression(PostfixExpression node) {
+    // Same bug fix as [visitPrefixExpression] for `_c++` / `_c--`.
+    if (node.operator.type.isIncrementOperator) {
+      _recordWrite(node.operand, node, node.writeElement);
+    }
+    super.visitPostfixExpression(node);
+  }
+
+  /// Counts a write of [target] (made by [write]) when it targets one of the
+  /// tracked late fields.
+  ///
+  /// Only `_c = v` and `this._c = v` are "plain" first assignments. Every
+  /// other write form (`++`/`--`, a cascade `this.._c = v`, another
+  /// instance's `o._c = v`) is counted AND marked repeatable: those are the
+  /// shapes that previously went uncounted, and none of them is a one-time
+  /// initialization the `late final` fix could rely on.
+  void _recordWrite(Expression target, AstNode write, Element? element) {
+    final String? fieldName = _writtenName(target, element);
+    if (fieldName == null || !counts.containsKey(fieldName)) return;
+    counts[fieldName] = (counts[fieldName] ?? 0) + 1;
+    assignedFields.add(fieldName);
+    final bool isPlain =
+        write is AssignmentExpression &&
+        (target is SimpleIdentifier ||
+            (target is PropertyAccess && target.target is ThisExpression));
+    if (!isPlain || _canRepeat(write)) repeatedFields.add(fieldName);
+  }
+
+  /// The field name [target] writes, preferring the resolved [element]: a
+  /// setter or field reports its variable's name, a local of the same name
+  /// reports nothing. Unresolved code falls back to the syntactic member
+  /// name of `_c`, `this._c`, `o._c` or the cascade section `.._c`.
+  static String? _writtenName(Expression target, Element? element) {
+    if (element is SetterElement) return element.variable.name;
+    if (element is FieldElement) return element.name;
+    // A resolved non-field write (a local or parameter that shadows the
+    // field) never touches the field.
+    if (element != null) return null;
+    return switch (target) {
+      SimpleIdentifier() => target.name,
+      PrefixedIdentifier() => target.identifier.name,
+      PropertyAccess() => target.propertyName.name,
+      _ => null,
+    };
   }
 }
 
 /// True when a loop or closure sits between [node] and its class member.
+///
+/// Why: a write there can execute many times even when the member itself
+/// runs once (an `initState` loop, a listener registered in a constructor),
+/// and `late final` would then throw LateInitializationError.
 bool _canRepeat(AstNode node) {
   AstNode? current = node.parent;
   while (current != null && current is! ClassMember) {

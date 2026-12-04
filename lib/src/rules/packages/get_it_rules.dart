@@ -488,37 +488,3 @@ class PreferInjectablePackageRule extends SaropaLintRule {
     });
   }
 }
-
-// =============================================================================
-// require_getit_dispose_registration
-// =============================================================================
-
-/// Suggests disposing GetIt registrations in tests or on app shutdown.
-class RequireGetitDisposeRegistrationRule extends SaropaLintRule {
-  RequireGetitDisposeRegistrationRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'packages'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  static const LintCode _code = LintCode(
-    'require_getit_dispose_registration',
-    '[require_getit_dispose_registration] Dispose GetIt in tests or on shutdown to avoid leaks.',
-    correctionMessage: 'Call getIt.reset() in tearDown or when app exits.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}

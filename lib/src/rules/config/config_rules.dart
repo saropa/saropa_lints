@@ -873,85 +873,6 @@ class PreferSemverVersionRule extends SaropaLintRule {
 }
 
 // =============================================================================
-// prefer_compile_time_config
-// =============================================================================
-
-/// Prefer compile-time configuration (e.g. --dart-define) over runtime-only config.
-class PreferCompileTimeConfigRule extends SaropaLintRule {
-  PreferCompileTimeConfigRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'config'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'prefer_compile_time_config',
-    '[prefer_compile_time_config] Prefer compile-time configuration '
-        '(String.fromEnvironment, --dart-define) for environment-specific '
-        'values so they can be tree-shaken and validated at build time.',
-    correctionMessage:
-        'Use String.fromEnvironment or --dart-define for config where possible.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
-// prefer_flavor_configuration
-// =============================================================================
-
-/// Prefer flavor-based configuration for multi-environment apps.
-class PreferFlavorConfigurationRule extends SaropaLintRule {
-  PreferFlavorConfigurationRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'config'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => false;
-
-  static const LintCode _code = LintCode(
-    'prefer_flavor_configuration',
-    '[prefer_flavor_configuration] Prefer flavor-based configuration '
-        '(dev/staging/prod) for environment-specific builds.',
-    correctionMessage:
-        'Use flavors or build flavors to switch config per build.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
-// =============================================================================
 // require_config_validation
 // =============================================================================
 
@@ -1082,6 +1003,13 @@ class _ConfigUsageVisitor extends RecursiveAstVisitor<void> {
     'clamp',
   };
 
+  /// Methods whose arguments are being tested (`Uri.tryParse(url)`,
+  /// `pattern.hasMatch(url)`); the receiver is the parser, not the value.
+  static const Set<String> _argumentCheckingMethods = <String>{
+    'tryParse',
+    'hasMatch',
+  };
+
   static const Set<String> _comparisons = <String>{
     '==',
     '!=',
@@ -1198,7 +1126,8 @@ class _ConfigUsageVisitor extends RecursiveAstVisitor<void> {
       for (final Argument arg in node.argumentList.arguments) {
         _markChecked(arg.argumentExpression);
       }
-    } else if (_validatorName.hasMatch(method)) {
+    } else if (_argumentCheckingMethods.contains(method) ||
+        _validatorName.hasMatch(method)) {
       for (final Argument arg in node.argumentList.arguments) {
         _markChecked(arg.argumentExpression);
       }

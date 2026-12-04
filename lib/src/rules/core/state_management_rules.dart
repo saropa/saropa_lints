@@ -19,7 +19,7 @@ import '../../target_matcher_utils.dart';
 
 /// Warns when ChangeNotifier subclass doesn't call notifyListeners.
 ///
-/// Since: v0.1.4 | Updated: v17.16.0 | Rule version: v6
+/// Since: v0.1.4 | Updated: v17.15.1 | Rule version: v6
 ///
 /// ChangeNotifier without notify calls won't update listeners.
 ///

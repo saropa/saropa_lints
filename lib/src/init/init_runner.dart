@@ -21,6 +21,7 @@ import 'package:saropa_lints/src/init/init_post_write.dart';
 import 'package:saropa_lints/src/init/migration.dart';
 import 'package:saropa_lints/src/init/platforms_packages.dart';
 import 'package:saropa_lints/src/init/preflight.dart';
+import 'package:saropa_lints/src/init/removed_rule_warning.dart';
 import 'package:saropa_lints/src/init/rule_packs_init.dart';
 import 'package:saropa_lints/src/init/project_info.dart';
 import 'package:saropa_lints/src/init/rule_metadata.dart';
@@ -364,6 +365,12 @@ Future<void> runInit(List<String> args) async {
     ensureMaxIssuesSetting(overridesFile);
     platformSettings = extractPlatformsFromFile(overridesFile);
 
+    // Removed rules are skipped below without a word; tell the user instead.
+    warnRemovedRuleKeys(
+      'analysis_options_custom.yaml',
+      overridesFile.readAsStringSync(),
+    );
+
     // Extract overrides and partition stylistic from non-stylistic
     final allOverrides = extractOverridesFromFile(overridesFile, allRules);
     for (final entry in allOverrides.entries) {
@@ -452,6 +459,9 @@ Future<void> runInit(List<String> args) async {
 
   if (outputFile.existsSync()) {
     existingContent = outputFile.readAsStringSync();
+    // Removed rules under `diagnostics:` are dropped from the regenerated
+    // file without notice; name them so the user knows they are gone.
+    warnRemovedRuleKeys(cliArgs.outputPath, existingContent);
 
     // Auto-detect and migrate v4 custom_lint: format
     if (detectV4Config(existingContent)) {

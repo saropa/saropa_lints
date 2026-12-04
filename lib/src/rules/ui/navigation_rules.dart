@@ -4039,45 +4039,6 @@ class PreferGoRouterBuilderRule extends SaropaLintRule {
   }
 }
 
-// =============================================================================
-// prefer_branch_io_or_firebase_links
-// =============================================================================
-
-/// Prefer Branch.io or Firebase Dynamic Links for deferred deep linking.
-class PreferBranchIoOrFirebaseLinksRule extends SaropaLintRule {
-  PreferBranchIoOrFirebaseLinksRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'flutter', 'ui'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'prefer_branch_io_or_firebase_links',
-    '[prefer_branch_io_or_firebase_links] Prefer Branch.io or Firebase '
-        'Dynamic Links for deferred deep linking and attribution.',
-    correctionMessage:
-        'Use Branch.io or Firebase Dynamic Links for robust deep link handling.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
-}
-
 /// Warns when an AutoRoute page class does not have a Page suffix.
 ///
 /// When using the auto_route package, page classes annotated with @RoutePage
@@ -4236,41 +4197,4 @@ class PreferNamedRoutesForDeepLinksRule extends SaropaLintRule {
     }
     return false;
   }
-}
-
-// =============================================================================
-// require_will_pop_scope
-// =============================================================================
-
-class RequireWillPopScopeRule extends SaropaLintRule {
-  RequireWillPopScopeRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'flutter', 'ui'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_will_pop_scope',
-    '[require_will_pop_scope] Use WillPopScope/PopScope to handle back button when needed.',
-    correctionMessage:
-        'Wrap with PopScope (or WillPopScope) to confirm or intercept back.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }

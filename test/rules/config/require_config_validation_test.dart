@@ -94,6 +94,14 @@ const has = bool.hasEnvironment('U');
 const u = String.fromEnvironment('U');
 bool f(String n) => bool.hasEnvironment(n);
 ''',
+      'tryParse argument': '''
+const u = String.fromEnvironment('U');
+bool f() => Uri.tryParse(u) == null;
+''',
+      'hasMatch argument': '''
+const u = String.fromEnvironment('U');
+bool f() => RegExp('^https').hasMatch(u);
+''',
       'allow list': '''
 const u = String.fromEnvironment('U');
 bool f() => const ['a', 'b'].contains(u);

@@ -1586,7 +1586,7 @@ class RequireNumberFormatLocaleRule extends SaropaLintRule {
 
 /// Warns when dates are formatted manually instead of using DateFormat.
 ///
-/// Since: v2.3.9 | Updated: v4.13.0 | Rule version: v4
+/// Since: v2.3.9 | Updated: v17.15.1 | Rule version: v4
 ///
 /// Alias: no_manual_date_format, use_dateformat
 ///
@@ -1706,8 +1706,9 @@ class AvoidManualDateFormattingRule extends SaropaLintRule {
   }
 
   /// Internal-identifier name tokens. A variable or enclosing function whose
-  /// name contains one of these builds a key/cache/hash/id — locale formatting
-  /// does not apply, so a date-like interpolation there is not display copy.
+  /// name has one of these as a whole camelCase word builds a
+  /// key/cache/hash/id — locale formatting does not apply, so a date-like
+  /// interpolation there is not display copy.
   static const Set<String> _internalKeyTokens = <String>{
     'key',
     'cache',
@@ -1788,10 +1789,33 @@ class AvoidManualDateFormattingRule extends SaropaLintRule {
     return false;
   }
 
-  /// True when [name] (case-insensitive) contains an internal-key token.
+  /// camelCase / snake_case words: an all-caps run (`ID` in `userID`), or an
+  /// optional capital followed by lowercase letters and digits.
+  ///
+  /// Bug fix: the all-caps alternative could not keep a plural `s`, so
+  /// `userIDs` split into `user`, `I`, `Ds` and lost its key token. The run
+  /// may now end in one lowercase `s` when no further lowercase follows
+  /// (`IDs` -> `ids`, which the plural check reduces to `id`).
+  static final RegExp _nameWord = RegExp(r'[A-Z]+s?(?![a-z])|[A-Z]?[a-z0-9]+');
+
+  /// True when one of [name]'s camelCase or snake_case WORDS is an
+  /// internal-key token, or its plural (`dayKeys`, `userIds`).
+  ///
+  /// Bug fix: a substring test matched `id` inside `buildSidebar`,
+  /// `providerLabel` and `validUntilText` (and `tag` inside `stage`), so
+  /// display builders were exempted. Whole words keep `cacheKey`,
+  /// `day_bucket` and `userId` exempt without those collisions.
   static bool _nameHasKeyToken(String name) {
-    final lower = name.toLowerCase();
-    return _internalKeyTokens.any(lower.contains);
+    for (final Match match in _nameWord.allMatches(name)) {
+      final String word = match.group(0)!.toLowerCase();
+      if (_internalKeyTokens.contains(word)) return true;
+      // Plural form: strip one trailing `s` and test again.
+      if (word.endsWith('s') &&
+          _internalKeyTokens.contains(word.substring(0, word.length - 1))) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 
@@ -3055,41 +3079,4 @@ class RequireRtlLayoutSupportRule extends SaropaLintRule {
 
     return patternExpr.identifier.name == identifier;
   }
-}
-
-// =============================================================================
-// require_rtl_support
-// =============================================================================
-
-class RequireRtlSupportRule extends SaropaLintRule {
-  RequireRtlSupportRule() : super(code: _code);
-
-  @override
-  LintImpact get impact => LintImpact.info;
-
-  @override
-  RuleType? get ruleType => RuleType.codeSmell;
-
-  @override
-  Set<String> get tags => const {'flutter', 'ui'};
-
-  @override
-  RuleCost get cost => RuleCost.low;
-
-  @override
-  bool get usesTypeResolution => true;
-
-  static const LintCode _code = LintCode(
-    'require_rtl_support',
-    '[require_rtl_support] Support RTL layouts for Arabic/Hebrew locales.',
-    correctionMessage:
-        'Use Directionality, TextDirection, or directional widgets.',
-    severity: DiagnosticSeverity.INFO,
-  );
-
-  @override
-  void runWithReporter(
-    SaropaDiagnosticReporter reporter,
-    SaropaContext context,
-  ) {}
 }

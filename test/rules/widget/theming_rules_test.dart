@@ -47,13 +47,6 @@ void main() {
       expect(rule.code.problemMessage.length, greaterThan(50));
       expect(rule.code.correctionMessage, isNotNull);
     });
-    test('PreferHighContrastModeRule', () {
-      final rule = PreferHighContrastModeRule();
-      expect(rule.code.lowerCaseName, 'prefer_high_contrast_mode');
-      expect(rule.code.problemMessage, contains('[prefer_high_contrast_mode]'));
-      expect(rule.code.problemMessage.length, greaterThan(50));
-      expect(rule.code.correctionMessage, isNotNull);
-    });
   });
 
   group('Theming Rules - Fixture Verification', () {

@@ -76,8 +76,43 @@ void main() {
     }
     return _f;
   }''',
+      // Regression: a refill guarded by `_key != current` that stores the
+      // new key in the same branch only reruns when the key changes.
+      'refill guarded by a stored-key inequality': '''
+  Future<int>? _get() {
+    if (_key != 'a') {
+      _key = 'a';
+      _f = fetch();
+    }
+    return _f;
+  }''',
     };
     const Map<String, String> fresh = <String, String>{
+      // Near misses of the key guard: the key never changes, so the guard
+      // stays true and the refill runs on every call.
+      'key guard without a key update': '''
+  Future<int>? _get() {
+    if (_key != 'a') {
+      _f = fetch();
+    }
+    return _f;
+  }''',
+      'key guard storing a different key': '''
+  Future<int>? _get() {
+    if (_key != 'a') {
+      _key = 'b';
+      _f = fetch();
+    }
+    return _f;
+  }''',
+      'key updated only in a closure': '''
+  Future<int>? _get() {
+    if (_key != 'a') {
+      final void Function() later = () { _key = 'a'; };
+      _f = fetch();
+    }
+    return _f;
+  }''',
       'new future each call': 'Future<int> _get() => fetch();',
       'field overwritten each call':
           'Future<int>? _get() { _f = fetch(); return _f; }',
@@ -117,6 +152,86 @@ void main() {
       );
       expect(await _count(AvoidFutureInBuildRule(), code), 1);
     });
+
+    test('silent: argument-keyed refill updates the key', () async {
+      final String code = _widget('''
+  Future<int>? _get(String id) {
+    if (id != _key) {
+      _key = id;
+      _f = fetch();
+    }
+    return _f;
+  }''', "_get('a')");
+      expect(await _count(AvoidFutureInBuildRule(), code), 0);
+    });
+
+    /// A widget whose block-bodied `build` runs [before] and then passes
+    /// `_get()` (a bare `=> _f` accessor) to `FutureBuilder.future`.
+    String buildBody(String before) =>
+        '''
+class StatelessWidget {}
+class FutureBuilder {
+  const FutureBuilder({this.future});
+  final Object? future;
+}
+class W extends StatelessWidget {
+  Future<int>? _f;
+  String? _key;
+  Future<int> fetch() async => 1;
+  Future<int>? _get() => _f;
+  Object build(Object context) {
+    $before
+    return FutureBuilder(future: _get());
+  }
+}
+''';
+
+    // Regression: the bare accessor was trusted even when build itself
+    // replaced the field on every call.
+    test('fires: build overwrites the field before the accessor', () async {
+      expect(
+        await _count(AvoidFutureInBuildRule(), buildBody('_f = fetch();')),
+        1,
+      );
+    });
+
+    test('silent: build only refills the field on a miss', () async {
+      expect(
+        await _count(AvoidFutureInBuildRule(), buildBody('_f ??= fetch();')),
+        0,
+      );
+    });
+
+    // Regression: build's own key-change refill was treated as an overwrite.
+    test('silent: build refills the field when a stored key changes', () async {
+      expect(
+        await _count(
+          AvoidFutureInBuildRule(),
+          buildBody("if (_key != 'a') { _key = 'a'; _f = fetch(); }"),
+        ),
+        0,
+      );
+    });
+
+    test('fires: build key guard that never updates the key', () async {
+      expect(
+        await _count(
+          AvoidFutureInBuildRule(),
+          buildBody("if (_key != 'a') { _f = fetch(); }"),
+        ),
+        1,
+      );
+    });
+
+    test('silent: build writes the field only in a callback', () async {
+      expect(
+        await _count(
+          AvoidFutureInBuildRule(),
+          buildBody('final void Function() retry = () { _f = fetch(); };'),
+        ),
+        0,
+      );
+    });
   });
 
   group('avoid_assert_in_production library-fixed lengths', () {
@@ -146,10 +261,52 @@ void f() {
       'reassignable local':
           'void f(List<int> p) { var a = [1]; a = p; '
           'assert(a.length == 1); }',
+      // Regression: a final literal list is still growable; these grow it
+      // or hand it to code that may.
+      'private final field grown by add':
+          'class Q { final List<String> _q = <String>[]; '
+          'void add(String s) { _q.add(s); assert(_q.length <= 10); } }',
+      'local grown by addAll':
+          'void f(Iterable<int> input) { final xs = <int>[]; '
+          'xs.addAll(input); assert(xs.length > 0); }',
+      'local handed to another function':
+          'void g(List<int> l) {}\n'
+          'void f() { final a = [1]; g(a); assert(a.length == 1); }',
+      'length written':
+          'void f() { final a = [1]; a.length = 0; '
+          'assert(a.length == 1); }',
+      // Regression: a method tear-off hands a resizing method to other code.
+      'add torn off':
+          'void reg(void Function(int) cb) {}\n'
+          'void f() { final a = [1]; reg(a.add); assert(a.length == 1); }',
+      'field clear torn off':
+          'class Q { final List<int> _q = [1]; '
+          'void Function() get reset => _q.clear; '
+          'void f() { assert(_q.length == 1); } }',
     };
     reported.forEach((String label, String code) {
       test('fires: $label', () async {
         expect(await _count(AvoidAssertInProductionRule(), code), 1);
+      });
+    });
+
+    const Map<String, String> fixed = <String, String>{
+      'const field list':
+          'class Q { static const List<int> _q = [1, 2]; '
+          'void f() { assert(_q.length == 2); } }',
+      'private final list that is only read':
+          'class Q { final List<int> _q = [1, 2]; '
+          'void f() { print(_q.first); assert(_q.length == 2); } }',
+      'const literal in a final local':
+          'void f() { final a = const [1]; assert(a.length == 1); }',
+      // Known read-only properties stay harmless after the tear-off fix.
+      'local read through known properties':
+          'void f() { final a = [1]; print(a.isNotEmpty); print(a.last); '
+          'assert(a.length == 1); }',
+    };
+    fixed.forEach((String label, String code) {
+      test('silent: $label', () async {
+        expect(await _count(AvoidAssertInProductionRule(), code), 0);
       });
     });
   });
