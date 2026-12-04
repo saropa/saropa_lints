@@ -192,3 +192,12 @@ void _goodShortTransformationVerb() {
     expect(1, equals(1));
   });
 }
+
+// BAD: The behavior word alone names neither the subject nor the expected
+// outcome.
+// expect_lint: require_test_description_convention
+void _badBareIndicatorWord() {
+  test('adds', () {
+    expect(1, equals(1));
+  });
+}

@@ -3449,10 +3449,15 @@ class _TestCallCollector extends RecursiveAstVisitor<void> {
 /// Test descriptions should explain WHAT is being tested and WHAT the
 /// expected behavior is. This helps with test maintenance and debugging.
 ///
+/// A short description passes when it contains a behavior word such as
+/// "returns", "throws" or "rewrites" ('rewrites to ~/'). The word alone is
+/// not enough: a description that is only 'adds' or 'throws' is reported.
+///
 /// **BAD:**
 /// ```dart
 /// test('test', () { });
 /// test('works', () { });
+/// test('adds', () { });
 /// test('UserService', () { });
 /// ```
 ///
@@ -3587,10 +3592,17 @@ class RequireTestDescriptionConventionRule extends SaropaLintRule {
       final description = _literalText(firstArg).toLowerCase();
 
       // Check if description has any good indicator words (whole-word match
-      // so 'maps' doesn't match inside 'hashmaps').
-      final hasGoodWord = _goodDescriptionPatterns.any(
-        (pattern) => pattern.hasMatch(description),
+      // so 'maps' doesn't match inside 'hashmaps'). A description that is
+      // nothing but one indicator word ('adds', 'throws') names no subject or
+      // expectation, so the word only counts alongside other text.
+      final bool isBareIndicator = _goodDescriptionWords.contains(
+        description.trim(),
       );
+      final hasGoodWord =
+          !isBareIndicator &&
+          _goodDescriptionPatterns.any(
+            (pattern) => pattern.hasMatch(description),
+          );
 
       // Check minimum length (should be descriptive)
       final isTooShort = description.length < 15;

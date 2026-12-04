@@ -3981,11 +3981,46 @@ class AvoidFocusedTestsRule extends SaropaLintRule {
 /// committed code, the test silently rots: the code it once verified can
 /// regress with nobody noticing, because the "test" no longer exercises it.
 ///
-/// A skip gated on an external condition is not reported: a
-/// `fromEnvironment` flag, `Platform.environment`, or a host check such as
-/// `Platform.isWindows`, written inline, held in a const, or returned by a
-/// helper declared in the same file. Such a test still runs wherever the
-/// condition does not hold, so it is not silently rotting.
+/// A skip is not reported when the host or build environment decides whether
+/// its value is `false`/`null`, i.e. whether the test runs: `!Platform.isLinux`,
+/// `Platform.isWindows ? 'reason' : null`, `Platform.operatingSystem ==
+/// 'linux'`, `Platform.environment['CI'] != null`, `bool.fromEnvironment`
+/// / `bool.hasEnvironment` gates, `.isEmpty` of a `String.fromEnvironment`
+/// value, `const`/`final` variables (top-level, static or local) holding any
+/// of these values (`final os = Platform.operatingSystem; ... os ==
+/// 'linux'`), and helpers in the same file whose return value comes from
+/// such a check. A literal return counts when the host decides whether it is
+/// reached: inside `if (Platform.isWindows)`, or after a guard clause such as
+/// `if (Platform.isWindows) return 'no symlinks'; return null;`. Such a test
+/// still runs wherever the condition does not hold, so it is not silently
+/// rotting.
+///
+/// Merely mentioning the host is not enough. Still reported: a reason that
+/// interpolates `Platform.operatingSystem`, `Platform.isWindows ? 'a' : 'b'`,
+/// `true || Platform.isWindows`, `Platform.isWindows || !Platform.isWindows`,
+/// `Platform.environment['X'] ?? 'always'`,
+/// `Platform.operatingSystem.isNotEmpty`, a helper that reads the host but
+/// always returns `true`, and a helper whose guard condition is a
+/// contradiction.
+///
+/// Limits of the heuristic (it errs toward reporting): it does not follow
+/// mutable variables, parameters, `??`, `switch`, or declarations in other
+/// files (except `const` initializers). Unresolved references (the syntactic
+/// scan) are followed only when unprefixed and unambiguous in the innermost
+/// enclosing scope (a parameter shadows outer names), or as `Type.member`
+/// with the type declared once in the file. Tautologies are caught only when
+/// one `&&`/`||` chain holds an operand and its textual negation, so
+/// `Platform.isWindows || Platform.operatingSystem != 'windows'` is still
+/// exempt, and a negated parenthesized group (`(a || b) || !(a || b)`) is not
+/// detected. Guard clauses count only as `if (c) return/throw` without `else`
+/// that appears earlier in a block enclosing the return. Method calls on an
+/// environment value (`Platform.environment['X']?.toLowerCase() == 'true'`,
+/// `Platform.operatingSystemVersion.contains('10')`) and a host boolean
+/// compared to a literal (`Platform.isWindows == false`) are reported.
+/// `Platform.environment.isNotEmpty` and `Platform.environment != null` are
+/// wrongly exempt. In the syntactic scan, a parameter name inside a function
+/// type (`void Function(bool force)`) can shadow an outer name and cause an
+/// extra report.
 ///
 /// Example of **bad** code:
 /// ```dart
@@ -4059,8 +4094,10 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
           // gate (`skip: Platform.isWindows`) is an intentional,
           // externally-controlled switch — the test still runs when the flag
           // is supplied or on another host — so it is not a silently rotting
-          // disabled test.
-          if (!isExplicitlyFalse && !_dependsOnEnvironment(value, node)) {
+          // disabled test. Merely mentioning the host (in a reason string, a
+          // tautology, a discarded call) does not qualify: the environment
+          // must decide whether the value is false/null.
+          if (!isExplicitlyFalse && !_isEnvironmentGated(value, node)) {
             // Flag the `skip:` argument itself for a precise error location.
             reporter.atNode(arg);
           }
@@ -4078,169 +4115,693 @@ class AvoidSkippedTestsRule extends SaropaLintRule {
     });
   }
 
-  /// True when [expr] is computed from a compile-time/process environment
-  /// source (`bool/String/int.fromEnvironment`, `hasEnvironment`,
-  /// `Platform.environment`) or a host check (`Platform.isWindows` and the
-  /// like). Identifiers in [expr] are followed to their const initializers and
-  /// to same-file function/method/getter bodies, so both
-  /// `const enabled = bool.fromEnvironment('X'); ... skip: !enabled` and
-  /// `skip: _runningAsRoot()` are recognized. Resolved elements are used first
-  /// (scope-correct; constants also work across files); only an unresolved
-  /// identifier falls back to a same-file name match. String/bool literals
-  /// contain no such reference, so a plain `skip: true` or `skip: 'reason'`
-  /// is still reported.
-  static bool _dependsOnEnvironment(Expression expr, AstNode context) {
-    final Set<Object> visited = <Object>{};
-    // Declarations of this file, indexed by name; built at most once and only
-    // when [expr] actually references an identifier.
-    _SameFileDeclarations? decls;
-    final List<AstNode> pending = <AstNode>[expr];
-    while (pending.isNotEmpty) {
-      final _EnvRefVisitor finder = _EnvRefVisitor();
-      pending.removeLast().accept(finder);
-      if (finder.found) return true;
-      for (final SimpleIdentifier ref in finder.identifiers) {
-        if (decls == null) {
-          decls = _SameFileDeclarations();
-          context.root.accept(decls);
-        }
-        final Element? target = ref.element;
-        // A helper declared here may be where the host check lives. With a
-        // resolved reference the declaration must be that exact element, so
-        // an unrelated same-named method cannot exempt a skip. `visited`
-        // stops recursive helpers from looping.
-        for (final Declaration d in decls.executablesNamed(ref.name)) {
-          if (target != null && d.declaredFragment?.element != target) continue;
-          if (visited.add(d)) pending.add(d);
-        }
-        // A top-level/static const is referenced through its getter.
-        final Element? el = target is PropertyAccessorElement
-            ? target.variable
-            : target;
-        if (el is VariableElement) {
-          // `visited` stops cycles and repeated work on shared variables.
-          if (!visited.add(el)) continue;
-          final Expression? init = el.constantInitializer;
-          if (init != null) pending.add(init);
-        } else if (el == null && visited.add(ref.name)) {
-          // Unresolved (e.g. analysis without full resolution): match by
-          // name within this file only.
-          pending.addAll(decls.initializersByName[ref.name] ?? const []);
-        }
+  /// True when the environment or host decides whether [value] lets the test
+  /// run (evaluates to `false` or `null`). See [_SkipGate] for what counts;
+  /// anything it cannot prove is treated as an unconditional skip.
+  static bool _isEnvironmentGated(Expression value, AstNode context) =>
+      _SkipGate(context.root).reach(value, _SkipWant.noSkip) == _kSkipEnv;
+}
+
+/// What [_SkipGate.reach] asks of an expression.
+///
+/// As a `skip:` value, `false` and `null` let the test run ([noSkip]); the
+/// boolean sub-questions ([falsy], [truthy]) serve `!`, `&&`, `||` and the
+/// condition of `?:`. The value questions serve comparisons and properties:
+/// is it an environment-decided value at all ([value]), one that may be
+/// empty or absent ([optional]: a `fromEnvironment` string or an environment
+/// lookup, unlike `Platform.operatingSystem`, which is never empty), or the
+/// environment map itself ([envMap]). All of them follow variables and
+/// helpers the same way, so a value held in a `final` or returned by a helper
+/// counts exactly like the inline expression.
+enum _SkipWant {
+  noSkip,
+  falsy,
+  truthy,
+  value,
+  optional,
+  envMap;
+
+  /// True for the questions about non-boolean environment values.
+  bool get isValue => index >= value.index;
+}
+
+/// [_SkipGate.reach] result: the wanted value cannot be shown to be reachable.
+/// Unknown expressions land here, so the rule stays conservative (reports).
+const int _kSkipNever = 0;
+
+/// [_SkipGate.reach] result: the wanted value is reachable, but by a literal
+/// in the source rather than because of the environment.
+const int _kSkipConstant = 1;
+
+/// [_SkipGate.reach] result: the wanted value is reachable on some hosts or
+/// environments only. Only this level exempts a skip.
+const int _kSkipEnv = 2;
+
+/// Larger of two [_SkipGate.reach] levels (avoids a dart:math import for one
+/// call site family).
+int _maxSkipLevel(int a, int b) => a > b ? a : b;
+
+/// Decides whether a `skip:` value is gated by the host or environment, i.e.
+/// whether an environment-dependent value actually decides that the skip
+/// evaluates to `false`/`null` somewhere.
+///
+/// The analysis follows the VALUE of the expression, not every identifier it
+/// mentions: string interpolation in a reason, a `print(Platform.x)` inside a
+/// helper, or a host check whose result is discarded do not count. `||` needs
+/// both sides able to be false and `&&` needs one; a chain holding an operand
+/// and its negation (`P || !P`) is rejected as a tautology/contradiction.
+/// Identifiers are followed to final/const variables and to the return
+/// expressions (only the body, never the doc comment) of functions, methods
+/// and getters declared in this unit; a const declared elsewhere is followed
+/// through its constant initializer.
+class _SkipGate {
+  _SkipGate(this._unit);
+
+  final AstNode _unit;
+
+  /// Built lazily: most skips are literals and never need it.
+  _ScopedDeclarations? _decls;
+
+  /// Per-run results by (declaration, question). An entry is seeded with
+  /// [_kSkipNever] before evaluation, which also breaks recursive helpers.
+  final Map<(AstNode, _SkipWant), int> _memo = <(AstNode, _SkipWant), int>{};
+
+  _ScopedDeclarations get _index =>
+      _decls ??= (_ScopedDeclarations().._index(_unit));
+
+  /// Level at which [expr] can evaluate to the value [want] describes.
+  int reach(Expression expr, _SkipWant want) {
+    final Expression x = expr.unParenthesized;
+    // A null assertion does not change which value it is, so
+    // `Platform.environment['X']!` is still an environment value.
+    if (want.isValue) return _value(_withoutNullAssertion(x), want);
+    if (x is BooleanLiteral) {
+      // `true` only answers [truthy]; `false` answers [falsy] and [noSkip].
+      return x.value == (want == _SkipWant.truthy)
+          ? _kSkipConstant
+          : _kSkipNever;
+    }
+    // `skip: null` runs the test, like `false`.
+    if (x is NullLiteral) {
+      return want == _SkipWant.noSkip ? _kSkipConstant : _kSkipNever;
+    }
+    // `!a` is false exactly where `a` is true, and vice versa.
+    if (x is PrefixExpression && x.operator.type == TokenType.BANG) {
+      final _SkipWant flipped = want == _SkipWant.truthy
+          ? _SkipWant.falsy
+          : _SkipWant.truthy;
+      return reach(x.operand, flipped);
+    }
+    if (x is ConditionalExpression) {
+      return _maxSkipLevel(_branch(x, true, want), _branch(x, false, want));
+    }
+    if (x is BinaryExpression) return _binary(x, want);
+    // A host/environment boolean can be either value, whichever is wanted.
+    if (_isEnvBool(x)) return _kSkipEnv;
+    // `skip: Platform.environment['SKIP_X']` is null when the variable is
+    // unset, so the test runs there.
+    if (want == _SkipWant.noSkip && _isEnvLookup(x)) return _kSkipEnv;
+    return _follow(x, want);
+  }
+
+  /// Answers the [_SkipWant.isValue] questions. `Platform.environment` is
+  /// all three; a lookup in it may be absent; a `fromEnvironment` string may
+  /// be empty; host values and `int.fromEnvironment` only vary.
+  int _value(Expression x, _SkipWant want) {
+    if (_EnvAtoms.isEnvironmentMap(x)) return _kSkipEnv;
+    if (want == _SkipWant.envMap) return _follow(x, want);
+    if (_isEnvLookup(x)) return _kSkipEnv;
+    final String? type = _EnvAtoms.envType(x);
+    if (type == 'String') return _kSkipEnv;
+    final bool varies = type == 'int' || _EnvAtoms.isHostValue(x);
+    if (varies && want == _SkipWant.value) return _kSkipEnv;
+    return _follow(x, want);
+  }
+
+  /// [x] with any postfix `!` and parentheses peeled off. Only used for the
+  /// value questions: as a skip value, `env['X']!` is never null, so the
+  /// boolean/noSkip path must keep the `!`.
+  static Expression _withoutNullAssertion(Expression x) {
+    Expression e = x.unParenthesized;
+    while (e is PostfixExpression && e.operator.type == TokenType.BANG) {
+      e = e.operand.unParenthesized;
+    }
+    return e;
+  }
+
+  /// `env['X']` where `env` is (or holds) `Platform.environment`.
+  bool _isEnvLookup(Expression x) =>
+      x is IndexExpression && _isEnv(x.target, _SkipWant.envMap);
+
+  /// [e] answers [want] because of the environment.
+  bool _isEnv(Expression? e, _SkipWant want) =>
+      e != null && reach(e, want) == _kSkipEnv;
+
+  /// Boolean decided by the environment: `Platform.isX`,
+  /// `bool.fromEnvironment`, `bool.hasEnvironment`, `containsKey` on the
+  /// environment map, and `.isEmpty`/`.isNotEmpty` of a value that may be
+  /// empty. `Platform.operatingSystem.isNotEmpty` is always true, so a host
+  /// value does not qualify for the latter.
+  bool _isEnvBool(Expression x) {
+    if (_EnvAtoms.isHostBool(x)) return true;
+    final String? type = _EnvAtoms.envType(x);
+    if (type != null) return type == 'bool';
+    if (x is MethodInvocation) {
+      return x.methodName.name == 'containsKey' &&
+          _isEnv(x.target, _SkipWant.envMap);
+    }
+    // `dir.isEmpty` parses as a prefixed identifier, `f().isEmpty` and
+    // `Platform.environment['X']!.isEmpty` as a property access.
+    final (Expression?, String)? member = x is PrefixedIdentifier
+        ? (x.prefix, x.identifier.name)
+        : x is PropertyAccess
+        ? (x.target, x.propertyName.name)
+        : null;
+    if (member == null) return false;
+    final bool emptiness = member.$2 == 'isEmpty' || member.$2 == 'isNotEmpty';
+    return emptiness && _isEnv(member.$1, _SkipWant.optional);
+  }
+
+  /// One side of `c ? a : b`: reachable when [x]'s condition can select that
+  /// side AND that side can produce [want]. A string on both sides (`c ? 'a'
+  /// : 'b'`) therefore never reaches [_SkipWant.noSkip], whatever `c` is.
+  int _branch(ConditionalExpression x, bool thenSide, _SkipWant want) {
+    final int condition = reach(
+      x.condition,
+      thenSide ? _SkipWant.truthy : _SkipWant.falsy,
+    );
+    if (condition == _kSkipNever) return _kSkipNever;
+    final int value = reach(
+      thenSide ? x.thenExpression : x.elseExpression,
+      want,
+    );
+    return value == _kSkipNever ? _kSkipNever : _maxSkipLevel(condition, value);
+  }
+
+  /// `&&`, `||` and comparisons. `??` and arithmetic are not modeled and
+  /// report, so `Platform.environment['X'] ?? 'always'` is still a skip.
+  int _binary(BinaryExpression x, _SkipWant want) {
+    final TokenType op = x.operator.type;
+    // As a skip value a bool lets the test run only when it is `false`.
+    final _SkipWant b = want == _SkipWant.truthy
+        ? _SkipWant.truthy
+        : _SkipWant.falsy;
+    // `a && b` is false when either side is; true only when both are.
+    if (op == TokenType.AMPERSAND_AMPERSAND) {
+      return b == _SkipWant.truthy ? _together(x, b) : _either(x, b);
+    }
+    // `a || b` is true when either side is; false only when both are.
+    if (op == TokenType.BAR_BAR) {
+      return b == _SkipWant.truthy ? _either(x, b) : _together(x, b);
+    }
+    // A comparison is host-dependent when exactly one side is an
+    // environment value (`os == 'linux'`); two such sides may be equal on
+    // every host. Other operators (`??`, arithmetic) are not modeled.
+    if (!_EnvAtoms.isComparison(op)) return _kSkipNever;
+    final bool envLeft = _isEnv(x.leftOperand, _SkipWant.value);
+    final bool envRight = _isEnv(x.rightOperand, _SkipWant.value);
+    return envLeft != envRight ? _kSkipEnv : _kSkipNever;
+  }
+
+  /// Either operand of [x] producing [want] is enough.
+  int _either(BinaryExpression x, _SkipWant want) =>
+      _maxSkipLevel(reach(x.leftOperand, want), reach(x.rightOperand, want));
+
+  /// Both operands of [x] must produce [want] at the same time, which a
+  /// chain holding an operand and its negation (`P || !P`, `P && !P`)
+  /// cannot.
+  int _together(BinaryExpression x, _SkipWant want) {
+    if (_hasComplementaryPair(x)) return _kSkipNever;
+    final int left = reach(x.leftOperand, want);
+    if (left == _kSkipNever) return _kSkipNever;
+    final int right = reach(x.rightOperand, want);
+    return right == _kSkipNever ? _kSkipNever : _maxSkipLevel(left, right);
+  }
+
+  /// Follows a variable, getter or call to the declarations it names.
+  int _follow(Expression x, _SkipWant want) {
+    final (SimpleIdentifier, bool)? ref = _referenceOf(x);
+    if (ref == null) return _kSkipNever;
+    int best = _kSkipNever;
+    for (final AstNode d in _index.resolve(ref.$1, bare: ref.$2)) {
+      best = _maxSkipLevel(best, _declaration(d, want));
+    }
+    if (best != _kSkipNever) return best;
+    // A const imported from another file has no declaration in this unit,
+    // but its initializer is still available from the element.
+    final Expression? init = _constInitializer(ref.$1.element);
+    return init == null ? _kSkipNever : _declaration(init, want);
+  }
+
+  /// Memoized [_evaluate]; the seeded [_kSkipNever] stops cycles.
+  int _declaration(AstNode decl, _SkipWant want) {
+    final (AstNode, _SkipWant) key = (decl, want);
+    final int? known = _memo[key];
+    if (known != null) return known;
+    _memo[key] = _kSkipNever;
+    return _memo[key] = _evaluate(decl, want);
+  }
+
+  /// Level of a followed declaration. Mutable variables and parameters are
+  /// not followed: their value at the `skip:` site is unknown.
+  int _evaluate(AstNode decl, _SkipWant want) {
+    if (decl is Expression) return reach(decl, want);
+    if (decl is VariableDeclaration) {
+      final AstNode? list = decl.parent;
+      final Expression? init = decl.initializer;
+      final bool fixed =
+          list is VariableDeclarationList && (list.isFinal || list.isConst);
+      return fixed && init != null ? reach(init, want) : _kSkipNever;
+    }
+    // Only the body is read, so a `[Platform.isWindows]` doc comment
+    // reference cannot exempt anything.
+    if (decl is FunctionDeclaration) {
+      return _body(decl.functionExpression.body, want);
+    }
+    if (decl is MethodDeclaration) return _body(decl.body, want);
+    return _kSkipNever;
+  }
+
+  /// Best level over a helper's return expressions. A literal return counts
+  /// as environment-decided when the environment decides whether it is
+  /// reached at all (see [_reachedOnSomeHostsOnly]).
+  int _body(FunctionBody body, _SkipWant want) {
+    if (body is ExpressionFunctionBody) return reach(body.expression, want);
+    if (body is! BlockFunctionBody) return _kSkipNever;
+    final _ReturnCollector returns = _ReturnCollector();
+    body.block.accept(returns);
+    int best = _kSkipNever;
+    for (final ReturnStatement r in returns.found) {
+      final Expression? value = r.expression;
+      if (value == null) continue;
+      int level = reach(value, want);
+      if (level == _kSkipConstant && _reachedOnSomeHostsOnly(r, body)) {
+        level = _kSkipEnv;
       }
+      best = _maxSkipLevel(best, level);
+    }
+    return best;
+  }
+
+  /// True when the environment decides whether [r] runs: an enclosing `if`
+  /// whose condition selects [r]'s branch on some hosts only
+  /// (`if (Platform.isWindows) return false;`), or an earlier guard clause
+  /// in an enclosing block that falls through to [r] on some hosts only
+  /// (`if (Platform.isLinux) return true; return false;`). The condition is
+  /// asked for the polarity that reaches [r], so a contradiction such as
+  /// `Platform.isWindows && !Platform.isWindows` never qualifies.
+  bool _reachedOnSomeHostsOnly(ReturnStatement r, FunctionBody body) {
+    AstNode child = r;
+    AstNode? parent = r.parent;
+    while (parent != null && parent != body) {
+      if (parent is IfStatement && _ifSelects(parent, child)) return true;
+      if (parent is Block && _guardFallsThrough(parent, child)) return true;
+      child = parent;
+      parent = parent.parent;
     }
     return false;
   }
+
+  /// [s] runs [branch] on some hosts only.
+  bool _ifSelects(IfStatement s, AstNode branch) {
+    if (branch == s.expression) return false;
+    final _SkipWant side = branch == s.thenStatement
+        ? _SkipWant.truthy
+        : _SkipWant.falsy;
+    return _isEnv(s.expression, side);
+  }
+
+  /// An `if (c) <exits>` without `else` before [stmt] in [block] whose
+  /// condition is false (so execution falls through to [stmt]) on some hosts
+  /// only.
+  bool _guardFallsThrough(Block block, AstNode stmt) {
+    for (final Statement s in block.statements) {
+      if (s == stmt) return false;
+      final bool guard =
+          s is IfStatement &&
+          s.elseStatement == null &&
+          _exits(s.thenStatement);
+      if (guard && _isEnv(s.expression, _SkipWant.falsy)) return true;
+    }
+    return false;
+  }
+
+  /// True when [s] always leaves the function (return or throw last).
+  static bool _exits(Statement s) {
+    if (s is Block) {
+      final Statement? last = s.statements.lastOrNull;
+      return last != null && _exits(last);
+    }
+    return s is ReturnStatement ||
+        (s is ExpressionStatement && s.expression is ThrowExpression);
+  }
+
+  /// The identifier a reference names, and whether it is bare (unprefixed or
+  /// `this.`-qualified). Only bare references may be followed by name when
+  /// unresolved: `cfg.reason` on a `dynamic` cannot be matched to any
+  /// declaration in this file.
+  static (SimpleIdentifier, bool)? _referenceOf(Expression x) {
+    if (x is SimpleIdentifier) return (x, true);
+    if (x is PrefixedIdentifier) return (x.identifier, false);
+    if (x is PropertyAccess) {
+      return (x.propertyName, x.target is ThisExpression);
+    }
+    if (x is MethodInvocation) {
+      final Expression? t = x.target;
+      return (x.methodName, t == null || t is ThisExpression);
+    }
+    return null;
+  }
+
+  /// Constant initializer of a const variable referenced via [el] (top-level
+  /// and static consts are referenced through their getter).
+  static Expression? _constInitializer(Element? el) {
+    final Element? v = el is PropertyAccessorElement ? el.variable : el;
+    if (v is! VariableElement || !v.isConst) return null;
+    return v.constantInitializer;
+  }
+
+  /// True when the `&&`/`||` chain [x] (flattened through parentheses and
+  /// same-operator nesting) holds an operand and its negation, compared by
+  /// source text after peeling `!` and parentheses. Different operands that
+  /// merely share a sub-expression (`(W && ci) || (M && ci)`) do not count.
+  static bool _hasComplementaryPair(BinaryExpression x) {
+    final Map<String, Set<bool>> polarities = <String, Set<bool>>{};
+    _flatten(x, x.operator.type, polarities);
+    return polarities.values.any((Set<bool> p) => p.length == 2);
+  }
+
+  /// Adds each operand of the [op] chain [e] to [out] with its polarity.
+  static void _flatten(Expression e, TokenType op, Map<String, Set<bool>> out) {
+    Expression x = e.unParenthesized;
+    if (x is BinaryExpression && x.operator.type == op) {
+      _flatten(x.leftOperand, op, out);
+      _flatten(x.rightOperand, op, out);
+      return;
+    }
+    bool positive = true;
+    while (x is PrefixExpression && x.operator.type == TokenType.BANG) {
+      positive = !positive;
+      x = x.operand.unParenthesized;
+    }
+    (out[x.toSource()] ??= <bool>{}).add(positive);
+  }
 }
 
-/// Scans a subtree for environment-sourced or host-dependent values and
-/// collects the simple identifiers it mentions so the caller can chase them to
-/// declarations.
-class _EnvRefVisitor extends RecursiveAstVisitor<void> {
-  /// `dart:io` `Platform` members whose value is decided by the machine
-  /// running the tests, not by the source: a skip built on one is a gate.
-  static const Set<String> _hostMembers = <String>{
-    'environment',
+/// Recognizes the expressions whose value is decided by the host or the
+/// build environment rather than by the source, without following any
+/// identifier (that is [_SkipGate]'s job).
+abstract final class _EnvAtoms {
+  /// `dart:io` `Platform` booleans that vary by host.
+  static const Set<String> _hostBools = <String>{
     'isAndroid',
     'isFuchsia',
     'isIOS',
     'isLinux',
     'isMacOS',
     'isWindows',
+  };
+
+  /// `dart:io` `Platform` values that vary by host.
+  static const Set<String> _hostValues = <String>{
     'operatingSystem',
     'operatingSystemVersion',
   };
 
-  bool found = false;
-  final List<SimpleIdentifier> identifiers = <SimpleIdentifier>[];
+  /// `bool/String/int.fromEnvironment` and `bool.hasEnvironment`.
+  static const Set<String> _envConstructors = <String>{
+    'fromEnvironment',
+    'hasEnvironment',
+  };
 
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final String name = node.methodName.name;
-    if (name == 'fromEnvironment' || name == 'hasEnvironment') found = true;
-    super.visitMethodInvocation(node);
-  }
+  /// Types that declare those environment constructors.
+  static const Set<String> _envTypes = <String>{'bool', 'String', 'int'};
 
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    // `const bool.fromEnvironment('X')` parses as a constructor call.
-    // Without resolution the parser reads `bool.fromEnvironment` as an
-    // import-prefixed type name (`bool` prefix, `fromEnvironment` name), so
-    // check the type name as well as the constructor name.
-    if (node.constructorName.name?.name == 'fromEnvironment' ||
-        node.constructorName.type.name.lexeme == 'fromEnvironment') {
-      found = true;
+  /// Operators that turn an environment value into a host-dependent bool.
+  static const Set<TokenType> _comparisons = <TokenType>{
+    TokenType.EQ_EQ,
+    TokenType.BANG_EQ,
+    TokenType.LT,
+    TokenType.GT,
+    TokenType.LT_EQ,
+    TokenType.GT_EQ,
+  };
+
+  /// `Platform.isWindows` and the other host booleans.
+  static bool isHostBool(Expression x) => _isPlatformMember(x, _hostBools);
+
+  /// `Platform.operatingSystem` / `Platform.operatingSystemVersion`.
+  static bool isHostValue(Expression x) => _isPlatformMember(x, _hostValues);
+
+  /// `Platform.environment` (the process environment map).
+  static bool isEnvironmentMap(Expression x) =>
+      _isPlatformMember(x, const <String>{'environment'});
+
+  /// `==`, `!=`, `<`, `>`, `<=`, `>=`.
+  static bool isComparison(TokenType op) => _comparisons.contains(op);
+
+  /// `Platform.<member>` or `io.Platform.<member>` (import prefix). The
+  /// target must be `Platform` itself, so `config.isWindows` is not a host
+  /// check.
+  static bool _isPlatformMember(Expression x, Set<String> members) {
+    if (x is PrefixedIdentifier) {
+      return x.prefix.name == 'Platform' && members.contains(x.identifier.name);
     }
-    super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    // `Platform.environment`, `Platform.isWindows`, ... (dart:io).
-    if (node.prefix.name == 'Platform' &&
-        _hostMembers.contains(node.identifier.name)) {
-      found = true;
+    if (x is! PropertyAccess || !members.contains(x.propertyName.name)) {
+      return false;
     }
-    super.visitPrefixedIdentifier(node);
+    final Expression? t = x.target;
+    return (t is SimpleIdentifier && t.name == 'Platform') ||
+        (t is PrefixedIdentifier && t.identifier.name == 'Platform');
   }
 
-  @override
-  void visitPropertyAccess(PropertyAccess node) {
-    // `io.Platform.environment` (import prefix) parses as a property access
-    // on a prefixed identifier. An unrelated `config.environment` must not
-    // exempt a skip, so the target must be the `Platform` class.
-    final Expression? target = node.target;
-    final bool targetIsPlatform =
-        (target is SimpleIdentifier && target.name == 'Platform') ||
-        (target is PrefixedIdentifier && target.identifier.name == 'Platform');
-    if (targetIsPlatform && _hostMembers.contains(node.propertyName.name)) {
-      found = true;
+  /// `bool`/`String`/`int` when [x] is a `fromEnvironment`/`hasEnvironment`
+  /// call. Without resolution `bool.fromEnvironment('X')` is a method
+  /// invocation and `const bool.fromEnvironment('X')` parses with `bool` as
+  /// an import prefix and `fromEnvironment` as the type name, so both shapes
+  /// are matched alongside the resolved constructor call.
+  static String? envType(Expression x) {
+    if (x is MethodInvocation) {
+      final Expression? t = x.target;
+      final bool match =
+          t is SimpleIdentifier &&
+          _envTypes.contains(t.name) &&
+          _envConstructors.contains(x.methodName.name);
+      return match ? t.name : null;
     }
-    super.visitPropertyAccess(node);
-  }
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    identifiers.add(node);
-    super.visitSimpleIdentifier(node);
+    if (x is! InstanceCreationExpression) return null;
+    final NamedType type = x.constructorName.type;
+    final String typeName = type.name.lexeme;
+    if (_envTypes.contains(typeName) &&
+        _envConstructors.contains(x.constructorName.name?.name)) {
+      return typeName;
+    }
+    final String? prefix = type.importPrefix?.name.lexeme;
+    final bool unresolved =
+        prefix != null &&
+        _envTypes.contains(prefix) &&
+        _envConstructors.contains(typeName);
+    return unresolved ? prefix : null;
   }
 }
 
-/// Indexes a unit's declarations by name: variable initializers (top-level,
-/// field, or local — name match only, used for unresolved identifiers) and the
-/// functions, methods and getters a `skip:` expression may delegate to.
-class _SameFileDeclarations extends RecursiveAstVisitor<void> {
-  final Map<String, List<Expression>> initializersByName =
-      <String, List<Expression>>{};
-  final Map<String, List<Declaration>> _executablesByName =
-      <String, List<Declaration>>{};
+/// Collects a helper body's `return` statements, excluding those of nested
+/// closures and local functions, which return their own values.
+class _ReturnCollector extends RecursiveAstVisitor<void> {
+  final List<ReturnStatement> found = <ReturnStatement>[];
 
-  /// Functions, methods and getters declared in this unit under [name].
-  List<Declaration> executablesNamed(String name) =>
-      _executablesByName[name] ?? const <Declaration>[];
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    found.add(node);
+    super.visitReturnStatement(node);
+  }
+
+  // Deliberately not descending: a closure's return is not the helper's.
+  @override
+  void visitFunctionExpression(FunctionExpression node) {}
+}
+
+/// Indexes a unit's variables, parameters, functions, methods and getters by
+/// name and maps a reference to the declarations it can mean.
+class _ScopedDeclarations extends RecursiveAstVisitor<void> {
+  final Map<String, List<AstNode>> _byName = <String, List<AstNode>>{};
+
+  /// Classes, mixins and enums by name, for `Type.member` qualifiers.
+  final Map<String, List<AstNode>> _typesByName = <String, List<AstNode>>{};
+
+  /// Visits [unit] once to fill the index.
+  void _index(AstNode unit) => unit.accept(this);
+
+  /// Declarations [name] refers to. A resolved reference matches only its
+  /// own element, so a same-named member of another class never counts. An
+  /// unresolved one is followed only when bare and unambiguous in the
+  /// innermost scope that declares the name.
+  List<AstNode> resolve(SimpleIdentifier name, {required bool bare}) {
+    final List<AstNode> all = _byName[name.name] ?? const <AstNode>[];
+    final Element? el = name.element;
+    if (el != null) return all.where((d) => _declares(d, el)).toList();
+    if (bare) return _innermostInScope(name, all);
+    return _staticMember(name, all);
+  }
+
+  /// Unresolved `Hosts.win` / `Hosts.check()`: followed only when the
+  /// qualifier names exactly one type declared in this unit and that type
+  /// declares the member once. Any other qualifier (`cfg.reason` on a
+  /// `dynamic`) could be anything, so nothing is followed.
+  List<AstNode> _staticMember(SimpleIdentifier name, List<AstNode> all) {
+    final String? qualifier = _qualifierOf(name);
+    final List<AstNode> types = _typesByName[qualifier] ?? const <AstNode>[];
+    if (types.length != 1) return const <AstNode>[];
+    final List<AstNode> members = all
+        .where((d) => identical(_scopeOf(d), types.first))
+        .toList();
+    return members.length == 1 ? members : const <AstNode>[];
+  }
+
+  /// `Hosts` in `Hosts.win` or `Hosts.check()`; null for other shapes.
+  static String? _qualifierOf(SimpleIdentifier name) {
+    final AstNode? parent = name.parent;
+    if (parent is PrefixedIdentifier && parent.identifier == name) {
+      return parent.prefix.name;
+    }
+    if (parent is MethodInvocation && parent.methodName == name) {
+      final Expression? target = parent.target;
+      return target is SimpleIdentifier ? target.name : null;
+    }
+    return null;
+  }
+
+  /// True when [d] declares [el] (or the variable behind getter [el]).
+  /// Parameters never match: they are not followed.
+  static bool _declares(AstNode d, Element el) {
+    if (d is! Declaration) return false;
+    final Element? declared = d.declaredFragment?.element.baseElement;
+    if (declared == null) return false;
+    final Element base = el.baseElement;
+    return declared == base ||
+        (base is PropertyAccessorElement && declared == base.variable);
+  }
+
+  /// Walks outward from [ref]; the first scope (block, function, type body,
+  /// unit) that declares the name decides. Two declarations there are
+  /// ambiguous, and an unrelated class's member is never in scope of a bare
+  /// reference. A parameter found first shadows outer declarations and,
+  /// being unfollowable, yields nothing.
+  static List<AstNode> _innermostInScope(
+    AstNode ref,
+    List<AstNode> candidates,
+  ) {
+    for (AstNode? scope = ref.parent; scope != null; scope = scope.parent) {
+      final List<AstNode> here = candidates
+          .where((d) => identical(_scopeOf(d), scope))
+          .toList();
+      if (here.isNotEmpty) {
+        return here.length == 1 ? here : const <AstNode>[];
+      }
+    }
+    return const <AstNode>[];
+  }
+
+  /// The block, function, type declaration or unit a declaration is visible
+  /// in. Starting at the parent keeps a function from being its own scope;
+  /// its parameters land on its [FunctionExpression] or method.
+  static AstNode? _scopeOf(AstNode d) => d.parent?.thisOrAncestorMatching(
+    (AstNode n) =>
+        n is Block ||
+        n is FunctionExpression ||
+        n is MethodDeclaration ||
+        n is ConstructorDeclaration ||
+        n is CompilationUnit ||
+        (n is CompilationUnitMember &&
+            n is! TopLevelVariableDeclaration &&
+            n is! FunctionDeclaration),
+  );
+
+  void _add(String name, AstNode node) =>
+      (_byName[name] ??= <AstNode>[]).add(node);
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
-    final Expression? init = node.initializer;
-    if (init != null) {
-      (initializersByName[node.name.lexeme] ??= <Expression>[]).add(init);
-    }
+    _add(node.name.lexeme, node);
     super.visitVariableDeclaration(node);
+  }
+
+  // Parameters are indexed only so they shadow outer names in unresolved
+  // lookups; [_SkipGate] never follows them.
+  @override
+  void visitFormalParameterList(FormalParameterList node) {
+    for (final FormalParameter p in node.parameters) {
+      final String? name = p.name?.lexeme;
+      if (name != null) _add(name, p);
+    }
+    super.visitFormalParameterList(node);
   }
 
   @override
   void visitFunctionDeclaration(FunctionDeclaration node) {
-    (_executablesByName[node.name.lexeme] ??= <Declaration>[]).add(node);
+    _add(node.name.lexeme, node);
     super.visitFunctionDeclaration(node);
   }
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    (_executablesByName[node.name.lexeme] ??= <Declaration>[]).add(node);
+    _add(node.name.lexeme, node);
     super.visitMethodDeclaration(node);
   }
+
+  // Types are indexed only to resolve `Type.member` qualifiers.
+  @override
+  void visitClassDeclaration(ClassDeclaration node) {
+    _addType(node.nameToken.lexeme, node);
+    super.visitClassDeclaration(node);
+  }
+
+  @override
+  void visitMixinDeclaration(MixinDeclaration node) {
+    _addType(node.name.lexeme, node);
+    super.visitMixinDeclaration(node);
+  }
+
+  @override
+  void visitEnumDeclaration(EnumDeclaration node) {
+    _addType(node.nameToken.lexeme, node);
+    super.visitEnumDeclaration(node);
+  }
+
+  void _addType(String name, AstNode node) =>
+      (_typesByName[name] ??= <AstNode>[]).add(node);
 }
 
+/// Warns when null-aware operators (`?.`, `??`, `??=`) or the null-assertion
+/// operator (`!`) are used inside `_test.dart` files.
+///
+/// Since: v15.2.11 | Rule version: v1
+///
+/// Tests exist to assert exact behavior, not to degrade gracefully. A `?.`
+/// or `??` in a test can silently let a `null` pass through to a matcher —
+/// hiding the very bug the test was written to catch — and a bare `!` just
+/// converts that same hidden `null` into an unrelated, confusing crash
+/// instead of a clear assertion failure that names the missing value.
+///
+/// Example of **bad** code:
+/// ```dart
+/// test('has a name', () {
+///   final user = repository.find(1);
+///   expect(user?.name, 'Alice'); // LINT — null silently becomes null
+/// });
+/// ```
+///
+/// Example of **good** code:
+/// ```dart
+/// test('has a name', () {
+///   final user = repository.find(1);
+///   expect(user, isNotNull);
+///   expect(user!.name, 'Alice'); // fine after an explicit assertion — but
+///   // prefer asserting the non-null user variable directly, e.g.:
+///   final foundUser = repository.find(1) ?? fail('user not found');
+///   expect(foundUser.name, 'Alice');
+/// });
+/// ```
 class NoOptionalOperatorsInTestsRule extends SaropaLintRule {
   NoOptionalOperatorsInTestsRule() : super(code: _code);
 

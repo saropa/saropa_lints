@@ -163,7 +163,11 @@ void _goodEnvGatedSkipViaConst() {
 
 // GOOD: Should NOT trigger avoid_skipped_tests — inline fromEnvironment gate.
 void _goodEnvGatedSkipInline() {
-  test('renders golden', () {}, skip: !const bool.fromEnvironment('SCREENSHOTS'));
+  test(
+    'renders golden',
+    () {},
+    skip: !const bool.fromEnvironment('SCREENSHOTS'),
+  );
 }
 
 // GOOD: Should NOT trigger avoid_skipped_tests — skip explicitly disabled.
@@ -214,4 +218,133 @@ void _badSkippedViaHelper() {
 void _badSkippedViaPlainLocal() {
   const bool _screenshotsEnabled = true;
   test('computes total', () {}, skip: _screenshotsEnabled); // LINT
+}
+
+// BAD: Should trigger avoid_skipped_tests — `true || ...` is always true, so
+// the host check never decides anything.
+// expect_lint: avoid_skipped_tests
+void _badAlwaysTrueDisjunction() {
+  test('computes total', () {}, skip: true || Platform.isWindows); // LINT
+}
+
+// BAD: Should trigger avoid_skipped_tests — a host tautology skips on every
+// host.
+// expect_lint: avoid_skipped_tests
+void _badHostTautology() {
+  test(
+    'computes total',
+    () {},
+    skip: Platform.isWindows || !Platform.isWindows, // LINT
+  );
+}
+
+// BAD: Should trigger avoid_skipped_tests — the host only appears inside the
+// reason string; the skip is unconditional.
+// expect_lint: avoid_skipped_tests
+void _badHostInReason() {
+  test(
+    'computes total',
+    () {},
+    skip: 'flaky on ${Platform.operatingSystem}', // LINT
+  );
+}
+
+// BAD: Should trigger avoid_skipped_tests — both branches are reasons, so
+// every host skips.
+// expect_lint: avoid_skipped_tests
+void _badHostPicksReason() {
+  test('computes total', () {}, skip: Platform.isWindows ? 'a' : 'b'); // LINT
+}
+
+// BAD: Should trigger avoid_skipped_tests — the fallback is always a reason.
+// expect_lint: avoid_skipped_tests
+void _badEnvWithFallback() {
+  test(
+    'computes total',
+    () {},
+    skip: Platform.environment['X'] ?? 'always', // LINT
+  );
+}
+
+bool _readsHostAlwaysTrue() {
+  print(Platform.operatingSystem);
+  return true;
+}
+
+// BAD: Should trigger avoid_skipped_tests — the helper reads the host but
+// returns true everywhere.
+// expect_lint: avoid_skipped_tests
+void _badHelperIgnoresHost() {
+  test('computes total', () {}, skip: _readsHostAlwaysTrue()); // LINT
+}
+
+final bool _onWindows = Platform.isWindows;
+
+// GOOD: Should NOT trigger avoid_skipped_tests — a final host check is as
+// fixed as a const.
+void _goodFinalHostGate() {
+  test('renders golden', () {}, skip: _onWindows);
+}
+
+// GOOD: Should NOT trigger avoid_skipped_tests — the reason applies on one
+// host only; elsewhere the skip is null and the test runs.
+void _goodHostReasonOrNull() {
+  test(
+    'renders golden',
+    () {},
+    skip: Platform.isWindows ? 'no symlinks on Windows' : null,
+  );
+}
+
+const String _mode = String.fromEnvironment('MODE');
+
+// GOOD: Should NOT trigger avoid_skipped_tests — a fromEnvironment value held
+// in a const decides the skip through a comparison.
+void _goodComparedEnvConst() {
+  test('renders golden', () {}, skip: _mode != 'full');
+}
+
+String? _symlinkSkipReason() {
+  if (Platform.isWindows) return 'no symlinks on Windows';
+  return null;
+}
+
+// GOOD: Should NOT trigger avoid_skipped_tests — a guard-clause helper falls
+// through to null on every host but Windows.
+void _goodGuardClauseHelper() {
+  test('follows symlinks', () {}, skip: _symlinkSkipReason());
+}
+
+const bool _onCi = bool.fromEnvironment('CI');
+
+// GOOD: Should NOT trigger avoid_skipped_tests — two different conjunctions
+// sharing a flag can both be false; this is not a tautology.
+void _goodConjunctionsSharingFlag() {
+  test(
+    'renders golden',
+    () {},
+    skip: (Platform.isWindows && _onCi) || (Platform.isMacOS && _onCi),
+  );
+}
+
+bool _contradictoryGuard() {
+  if (Platform.isWindows && !Platform.isWindows) return false;
+  return true;
+}
+
+// BAD: Should trigger avoid_skipped_tests — the guard condition can never
+// hold, so the helper returns true on every host.
+// expect_lint: avoid_skipped_tests
+void _badContradictoryGuard() {
+  test('computes total', () {}, skip: _contradictoryGuard()); // LINT
+}
+
+// GOOD: Should NOT trigger avoid_skipped_tests — a null assertion on an
+// environment lookup leaves it environment-decided.
+void _goodNullAssertedLookup() {
+  test(
+    'uploads artifacts',
+    () {},
+    skip: Platform.environment['TOKEN']!.isEmpty,
+  );
 }

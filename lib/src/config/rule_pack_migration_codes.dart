@@ -1183,7 +1183,7 @@ const Map<String, Set<String>> kRulePackMigrationCodes = {
     'proper_super_calls',
   },
 
-  // solid_lints — 21 HAVE rules covering 63% of 33 total.
+  // solid_lints — 21 HAVE rules covering 64% of 33 total.
   'migrate_solid_lints': {
     'avoid_global_state',
     'avoid_high_cyclomatic_complexity',

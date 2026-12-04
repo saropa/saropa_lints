@@ -42,5 +42,13 @@ void main() {
         expect(await _findings(description), 1);
       });
     }
+
+    // An indicator word on its own names neither subject nor expectation:
+    // it only counts alongside other text.
+    for (final description in ['adds', 'wraps', 'keeps', 'throws', ' adds ']) {
+      test('reports the bare indicator word "$description"', () async {
+        expect(await _findings(description), 1);
+      });
+    }
   });
 }
