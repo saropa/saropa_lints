@@ -195,6 +195,12 @@ Add an integrity test that fails when a registered rule has an empty `runWithRep
 
 ---
 
+## Triage Plan
+
+Per-rule verdicts and the removal/implementation plan: [plans/PLAN_empty_professional_rules.md](../plans/PLAN_empty_professional_rules.md). The plan implements 9 rules and removes 56.
+
+---
+
 ## Changes Made
 
 None.
