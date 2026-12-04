@@ -5,7 +5,7 @@ This guide helps you add `saropa_lints` to a project that already uses `very_goo
 **This is not a replacement guide.** VGA is a preset-only package — it ships zero custom rule
 implementations. It enables ~206 stock Dart SDK `linter: rules:` entries (style, formatting,
 documentation, basic correctness) via its `include:` file. saropa_lints is a separate custom
-`analyzer_plugin`/`custom_lint` package delivering 2,350+ rules through its own plugin diagnostics
+`analyzer_plugin`/`custom_lint` package delivering 2,300+ rules through its own plugin diagnostics
 channel. **The two operate in completely different rule namespaces and are meant to run together** —
 keep VGA (or `flutter_lints`) for stock rule coverage, and add saropa_lints for Flutter-specific,
 security, accessibility, and performance analysis VGA doesn't attempt.
@@ -14,7 +14,7 @@ security, accessibility, and performance analysis VGA doesn't attempt.
 
 | Feature | very_good_analysis | saropa_lints |
 |---------|---------------------|--------------|
-| **Rule count** | ~206 stock analyzer rules | 2,350+ custom rules |
+| **Rule count** | ~206 stock analyzer rules | 2,300+ custom rules |
 | **Delivery mechanism** | `linter: rules:` (stock Dart SDK linter) | `analyzer_plugin`/`custom_lint` (custom analysis) |
 | **Focus** | Style, formatting, docs, basic correctness | Flutter-specific patterns, security, accessibility, performance |
 | **Configuration** | One `include:` line, fixed rule set | 5 progressive tiers + rule packs |
@@ -102,7 +102,7 @@ additional signal you want on top of VGA:
 | Balanced addition to VGA | **Recommended** (~1100 rules) | Broad coverage without overwhelming noise |
 | Enterprise-grade | **Professional** (~1,900 rules) | Stricter thresholds, more categories |
 | Quality obsessed | **Comprehensive** (~2,100 rules) | Nearly everything |
-| Maximum everything | **Pedantic** (~2,200 rules) | Every single rule |
+| Maximum everything | **Pedantic** (~2,100 rules) | Every single rule |
 
 **Start with `recommended`** — it adds strong Flutter-specific coverage without duplicating what
 VGA already checks.

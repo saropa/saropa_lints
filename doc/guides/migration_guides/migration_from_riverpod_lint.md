@@ -6,7 +6,7 @@ This guide helps you migrate from `riverpod_lint` (the official Riverpod package
 
 | Feature | riverpod_lint | saropa_lints |
 |---------|----------------|--------------|
-| **Rule count** | ~15 rules, Riverpod-only | 2350+ custom rules |
+| **Rule count** | ~15 rules, Riverpod-only | 2300+ custom rules |
 | **Focus** | Riverpod codegen correctness | Flutter-specific analysis across security, accessibility, performance, and every major state-management library |
 | **Configuration** | None (fixed rule set) | 5 progressive tiers |
 | **Maintenance** | Official (rrousselGit/riverpod monorepo) | Actively maintained |
@@ -117,7 +117,7 @@ riverpod_lint only checks Riverpod. saropa_lints adds Riverpod naming and file-s
 - Full Bloc, Provider, and GetX rule sets — riverpod_lint has no equivalent since it's Riverpod-only
 
 **Security, accessibility, performance**
-- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2350+ more rules outside riverpod_lint's scope
+- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2300+ more rules outside riverpod_lint's scope
 
 ## What You Lose
 

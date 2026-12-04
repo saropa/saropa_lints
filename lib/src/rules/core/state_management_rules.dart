@@ -184,7 +184,7 @@ class _NotifierClassFacts {
     return type == 'void' || type == 'Future<void>' || type == 'FutureOr<void>';
   }
 
-  /// Grows [_notifying] until no method calls a newly added one.
+  /// Grows `_notifying` until no method calls a newly added one.
   void _findNotifyingMethods() {
     bool changed = true;
     while (changed) {

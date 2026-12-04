@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.15.1] — Unreleased
+## [17.15.1]
 
 Many rules that reported correct code are fixed, across accessibility, widgets, null and collection safety, async and error handling, state management, security and testing. Nine rules that never reported now do, so expect new findings, and 56 placeholder rules that never reported are removed. Findings on ignore comments now point at the right line, and trailing ignore comments are honored in more places. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-1)
 

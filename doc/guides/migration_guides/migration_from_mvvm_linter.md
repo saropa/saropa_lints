@@ -6,7 +6,7 @@ This guide helps you migrate from [`mvvm_linter`](https://pub.dev/packages/mvvm_
 
 | Feature | mvvm_linter | saropa_lints |
 |---------|-------------|--------------|
-| **Rule count** | 1 rule | 2350+ custom rules |
+| **Rule count** | 1 rule | 2300+ custom rules |
 | **Focus** | MVVM member-ordering enforcement | Broad Dart/Flutter analysis, incl. general member ordering |
 | **Configuration** | Single opinionated rule, no options | 5 progressive tiers |
 | **Maintenance** | Small, single-purpose package | Actively maintained, broad scope |

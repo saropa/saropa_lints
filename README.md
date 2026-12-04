@@ -1,6 +1,6 @@
 ![Saropa Lints - Advanced Static Analysis for Flutter & Dart](https://raw.githubusercontent.com/saropa/saropa_lints/main/assets/banner_v2.png)
 
-**The most comprehensive static analysis suite for Flutter and Dart.** 2,350+ lint rules that catch memory leaks, security vulnerabilities, accessibility violations, and runtime crashes — the bugs that compile fine but crash in production.
+**The most comprehensive static analysis suite for Flutter and Dart.** 2,300+ lint rules that catch memory leaks, security vulnerabilities, accessibility violations, and runtime crashes — the bugs that compile fine but crash in production.
 
 Developed by [Saropa](https://saropa.com) to make the world of Dart & Flutter better.
 
@@ -8,7 +8,7 @@ Developed by [Saropa](https://saropa.com) to make the world of Dart & Flutter be
 
 [![pub package](https://img.shields.io/pub/v/saropa_lints.svg?style=flat-square&logo=dart&color=blue)](https://pub.dev/packages/saropa_lints) [![pub points](https://img.shields.io/pub/points/saropa_lints?style=flat-square&logo=dart)](https://pub.dev/packages/saropa_lints/score) [![likes](https://img.shields.io/pub/likes/saropa_lints?style=flat-square&logo=dart&color=red)](https://pub.dev/packages/saropa_lints/score) [![ci](https://img.shields.io/github/actions/workflow/status/saropa/saropa_lints/ci.yml?branch=main&style=flat-square&logo=github&label=build)](https://github.com/saropa/saropa_lints/actions) [![GitHub stars](https://img.shields.io/github/stars/saropa/saropa_lints?style=flat-square&logo=github)](https://github.com/saropa/saropa_lints) [![GitHub forks](https://img.shields.io/github/forks/saropa/saropa_lints?style=flat-square&logo=github)](https://github.com/saropa/saropa_lints) [![GitHub issues](https://img.shields.io/github/issues/saropa_lints?style=flat-square&logo=github)](https://github.com/saropa/saropa_lints/issues) [![GitHub last commit](https://img.shields.io/github/last-commit/saropa/saropa_lints?style=flat-square&logo=github)](https://github.com/saropa/saropa_lints/commits)
 
-[![Saropa Lints Badge](https://img.shields.io/badge/saropa_lints-2373-blue?style=flat&logo=flutter&logoColor=white&color=435489)](https://pub.dev/packages/saropa_lints) [![Flutter Platform](https://img.shields.io/badge/platform-flutter-02569B.svg?style=flat-square&logo=flutter)](https://flutter.dev/) [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![Saropa Lints Badge](https://img.shields.io/badge/saropa_lints-2317-blue?style=flat&logo=flutter&logoColor=white&color=435489)](https://pub.dev/packages/saropa_lints) [![Flutter Platform](https://img.shields.io/badge/platform-flutter-02569B.svg?style=flat-square&logo=flutter)](https://flutter.dev/) [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 
 </div>
 
@@ -71,7 +71,7 @@ Widget build(context) {
 }
 ```
 
-Saropa Lints detects these patterns and 2,350+ more across four domains:
+Saropa Lints detects these patterns and 2,300+ more across four domains:
 
 - **Security** — Hardcoded credentials, sensitive data in logs, unsafe deserialization, OWASP-mapped
 - **Accessibility** — Missing semantics, inadequate touch targets, screen reader issues, EAA compliance
@@ -351,7 +351,7 @@ violations.json        --->  Health Score, Violations, Security,
                              File Risk, Trends, Inline Annotations
 ```
 
-The Dart package provides **2,373** lint rules via the native analyzer plugin. The VS Code extension reads `violations.json` and provides the UI. Both are published together.
+The Dart package provides **2,317** lint rules via the native analyzer plugin. The VS Code extension reads `violations.json` and provides the UI. Both are published together.
 
 ---
 

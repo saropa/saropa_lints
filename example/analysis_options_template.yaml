@@ -91,7 +91,7 @@ saropa_lints:
   #   - recommended    : ~1100 rules (default) ← START HERE
   #   - professional   : ~1900 rules (strict)
   #   - comprehensive  : ~2100 rules (very strict)
-  #   - pedantic       : ~2200 rules (everything)
+  #   - pedantic       : ~2100 rules (everything)
   tier: recommended
 
   # cspell:ignore shouldrepaint itemextent

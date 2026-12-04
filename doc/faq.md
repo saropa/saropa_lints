@@ -13,7 +13,7 @@
 General questions about what saropa_lints is, how it compares to other tooling, and how to adopt it. For IDE-specific problems (warnings not showing, quick fixes missing, native crashes), see [doc/troubleshooting.md](troubleshooting.md).
 
 **Q: Does this replace `flutter_lints`?**
-A: You can run them side-by-side, but Saropa Lints covers everything in `flutter_lints` plus 2350+ additional behavioral and security checks. Most teams replace `flutter_lints` entirely. With v5, you no longer need `custom_lint` either — just `saropa_lints` in your dev_dependencies.
+A: You can run them side-by-side, but Saropa Lints covers everything in `flutter_lints` plus 2300+ additional behavioral and security checks. Most teams replace `flutter_lints` entirely. With v5, you no longer need `custom_lint` either — just `saropa_lints` in your dev_dependencies.
 
 **Q: Will this slow down my CI/CD pipeline?**
 A: Saropa Lints runs as a native analyzer plugin, integrated directly into `dart analyze`. The **Tier System** allows you to balance speed and strictness. The `essential` tier is designed to be fast for CI environments.

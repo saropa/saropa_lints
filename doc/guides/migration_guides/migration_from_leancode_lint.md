@@ -6,7 +6,7 @@ This guide helps you migrate from `leancode_lint` to `saropa_lints`.
 
 | Feature | leancode_lint | saropa_lints |
 |---------|----------------|--------------|
-| **Rule count** | 23 rules | 2350+ custom rules |
+| **Rule count** | 23 rules | 2300+ custom rules |
 | **Focus** | Bloc/Cubit conventions, hooks, design-system enforcement | Flutter-specific analysis across security, accessibility, performance, and every major state-management library |
 | **Architecture** | `analysis_server_plugin` (v27.0.0+) | custom_lint plugin |
 | **Configuration** | Programmatic `LeanCodeLintConfig` (custom plugin package) | 5 progressive tiers, `analysis_options.yaml` |
@@ -116,7 +116,7 @@ leancode_lint covers Bloc, hooks, and Equatable conventions plus design-system e
 - `avoid_bloc_public_fields`, `avoid_bloc_public_methods`, `avoid_duplicate_bloc_event_handlers`, and 15+ more Bloc-specific rules
 
 **Security & Accessibility**
-- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2350+ more rules outside leancode_lint's scope
+- `avoid_hardcoded_credentials`, `require_semantics_label`, `avoid_small_touch_targets`, and 2300+ more rules outside leancode_lint's scope
 
 ## What You Lose
 

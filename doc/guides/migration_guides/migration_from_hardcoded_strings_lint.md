@@ -7,7 +7,7 @@ This guide helps you migrate from
 
 | Feature | hardcoded_strings_lint | saropa_lints |
 |---------|------------------------|--------------|
-| **Rule count** | 1 rule | 2350+ custom rules |
+| **Rule count** | 1 rule | 2300+ custom rules |
 | **Focus** | Hardcoded strings in Flutter widget constructors | Full-spectrum security, accessibility, performance, and library-specific analysis |
 | **Architecture** | `analysis_server_plugin` (native, no `custom_lint`) | `custom_lint` plugin |
 | **Quick fixes** | Ignore comment, ignore-for-file, disable in config, extract-to-variable | 221+ quick fixes across the whole rule set |

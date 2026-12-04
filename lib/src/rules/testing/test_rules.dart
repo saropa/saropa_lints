@@ -4198,7 +4198,7 @@ class _SkipGate {
     return init == null ? _kSkipNever : _declaration(init, want);
   }
 
-  /// Memoized [_evaluate]; the seeded [_kSkipNever] stops cycles.
+  /// Memoized `_evaluate`; the seeded [_kSkipNever] stops cycles.
   int _declaration(AstNode decl, _SkipWant want) {
     final (AstNode, _SkipWant) key = (decl, want);
     final int? known = _memo[key];
