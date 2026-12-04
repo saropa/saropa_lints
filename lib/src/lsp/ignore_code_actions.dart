@@ -1,5 +1,5 @@
-/// Text edits behind the language server's "Ignore <rule> for this line" and
-/// "Ignore <rule> for this file" code actions.
+/// Text edits behind the language server's "Ignore `<rule>` for this line" and
+/// "Ignore `<rule>` for this file" code actions.
 ///
 /// Why the server builds these itself: when the standalone LSP server is on,
 /// the extension turns the analyzer plugin off, and with it the analysis

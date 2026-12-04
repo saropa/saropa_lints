@@ -35,7 +35,7 @@
 /// | `fix` | object? | present only when the edit is safe to apply blindly |
 ///
 /// `fix` is `{"descriptionKey", "description", "dependsOn": [<path>], "edits":
-/// [<edit>]}`; each `<edit>` is `{"offset", "length", "newText", "line",
+/// [`<edit>`]}`; each ``<edit>`` is `{"offset", "length", "newText", "line",
 /// "column", "endLine", "endColumn"}` in the finding's own file. Edits of one
 /// fix never overlap; edits of different findings may, so apply one fix, then
 /// re-run. `dependsOn`: other files the fix needs unchanged (see [AuditFix]).

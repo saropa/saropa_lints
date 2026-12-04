@@ -18,9 +18,9 @@
 ///
 /// Options:
 ///   --dry-run          List what would change; write nothing.
-///   --rule <name>      Only fix findings of this rule.
-///   --file <path>      Only fix this file (repeatable).
-///   --tier <tier>      Use this tier instead of the project config.
+///   --rule `<name>`      Only fix findings of this rule.
+///   --file `<path>`      Only fix this file (repeatable).
+///   --tier `<tier>`      Use this tier instead of the project config.
 ///
 /// Exit codes:
 ///   0 — finished (fixes applied, listed, or none found)

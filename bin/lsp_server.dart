@@ -144,7 +144,7 @@ final _freshness = LspFileFreshness<ScanDiagnostic>(
 );
 
 /// The server state handed to the extracted code-action and Fix All
-/// handlers; getters, because [_collection] is replaced at runtime.
+/// handlers; getters, because `_collection` is replaced at runtime.
 final _handlers = LspHandlerContext(
   collection: () => _collection,
   collectionBuilding: () => _collectionBuilding,

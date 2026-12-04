@@ -66,9 +66,9 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.14.2] — Unreleased
+## [17.15.0]
 
-Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. A new config audit checks VS Code settings and launch files and ARB translation files, with positions, localizable messages and safe fixes. Dozens more findings gain quick fixes, and three rules that stayed silent on real code now report, so new warnings can appear. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-14-2)
+Two rules that reported correct code are fixed, and left/right alignment findings now come with a quick fix. The language server also offers ignore actions and returns quick fixes reliably on Windows. A new config audit checks VS Code settings and launch files and ARB translation files, with positions, localizable messages and safe fixes. Dozens more findings gain quick fixes, and three rules that stayed silent on real code now report, so new warnings can appear. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-0)
 
 ### Added
 

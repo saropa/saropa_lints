@@ -35,8 +35,7 @@ void main() {
     ]);
     expect(found.exitCode, 1, reason: '${found.stderr}');
     expect(jsonDecode(found.stdout as String), isA<Map<String, Object?>>());
-    final Directory empty = Directory(p.join(root.path, 'empty'))
-      ..createSync();
+    final Directory empty = Directory(p.join(root.path, 'empty'))..createSync();
     expect(cli(<String>['--path', empty.path]).exitCode, 0);
     expect(cli(<String>['--disable', 'nope']).exitCode, 2);
     expect(cli(<String>['--bogus']).exitCode, 2);

@@ -33,7 +33,7 @@ final RegExp _identifier = RegExp('[A-Za-z_][A-Za-z0-9_]*');
 final RegExp _exactSelector = RegExp('=[0-9]+');
 
 /// gen-l10n's `alphanumeric` token for its relaxed `{` look-ahead; wider than
-/// [_identifier] on purpose so the literal-or-not decision matches exactly.
+/// `_identifier` on purpose so the literal-or-not decision matches exactly.
 final RegExp _relaxedName = RegExp('[a-zA-Z0-9|_]+');
 
 /// Recursive-descent reader over one message string.

@@ -68,7 +68,9 @@ void main() {
       prints['.vscode/settings.json'],
       textFingerprint(kSampleProject['.vscode/settings.json']!),
     );
-    writeProjectFiles(root, <String, String>{'.vscode/settings.json': '{"a": '});
+    writeProjectFiles(root, <String, String>{
+      '.vscode/settings.json': '{"a": ',
+    });
     final ConfigAuditResult broken = runConfigAudit(root.path, <String>{});
     // Unparsable: no checks ran on it, so nothing may depend on its text.
     expect(broken.fileFingerprints.keys, <String>['.vscode/launch.json']);

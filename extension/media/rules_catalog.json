@@ -15418,7 +15418,7 @@
         "description": "Security hotspot default target: >= 80% resolved after review."
       },
       "correction": "Send stack traces to a crash reporter (Crashlytics, Sentry) instead of displaying them. Guard debug output with kDebugMode.",
-      "problemMessage": "[avoid_stack_trace_in_production] Stack trace exposed to user-visible output. Stack traces contain internal class names, file paths, package versions, and line numbers that leak implementation details to users and potential attackers. This violates OWASP M10 (Extraneous Functionality) and aids in crafting targeted exploits against your application architecture. {v1}",
+      "problemMessage": "[avoid_stack_trace_in_production] Stack trace exposed to user-visible output. Stack traces contain internal class names, file paths, package versions, and line numbers that leak implementation details to users and potential attackers. This violates OWASP M10 (Extraneous Functionality) and aids in crafting targeted exploits against your application architecture. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [
@@ -18985,7 +18985,7 @@
         "description": "Bug rule default target: zero false positives."
       },
       "correction": "Add @pragma('vm:entry-point') on the line immediately before the static handler method declaration to prevent the tree-shaker from removing it in release builds.",
-      "problemMessage": "[awesome_notifications_missing_pragma_annotation] A static class method is passed as a setListeners handler but lacks @pragma('vm:entry-point'). The Dart AOT tree-shaker removes this method in profile/release builds because it is not reachable through the normal call graph. Without the annotation, background notifications are received by the native layer but no Dart handler executes — the failure is silent in release mode. The awesome_notifications README explicitly requires this annotation for all static handlers. {v1}",
+      "problemMessage": "[awesome_notifications_missing_pragma_annotation] A static class method is passed as a setListeners handler but lacks @pragma('vm:entry-point'). The Dart AOT tree-shaker removes this method in profile/release builds because it is not reachable through the normal call graph. Without the annotation, background notifications are received by the native layer but no Dart handler executes — the failure is silent in release mode. The awesome_notifications README explicitly requires this annotation for all static handlers. {v2}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -19029,7 +19029,7 @@
         "description": "Bug rule default target: zero false positives."
       },
       "correction": "Make the handler method static (and add @pragma('vm:entry-point') to prevent tree-shaking in release builds), or convert it to a top-level function.",
-      "problemMessage": "[awesome_notifications_non_static_listener] An instance (non-static) method is passed as a setListeners handler argument. The awesome_notifications package requires all handler arguments to be static class methods or top-level functions. Passing an instance method causes a runtime log error (\"is not a valid global or static method\") and the handler never runs — background notifications are silently lost. {v1}",
+      "problemMessage": "[awesome_notifications_non_static_listener] An instance (non-static) method is passed as a setListeners handler argument. The awesome_notifications package requires all handler arguments to be static class methods or top-level functions. Passing an instance method causes a runtime log error (\"is not a valid global or static method\") and the handler never runs — background notifications are silently lost. {v2}",
       "impact": "error",
       "owasp": {
         "mobile": [],
@@ -35814,8 +35814,8 @@
         "expectZeroFalsePositives": true,
         "description": "Code smell default target: zero false positives."
       },
-      "correction": "Use Container with padding, decoration, and size. Use DevTools widget inspector to verify that rebuild counts decrease.",
-      "problemMessage": "[prefer_single_container] Nested decoration widgets could be a single Container. Using nested Padding, DecoratedBox, etc. is verbose when Container provides all these features in one widget. {v2}",
+      "correction": "Replace both widgets with one Container, mapping them to margin, padding, color, decoration, alignment, or size.",
+      "problemMessage": "[prefer_single_container] This widget and its child could be a single Container. Their nesting order and arguments match Container layers, so the extra level of nesting adds verbosity without changing layout or paint. {v3}",
       "impact": "info",
       "owasp": {
         "mobile": [],
@@ -43090,7 +43090,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add a dispose() method that disposes this field, or ensure the existing dispose() method handles it.",
-      "problemMessage": "[require_field_dispose] Disposable field may not be properly disposed. {v3}",
+      "problemMessage": "[require_field_dispose] Disposable field may not be properly disposed. {v4}",
       "impact": "error",
       "owasp": {
         "mobile": [],

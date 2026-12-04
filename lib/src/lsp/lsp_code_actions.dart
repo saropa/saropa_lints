@@ -1,5 +1,5 @@
 /// `textDocument/codeAction`: the rules' real fixes first, then "Ignore
-/// <rule> for this line" / "Ignore <rule> for this file" for every finding
+/// `<rule>` for this line" / "Ignore `<rule>` for this file" for every finding
 /// overlapping the requested range.
 ///
 /// Extracted from `bin/lsp_server.dart`, behavior unchanged.
@@ -89,7 +89,7 @@ int _rangeField(Map<String, dynamic> range, String pos, String field) {
   return position?[field] as int? ?? 0;
 }
 
-/// "Ignore <rule> for this line" (one per rule and line) and "Ignore <rule>
+/// "Ignore `<rule>` for this line" (one per rule and line) and "Ignore `<rule>`
 /// for this file" (one per rule) for [overlapping]. Never `isPreferred`:
 /// suppressing a finding is a deliberate choice, never the default fix.
 List<Map<String, dynamic>> _ignoreActions(
