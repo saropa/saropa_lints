@@ -116,18 +116,29 @@ ClassDeclaration (_CommonPopupMenuItemState)  extends PopupMenuItemState<dynamic
 
 ## Root Cause
 
-**Verified:** none. The rule source (pub cache 17.15.1, identical to the repo at lines 5533-5547 and 5586-5612) was read. Reading it, `_overridesUserStateBase` should return false: walking `allSupertypes`, `PopupMenuItemState.getMethod('handleTap')` resolves to an owner in `package:flutter/...`, which hits the `uri.startsWith('package:flutter/')` early return. Yet the diagnostic is produced, so one of the steps does not behave as read.
+**Verified (source reading):** the SDK test is a hard-coded URI prefix list that does not include the decoupled Material package. All four contacts sites import `package:material_ui/material_ui.dart`, not `package:flutter/material.dart`. There, `PopupMenuItemState` is declared at `material_ui-1.12.0/lib/src/popup_menu.dart:392` and `handleTap` at `:409` (`@protected`). Its library URI is `package:material_ui/src/popup_menu.dart`.
 
-**Unverified:** candidate mechanisms, each confirmable with a debug print in `_overridesUserStateBase` on the reproducer:
-1. The owning library URI is not `package:flutter/...` in the plugin's analysis context (for example a `file:///` URI for the SDK checkout at `D:/tools/flutter`), so the SDK test fails and `userClassDeclares` is set.
-2. A supertype earlier in `allSupertypes` reports a `handleTap` member whose owner is not treated as SDK (for example a substituted/member-view element whose `enclosingElement` is not the declaring class).
-3. `_hasAnnotation(node.metadata, 'override')` does not match in this context.
+Path through the rule (`lib/src/rules/widget/widget_lifecycle_rules.dart`, identical at tag `v17.15.1` and HEAD; `git diff v17.15.1 HEAD` on the file is empty):
+1. `:5433` `_extendsStateTransitively` admits the class: the superclass chain reaches `State` (`:5560`).
+2. `:5542` the method has `@override`, so `_overridesUserStateBase` runs.
+3. `:5594-5595` walking `allSupertypes`, `PopupMenuItemState.getMethod('handleTap')` returns the `material_ui` declaration.
+4. `:5600-5601` the owner is a plain class, not a mixin, so no exemption.
+5. `:5604-5605` `uri` is `package:material_ui/...`; it matches neither `dart:` nor `package:flutter/`.
+6. `:5608` `userClassDeclares = true`; no other supertype declares `handleTap`, so `:5611` returns true and `:5549` reports.
+
+The rule treats the Flutter-owned `material_ui` package as an app-defined State base class. The same gap applies to `package:cupertino_ui/` and any other Flutter-team package split out of `package:flutter/`. No `material_ui` or `cupertino_ui` handling exists anywhere in `lib/` (grep: 0 matches outside a comment in `package_api/usage/usage_resolution.dart:18`).
+
+**Not stale:** no fix exists after 17.15.1. contacts resolves 17.15.1 (`pubspec.yaml` `saropa_lints: ^17.15.1`, `pubspec.lock` 17.15.1 from pub.dev; the `plugins:` pin in `analysis_options.yaml` is `version: "17.15.1"`, currently commented out by the VS Code extension toggle). Commits after `v17.15.1` are docs only.
+
+**Unverified:** not confirmed with a debug print or a scanner run (RAM floor). Earlier candidates (a `file:///` URI for the Flutter SDK, a member-view `enclosingElement`, the `@override` name check) are not needed to explain the report.
 
 ---
 
 ## Suggested Fix
 
-Make the SDK-origin test robust: decide by the overridden member's declaring element rather than by URI prefix alone. For example, use the inheritance manager's overridden-member lookup (`InterfaceElement.getInheritedMember` / `lookUpInheritedMethod`) and treat the member as SDK-owned when its library `isInSdk` or its source path lies inside the Flutter SDK package (`package:flutter/` OR a resolved file path under the `flutter` package root). Also short-circuit: if any supertype that declares the member is SDK-owned, return false before marking `userClassDeclares`.
+At `widget_lifecycle_rules.dart:5605`, treat any owner outside the current package as a contract the author cannot change. Compare the owner's library to the analyzed class's own package: an override of a member declared in a different package (`dart:`, `package:flutter/`, `package:material_ui/`, `package:cupertino_ui/`, any third-party package) returns false. Only a member declared in the same package as the State class (the app-defined `BaseState<T>` case) sets `userClassDeclares`.
+
+If the narrower option is preferred, add `package:material_ui/` and `package:cupertino_ui/` to the prefix list, and put the list in one shared constant so other rules with the same `package:flutter/` test pick it up. The package-boundary test is the recommended fix: it also covers third-party State base classes, whose member names the author cannot rename either.
 
 Decidable: yes. The rule needs only the resolved supertype chain of the class, which it already has.
 
@@ -137,9 +148,13 @@ Decidable: yes. The rule needs only the resolved supertype chain of the class, w
 
 The fixture for this rule should include:
 
-1. **`@override handleTap()` on a `PopupMenuItemState<T, W>` subclass** — expect NO lint.
-2. **Same, with a `with SomeMixin<W>` clause added** — expect NO lint.
-3. **`@override` of a member first declared on an app-defined `BaseState<T> extends State<T>`** — expect LINT (keeps the existing guarded case).
+The existing fixture (`example/lib/widget_lifecycle/avoid_public_members_in_states_fixture.dart:106`) imports only `package:saropa_lints_example/flutter_mocks.dart`. No case has a State supertype from a Flutter-owned package outside `package:flutter/`, which is the gap.
+
+1. **`@override handleTap()` on a `PopupMenuItemState<T, W>` subclass imported from `package:material_ui/material_ui.dart`** — expect NO lint. This is the failing case.
+2. **Same, imported from `package:flutter/material.dart`** — expect NO lint (regression guard).
+3. **Case 1 with a `with SomeMixin<W>` clause added** — expect NO lint.
+4. **`@override` of a member declared on a State base class from a third-party package** — expect NO lint under the package-boundary fix.
+5. **`@override` of a member first declared on an app-defined `BaseState<T> extends State<T>` in the same package** — expect LINT (keeps the existing guarded case).
 
 ---
 
