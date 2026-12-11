@@ -1,6 +1,6 @@
 # PROPOSAL: Show lint warnings and type errors live in the Problems panel
 
-**Status: Open**
+**Status: Fixed** with Oxlint (type-aware) instead of ESLint, which does not support TypeScript 7. Config: `.oxlintrc.json` at the repo root; run `npm run lint` in `extension`.
 
 Filed: 2026-12-11, at the owner's request, from saropa_translate.
 

@@ -1,0 +1,54 @@
+// Oxlint config for the VS Code extension code: extension/ (TypeScript) and
+// vscode-saropa-lints/ (plain JavaScript). It sits at the repo root because
+// Oxlint honors options.typeAware only in the root config, and because the Oxc
+// editor extension then finds it when the repo root is the open folder. Being
+// outside extension/, it can never be packaged into the .vsix.
+{
+  "options": {
+    // Rules that need types run through oxlint-tsgolint, which reads the nearest
+    // tsconfig.json of each file.
+    "typeAware": true
+  },
+  "plugins": ["typescript", "unicorn", "oxc"],
+  // Only "outright wrong or useless" code, to keep the list short enough to act on.
+  "categories": { "correctness": "warn" },
+  // Generated or vendored output, which nobody edits by hand.
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "extension/dist/**",
+    "extension/out/**",
+    "extension/out-test/**",
+    "extension/out-ux/**",
+    "extension/media/codicons/**",
+    "extension/reports/**",
+    "extension/test-results/**"
+  ],
+  "rules": {
+    // A promise nobody awaits loses its error, and the user's click then does
+    // nothing visible.
+    "typescript/no-floating-promises": "warn",
+    // An async function where a plain callback or a boolean is expected:
+    // rejections go unhandled, and `if (promise)` is always true.
+    "typescript/no-misused-promises": "warn",
+    // Off on purpose: noisy on parsed JSON and error values typed as unknown.
+    "typescript/no-base-to-string": "off",
+    // Dead names hide mistakes. A leading underscore marks one that is unused on
+    // purpose.
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ]
+  },
+  "overrides": [
+    {
+      // Mocha's describe() and it() results are handled by the runner, and
+      // src/test is outside tsconfig.json, so promise findings there are noise.
+      "files": ["extension/src/test/**"],
+      "rules": { "typescript/no-floating-promises": "off" }
+    }
+  ]
+}
