@@ -71,10 +71,8 @@ bool loadExcludeWorktrees(String projectRoot) {
 
 /// Resolves the effective option: the CLI flag wins when present, otherwise the
 /// yaml key decides. One function so every walker agrees on precedence.
-bool resolveExcludeWorktrees(
-  String projectRoot, {
-  required bool flagPresent,
-}) => flagPresent || loadExcludeWorktrees(projectRoot);
+bool resolveExcludeWorktrees(String projectRoot, {required bool flagPresent}) =>
+    flagPresent || loadExcludeWorktrees(projectRoot);
 
 /// Convenience for walkers that hold a [Directory] entry: true when the option
 /// is [enabled] AND [dir] is a linked worktree root. Keeping the `enabled`
