@@ -221,6 +221,7 @@
   "config.property.projectVibrancy.maxStubTested.markdownDescription": "Fail when `stub_tested` function count exceeds this value. **0** = off.",
   "config.property.projectVibrancy.maxSuspiciousCoverage.markdownDescription": "Fail when `suspicious_coverage` function count exceeds this value. **0** = off.",
   "config.property.projectVibrancy.maxTestDrift.markdownDescription": "Fail when `test_drift` function count exceeds this value. **0** = off.",
+  "config.property.excludeWorktrees.markdownDescription": "Skip linked git worktree checkouts (for example `.claude/worktrees/*` or `.worktrees/*`) when scanning, so duplicate copies of the project are not analyzed. Passes `--exclude-worktrees` to the scan and Code Health CLIs. The same option can be set per project with `exclude_worktrees: true` in `analysis_options_custom.yaml`. Default: off.",
   "config.section.Activity.bar.title": "Activity bar",
   "config.property.sidebar.showOverview.description": "Show the **Saropa Lints** sidebar (flat list of editor dashboards, actions, status rows, settings, triage, and help links). Detailed Summary, File Risk, Package Vibrancy, and Drift dashboards live in editor tabs.",
   "config.section.TODOs.Hacks.title": "TODOs & Hacks",

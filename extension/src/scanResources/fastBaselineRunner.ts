@@ -44,8 +44,9 @@ export function buildFastBaselineArgs(
   tier: string,
   resources: Pick<ResolvedScanResources, 'jobs' | 'maxMemoryMb'>,
   maxIssues = 0,
+  excludeWorktrees = false,
 ): string[] {
-  return [
+  const args = [
     projectRoot,
     '--tier',
     tier,
@@ -60,6 +61,14 @@ export function buildFastBaselineArgs(
     '--format',
     'json',
   ];
+  // Opt-in (saropaLints.excludeWorktrees, default off): the scan CLI then
+  // prunes linked git worktree checkouts instead of scanning each duplicate
+  // copy of the project. Flag is appended only when on so default argv is
+  // byte-for-byte unchanged.
+  if (excludeWorktrees) {
+    args.push('--exclude-worktrees');
+  }
+  return args;
 }
 
 export interface FastBaselineOptions {
@@ -67,6 +76,8 @@ export interface FastBaselineOptions {
   readonly lowPriority: boolean;
   /** Non-error issue cap (0 = unlimited). */
   readonly maxIssues?: number;
+  /** Pass `--exclude-worktrees` (setting `saropaLints.excludeWorktrees`). */
+  readonly excludeWorktrees?: boolean;
   readonly isCanceled: () => boolean;
   readonly onProgress?: (event: ScanProgressEvent) => void;
   readonly onThrottle?: (event: ScanThrottleEvent) => void;
@@ -106,7 +117,7 @@ function spawnFastBaseline(
   options: FastBaselineOptions,
 ): Promise<FastBaselineResult> {
   return new Promise((resolvePromise) => {
-    const args = ['run', 'saropa_lints:scan', ...buildFastBaselineArgs(projectRoot, tier, options.resources, options.maxIssues ?? 0)];
+    const args = ['run', 'saropa_lints:scan', ...buildFastBaselineArgs(projectRoot, tier, options.resources, options.maxIssues ?? 0, options.excludeWorktrees === true)];
     const spec = lowPrioritySpec(tool.command, args, options.lowPriority);
     let child: ChildProcess;
     try {

@@ -28,6 +28,7 @@ import 'package:path/path.dart' as p;
 
 import '../config/memory_mode.dart' show MemoryModeConfig;
 import '../config/runtime_tier_cap.dart';
+import '../config/worktree_exclusion.dart';
 import '../init/cli_args.dart' show tierOrder;
 import '../../saropa_lints.dart';
 import 'capturing_registry.dart';
@@ -68,6 +69,7 @@ class ScanRunner {
     this.disableIssueCap = false,
     this.maxIssues,
     this.noExclude = false,
+    this.excludeWorktrees = false,
     List<String> excludeGlobs = const [],
     List<String> includeGlobs = const [],
     this.leaveStopSentinel = false,
@@ -140,6 +142,12 @@ class ScanRunner {
   /// .dart_tool/, generated patterns, etc.) so every discovered .dart file
   /// is scanned. User-supplied --exclude-globs still apply.
   final bool noExclude;
+
+  /// When true (`--exclude-worktrees`), directory discovery prunes linked git
+  /// worktree checkouts. The yaml key `exclude_worktrees` in
+  /// `analysis_options_custom.yaml` enables the same behavior without the flag
+  /// (see [resolveExcludeWorktrees]). Default off.
+  final bool excludeWorktrees;
 
   /// Drops light-lane rules from the scan's rule set.
   ///
@@ -906,6 +914,9 @@ class ScanRunner {
         _excludePatterns,
         _includePatterns,
         noExclude,
+        // Flag OR yaml key; resolved here (parent only) because worker
+        // isolates receive the already-discovered file list.
+        resolveExcludeWorktrees(targetPath, flagPresent: excludeWorktrees),
       ).map((f) => p.normalize(p.absolute(f))).toList();
     }
     final root = p.absolute(targetPath);
@@ -1415,10 +1426,14 @@ class ScanRunner {
     String directory, {
     List<String> excludeGlobs = const [],
     List<String> includeGlobs = const [],
+    bool excludeWorktrees = false,
   }) => _findDartFiles(
     directory,
     excludeGlobs.map(_globToRegex).toList(),
     includeGlobs.map(_globToRegex).toList(),
+    false,
+    // Same precedence as a CLI scan so the daemon's file list matches it.
+    resolveExcludeWorktrees(directory, flagPresent: excludeWorktrees),
   );
 
   /// Whether [path] matches one of [globs], with the same matching as
@@ -1432,6 +1447,7 @@ class ScanRunner {
     List<RegExp> excludePatterns = const [],
     List<RegExp> includePatterns = const [],
     bool skipHardcodedExclusions = false,
+    bool excludeWorktrees = false,
   ]) {
     final dir = io.Directory(directory);
     if (!dir.existsSync()) return const [];
@@ -1444,6 +1460,7 @@ class ScanRunner {
       skipHardcodedExclusions,
       directory,
       results,
+      excludeWorktrees,
     );
     return results;
   }
@@ -1460,8 +1477,9 @@ class ScanRunner {
     List<RegExp> includePatterns,
     bool skipHardcodedExclusions,
     String root,
-    List<String> results,
-  ) {
+    List<String> results, [
+    bool excludeWorktrees = false,
+  ]) {
     List<io.FileSystemEntity> entries;
     try {
       entries = dir.listSync();
@@ -1472,6 +1490,11 @@ class ScanRunner {
     }
     for (final entry in entries) {
       if (entry is io.Directory) {
+        // A linked git worktree is a full duplicate checkout nested in the
+        // tree; when the user opted out of scanning them, prune it before any
+        // include/exclude glob logic. Checked only for subdirectories, so
+        // pointing the scan AT a worktree still scans it. Opt-in only.
+        if (shouldPruneWorktree(entry, enabled: excludeWorktrees)) continue;
         // Mirror _shouldInclude's precedence at the directory level: an
         // include-glob can still force a descent into an otherwise-excluded
         // directory (e.g. `--include-globs "example/**"`), so only prune
@@ -1494,6 +1517,7 @@ class ScanRunner {
           skipHardcodedExclusions,
           root,
           results,
+          excludeWorktrees,
         );
       } else if (entry is io.File &&
           entry.path.endsWith('.dart') &&

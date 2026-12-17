@@ -1776,6 +1776,11 @@
             "default": 0,
             "minimum": 0,
             "markdownDescription": "%config.property.projectVibrancy.maxTestDrift.markdownDescription%"
+          },
+          "saropaLints.excludeWorktrees": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%config.property.excludeWorktrees.markdownDescription%"
           }
         }
       },

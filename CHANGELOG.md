@@ -70,6 +70,10 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 Maintenance only; nothing changes for users.
 
+### Added
+
+- New opt-in setting to skip git worktrees when scanning, off by default: the `saropaLints.excludeWorktrees` VS Code setting, `exclude_worktrees: true` in `analysis_options_custom.yaml`, or `--exclude-worktrees` on the `scan` and `project_vibrancy` commands. Linked worktree checkouts (such as `.claude/worktrees/*`) are skipped; submodules and ordinary nested clones are still scanned.
+
 ### Fixed
 
 - `move_variable_closer_to_its_usage` no longer reports a local that snapshots a mutable field or getter by bare name (`final limit = _limit;`) before awaits, matching the existing protection for `this._limit`; local-to-local copies are still reported.

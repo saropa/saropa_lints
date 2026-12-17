@@ -19,6 +19,7 @@
 /// against the set {info, warning, error} (case-insensitive).
 library;
 
+import '../config/worktree_exclusion.dart' show kExcludeWorktreesFlag;
 import 'scan_jobs.dart' show parseJobsValue;
 
 /// Result of parsing scan CLI arguments.
@@ -68,6 +69,7 @@ class ScanCliArgs {
     this.excludeGlobs = const [],
     this.includeGlobs = const [],
     this.noExclude = false,
+    this.excludeWorktrees = false,
     this.strictFiles = false,
     this.jobs,
     this.maxMemoryMb,
@@ -242,6 +244,12 @@ class ScanCliArgs {
   /// still apply. More composable than `--include-globs "**"`.
   final bool noExclude;
 
+  /// When true (`--exclude-worktrees`), linked git worktree checkouts nested
+  /// in the scan target are skipped during discovery. Default off; the
+  /// `exclude_worktrees` key in analysis_options_custom.yaml is the persistent
+  /// equivalent.
+  final bool excludeWorktrees;
+
   /// When true, ANY skipped file (outside the analysis context root) causes
   /// exit 2 — not just the "all files skipped" case. Use in CI pipelines that
   /// must guarantee every named file was analyzed. Only meaningful with
@@ -321,6 +329,7 @@ ScanParseResult parseScanArgs(
   bool laneStats = false;
   bool quiet = false;
   bool noExclude = false;
+  bool excludeWorktrees = false;
   bool strictFiles = false;
   int? jobs;
   int? maxMemoryMb;
@@ -463,6 +472,12 @@ ScanParseResult parseScanArgs(
     // User-supplied --exclude-globs still apply.
     if (arg == '--no-exclude') {
       noExclude = true;
+      i++;
+      continue;
+    }
+    // Opt-in: skip linked git worktree checkouts nested under the target.
+    if (arg == kExcludeWorktreesFlag) {
+      excludeWorktrees = true;
       i++;
       continue;
     }
@@ -817,6 +832,7 @@ ScanParseResult parseScanArgs(
       excludeGlobs: excludeGlobs,
       includeGlobs: includeGlobs,
       noExclude: noExclude,
+      excludeWorktrees: excludeWorktrees,
       strictFiles: strictFiles,
       jobs: jobs,
       maxMemoryMb: maxMemoryMb,

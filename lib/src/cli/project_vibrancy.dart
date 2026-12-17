@@ -21,6 +21,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 import 'package:saropa_lints/src/cli/generated_dart_files.dart';
+import 'package:saropa_lints/src/config/worktree_exclusion.dart';
 import 'package:saropa_lints/src/cli/project_vibrancy_coverage_quality.dart';
 import 'package:saropa_lints/src/cli/project_vibrancy_resolved_usage.dart';
 
@@ -59,7 +60,12 @@ class ProjectVibrancyOptions {
     this.folderPath,
     this.includedFiles,
     this.cachePath,
+    this.excludeWorktrees = false,
   });
+
+  /// Opt-in (`--exclude-worktrees` or yaml `exclude_worktrees: true`): prune
+  /// linked git worktree checkouts from the file walk. Default off.
+  final bool excludeWorktrees;
 
   final String projectPath;
   final String lcovPath;
@@ -681,6 +687,12 @@ List<String> _collectTargetFiles(ProjectVibrancyOptions options) {
   // Manual stack walk with followLinks:false so a symlink cycle can never wedge
   // the scan, and pruned dirs are never descended into.
   final stack = <Directory>[root];
+  // Resolved once per walk (flag OR yaml key) so the per-directory check is a
+  // plain boolean when the option is off.
+  final pruneWorktrees = resolveExcludeWorktrees(
+    options.projectPath,
+    flagPresent: options.excludeWorktrees,
+  );
   while (stack.isNotEmpty) {
     final dir = stack.removeLast();
     List<FileSystemEntity> entries;
@@ -693,7 +705,10 @@ List<String> _collectTargetFiles(ProjectVibrancyOptions options) {
     }
     for (final entity in entries) {
       if (entity is Directory) {
-        if (!_isPrunedScanDir(p.basename(entity.path))) {
+        // A linked worktree is a duplicate checkout of this project; skipped
+        // only when the user opted in. The walk root itself is never tested.
+        if (!_isPrunedScanDir(p.basename(entity.path)) &&
+            !shouldPruneWorktree(entity, enabled: pruneWorktrees)) {
           stack.add(entity);
         }
         continue;

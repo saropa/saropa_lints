@@ -96,6 +96,10 @@ export function buildProjectVibrancyDartArgs(projectRoot: string): string[] {
   if (maxTestDrift > 0) {
     args.push('--max-test-drift', String(maxTestDrift));
   }
+  // Opt-in, default off: prune linked git worktree checkouts from the walk.
+  if (c.get<boolean>('excludeWorktrees', false)) {
+    args.push('--exclude-worktrees');
+  }
   return args;
 }
 

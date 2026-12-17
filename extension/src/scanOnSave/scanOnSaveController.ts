@@ -1198,6 +1198,10 @@ export class ScanOnSaveController implements vscode.Disposable {
           resources,
           lowPriority: settings.lowPriority,
           maxIssues: settings.maxIssues,
+          // User preference, default off: skip linked git worktree copies.
+          excludeWorktrees: vscode.workspace
+            .getConfiguration('saropaLints')
+            .get<boolean>('excludeWorktrees', false),
           isCanceled: () => token.isCancellationRequested,
           onProgress: (p) => {
             const pct = p.total > 0 ? Math.floor((p.done * 100) / p.total) : 0;

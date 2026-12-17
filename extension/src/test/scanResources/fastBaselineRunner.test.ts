@@ -18,6 +18,16 @@ describe('buildFastBaselineArgs', () => {
   });
 });
 
+describe('buildFastBaselineArgs excludeWorktrees', () => {
+  // Positive case: opting in appends the flag; default stays byte-identical so
+  // existing users see no change.
+  it('appends --exclude-worktrees only when enabled', () => {
+    const r = { jobs: 2, maxMemoryMb: 1024 };
+    assert.ok(!buildFastBaselineArgs('/p', 'essential', r, 0).includes('--exclude-worktrees'));
+    assert.ok(buildFastBaselineArgs('/p', 'essential', r, 0, true).includes('--exclude-worktrees'));
+  });
+});
+
 describe('buildFastBaselineArgs max issues', () => {
   it('passes a configured cap and clamps nonsense to unlimited', () => {
     const r = { jobs: 2, maxMemoryMb: 1024 };

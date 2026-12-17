@@ -24,6 +24,7 @@ import 'package:path/path.dart' as p;
 import 'package:saropa_lints/saropa_lints.dart' show saropaLintsVersion;
 import 'package:saropa_lints/src/cli/project_vibrancy.dart';
 import 'package:saropa_lints/src/cli/rate_prompt.dart';
+import 'package:saropa_lints/src/config/worktree_exclusion.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('--help') || args.contains('-h')) {
@@ -96,6 +97,8 @@ Future<void> main(List<String> args) async {
                 : p.join(projectPath, folderPath),
           ),
     includedFiles: includedFiles,
+    // Opt-in worktree pruning; the yaml key is also honored in the walker.
+    excludeWorktrees: args.contains(kExcludeWorktreesFlag),
   );
 
   final ProjectVibrancyReport report;
@@ -288,6 +291,7 @@ void _printUsage() {
   print('  --file <path>     Analyze one Dart file only');
   print('  --folder <path>   Analyze Dart files under one folder only');
   print('  --since <ref>     Analyze Dart files changed since git ref');
+  print('  --exclude-worktrees  Skip linked git worktree checkouts (default: off)');
   print('  --min-grade <A-F> Fail if average grade is below this (default: F)');
   print('  --max-unused <n>  Fail if unused function count exceeds n');
   print('  --max-uncovered <n>  Fail if uncovered function count exceeds n');

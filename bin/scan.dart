@@ -168,6 +168,9 @@ Future<void> main(List<String> args) async {
     // --no-exclude disables all hardcoded path exclusions (example/, build/,
     // .dart_tool/, etc.) so the scan covers every .dart file it finds.
     noExclude: parsed.noExclude,
+    // --exclude-worktrees (or `exclude_worktrees: true` in
+    // analysis_options_custom.yaml) prunes linked git worktree checkouts.
+    excludeWorktrees: parsed.excludeWorktrees,
   );
   // --find-stale-ignores / --fix-stale-ignores: their own scan, resolved and
   // in-process, with every finding reported and coverage recorded. Both
@@ -1216,6 +1219,11 @@ void _printUsage() {
   );
   print('                      build/, .dart_tool/, etc.). User-supplied');
   print('                      --exclude-globs still apply.');
+  print(
+    '  --exclude-worktrees Skip linked git worktree checkouts nested in the',
+  );
+  print('                      target. Also enabled by `exclude_worktrees: true`');
+  print('                      in analysis_options_custom.yaml. Default: off.');
   print(
     '  --resolve           Fully resolve each file (type/element resolution)',
   );
