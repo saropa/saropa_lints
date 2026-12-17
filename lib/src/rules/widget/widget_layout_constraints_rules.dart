@@ -2245,9 +2245,125 @@ class PreferIgnorePointerRule extends SaropaLintRule {
     context.addInstanceCreationExpression((InstanceCreationExpression node) {
       final String typeName = node.constructorName.type.name.lexeme;
       if (typeName == 'AbsorbPointer') {
+        // FP fix: AbsorbPointer stacked above a sibling hit target exists to
+        // stop taps reaching that sibling; IgnorePointer would let them
+        // through, so the suggestion is wrong there.
+        if (isAbsorbingSiblingHitTarget(node)) return;
         reporter.atNode(node.constructorName, code);
       }
     });
+  }
+
+  /// Widget types that handle pointer input.
+  static const Set<String> _hitTargetTypes = <String>{
+    'GestureDetector',
+    'InkWell',
+    'InkResponse',
+    'TextButton',
+    'ElevatedButton',
+    'OutlinedButton',
+    'FilledButton',
+    'IconButton',
+    'Listener',
+  };
+
+  /// Callback arguments that mark a widget as handling pointer input.
+  static const Set<String> _handlerArgs = <String>{
+    'onTap',
+    'onTapDown',
+    'onTapUp',
+    'onDoubleTap',
+    'onLongPress',
+    'onPressed',
+    'onPanUpdate',
+    'onPointerDown',
+    'onPointerUp',
+  };
+
+  /// True when [node] (an `AbsorbPointer` creation, in either its resolved
+  /// InstanceCreationExpression or unresolved MethodInvocation shape) is a
+  /// child of a `Stack` and has an earlier Stack sibling containing a
+  /// gesture/tap handler. Stack paints later children above earlier ones, so
+  /// the absorber sits over that handler and blocks it on purpose.
+  static bool isAbsorbingSiblingHitTarget(AstNode node) {
+    AstNode current = node;
+    // Climb through single-child wrappers such as Positioned(child: ...).
+    while (true) {
+      final AstNode? parent = current.parent;
+      if (parent is ListLiteral) {
+        final AstNode? named = parent.parent;
+        if (named is! NamedArgument || named.name.lexeme != 'children') {
+          return false;
+        }
+        final AstNode? creation = named.parent?.parent;
+        if (_creationName(creation) != 'Stack') return false;
+        final int index = parent.elements.indexOf(current as CollectionElement);
+        for (int i = 0; i < index; i++) {
+          if (_containsHitTarget(parent.elements[i])) return true;
+        }
+        return false;
+      }
+      // Wrapper hop: current -> NamedArgument(child) -> ArgumentList -> call.
+      if (parent is NamedArgument && parent.name.lexeme == 'child') {
+        final AstNode? call = parent.parent?.parent;
+        if (call == null || _creationName(call) == null) return false;
+        current = call;
+        continue;
+      }
+      return false;
+    }
+  }
+
+  /// Type name of a constructor-style call in either AST shape, else null.
+  static String? _creationName(AstNode? n) {
+    if (n is InstanceCreationExpression) {
+      return n.constructorName.type.name.lexeme;
+    }
+    if (n is MethodInvocation && n.target == null) return n.methodName.name;
+    return null;
+  }
+
+  static bool _containsHitTarget(AstNode subtree) {
+    final _HitTargetFinder finder = _HitTargetFinder();
+    subtree.accept(finder);
+    return finder.found;
+  }
+}
+
+/// Detects any hit-target widget or pointer-callback argument in a subtree.
+class _HitTargetFinder extends RecursiveAstVisitor<void> {
+  bool found = false;
+
+  @override
+  void visitNamedArgument(NamedArgument node) {
+    if (PreferIgnorePointerRule._handlerArgs.contains(node.name.lexeme)) {
+      found = true;
+      return;
+    }
+    super.visitNamedArgument(node);
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (PreferIgnorePointerRule._hitTargetTypes.contains(
+      node.constructorName.type.name.lexeme,
+    )) {
+      found = true;
+      return;
+    }
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.target == null &&
+        PreferIgnorePointerRule._hitTargetTypes.contains(
+          node.methodName.name,
+        )) {
+      found = true;
+      return;
+    }
+    super.visitMethodInvocation(node);
   }
 }
 

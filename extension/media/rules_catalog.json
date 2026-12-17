@@ -10653,7 +10653,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.",
-      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v4}",
+      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v5}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -13170,7 +13170,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Remove the async keyword if not needed, or add await if asynchronous behavior is required. Keep code clean and efficient.",
-      "problemMessage": "[avoid_redundant_async] Declaring a function async without using await adds unnecessary Future wrapping and microtask scheduling overhead. This can make code harder to read, debug, and maintain, and may introduce subtle timing bugs. {v7}",
+      "problemMessage": "[avoid_redundant_async] Declaring a function async without using await adds unnecessary Future wrapping and microtask scheduling overhead. This can make code harder to read, debug, and maintain, and may introduce subtle timing bugs. {v8}",
       "impact": "warning",
       "owasp": {
         "mobile": [],
@@ -26344,7 +26344,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Add mouseCursor: SystemMouseCursors.click to GestureDetector or InkWell widgets that act as buttons. Built-in Material buttons handle this automatically.",
-      "problemMessage": "[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v7}",
+      "problemMessage": "[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v8}",
       "impact": "warning",
       "owasp": {
         "mobile": [],

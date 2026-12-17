@@ -233,3 +233,34 @@ Widget _badIterableReduce(List<bool> bits, Duration d, Widget child) {
   // expect_lint: avoid_motion_without_reduce
   return AnimatedContainer(duration: d);
 }
+
+// GOOD (FP regression): zero duration chosen through a local flag read from
+// the preference.
+Widget _goodLocalFlagZero(Widget child) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  return AnimatedSwitcher(
+    duration: isReduced ? Duration.zero : const Duration(milliseconds: 1400),
+    child: child,
+  );
+}
+
+// BAD: ternary with a zero branch but nothing reads the preference.
+Widget _badZeroTernaryNoPreference(bool flag, Widget child) {
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedSwitcher(
+    duration: flag ? Duration.zero : const Duration(milliseconds: 1400),
+    child: child,
+  );
+}
+
+// GOOD (FP regression): constant animations never move.
+Widget _goodStoppedAnimation(double opacity, Widget child) =>
+    FadeTransition(opacity: AlwaysStoppedAnimation<double>(opacity), child: child);
+
+Widget _goodAlwaysComplete(Widget child) =>
+    FadeTransition(opacity: kAlwaysCompleteAnimation, child: child);
+
+// BAD: controller-driven transition still fires.
+Widget _badControllerDriven(Widget child) =>
+    // expect_lint: avoid_motion_without_reduce
+    FadeTransition(opacity: _opacity, child: child);

@@ -4127,7 +4127,7 @@ class AvoidDoubleTapSubmitRule extends SaropaLintRule {
 
 /// Warns when buttons on web don't have mouse cursor configured.
 ///
-/// Since: v1.4.2 | Updated: v17.15.1 | Rule version: v7
+/// Since: v1.4.2 | Updated: v17.15.2 | Rule version: v8
 ///
 /// On web platforms, buttons should show appropriate cursors to
 /// indicate interactivity.
@@ -4171,7 +4171,7 @@ class PreferCursorForButtonsRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'prefer_cursor_for_buttons',
-    '[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v7}',
+    '[prefer_cursor_for_buttons] Interactive widget on web/desktop without a pointer cursor leaves the default arrow cursor, giving users no visual indication that the element is clickable. This violates web platform conventions and reduces discoverability of interactive elements, especially for GestureDetector-based custom buttons. {v8}',
     correctionMessage:
         'Add mouseCursor: SystemMouseCursors.click to GestureDetector or InkWell widgets that act as buttons. Built-in Material buttons handle this automatically.',
     severity: DiagnosticSeverity.INFO,
@@ -4222,10 +4222,46 @@ class PreferCursorForButtonsRule extends SaropaLintRule {
       // advertise an action that does not exist.
       if (isTapAbsorberOnly(node.argumentList)) return;
 
+      // FP fix (v8): an ancestor MouseRegion / FocusableActionDetector that
+      // sets a cursor already shows it over the whole subtree, so the inner
+      // GestureDetector needs none of its own.
+      if (_hasAncestorCursor(node)) return;
+
       if (hasOnTap && !hasMouseCursor) {
         reporter.atNode(node.constructorName, code);
       }
     });
+  }
+
+  /// Widgets that apply a cursor to their entire subtree, mapped to the
+  /// argument that carries it (`MouseRegion` calls it `cursor`).
+  static const Map<String, String> _cursorProviders = <String, String>{
+    'MouseRegion': 'cursor',
+    'FocusableActionDetector': 'mouseCursor',
+  };
+
+  /// True when an enclosing widget in the same member passes a cursor
+  /// argument. The walk stops at the member boundary so a cursor in another
+  /// method is never credited, and crosses closures (builders) on purpose.
+  static bool _hasAncestorCursor(AstNode start) {
+    AstNode? current = start.parent;
+    while (current != null &&
+        current is! MethodDeclaration &&
+        current is! FunctionDeclaration) {
+      if (current is InstanceCreationExpression) {
+        final String? cursorArg =
+            _cursorProviders[current.constructorName.type.name.lexeme];
+        if (cursorArg != null) {
+          for (final Argument arg in current.argumentList.arguments) {
+            if (arg is NamedArgument && arg.name.lexeme == cursorArg) {
+              return true;
+            }
+          }
+        }
+      }
+      current = current.parent;
+    }
+    return false;
   }
 }
 

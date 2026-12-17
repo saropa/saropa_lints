@@ -20,6 +20,18 @@ class MediaQuery {
   static bool disableAnimationsOf(Object context) => false;
 }
 class Host {}
+class Duration {
+  const Duration({int milliseconds = 0});
+  static const Duration zero = Duration();
+}
+class AnimatedSwitcher {
+  const AnimatedSwitcher({Object? duration, Object? child});
+}
+class AlwaysStoppedAnimation<T> {
+  const AlwaysStoppedAnimation(T value);
+}
+const Object kAlwaysCompleteAnimation = Object();
+const Object kAlwaysDismissedAnimation = Object();
 ''';
 
 /// A gated transition body shared by every "silent" case.
@@ -87,6 +99,92 @@ void main() {
           'extension Other on Host {\n'
           '  Object build() {\n$_ungatedBody  }\n}\n',
         ),
+        1,
+      );
+    });
+  });
+
+  group('avoid_motion_without_reduce - zero duration via local flag', () {
+    test('ternary zero gated by a preference local is silent', () async {
+      expect(
+        await _count('''
+Object f(Object context) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  return AnimatedSwitcher(
+    duration: isReduced ? Duration.zero : const Duration(milliseconds: 1400),
+  );
+}
+'''),
+        0,
+      );
+    });
+
+    test('ternary zero with no preference read is reported', () async {
+      expect(
+        await _count('''
+Object f(bool flag) {
+  return AnimatedSwitcher(
+    duration: flag ? Duration.zero : const Duration(milliseconds: 1400),
+  );
+}
+'''),
+        1,
+      );
+    });
+
+    test(
+      'plain duration with the preference read elsewhere is reported',
+      () async {
+        expect(
+          await _count('''
+Object f(Object context) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  return AnimatedSwitcher(duration: const Duration(milliseconds: 1400));
+}
+'''),
+          1,
+        );
+      },
+    );
+  });
+
+  group('avoid_motion_without_reduce - constant animation', () {
+    test('AlwaysStoppedAnimation is silent', () async {
+      expect(
+        await _count(
+          'Object f(double o) => '
+          'FadeTransition(opacity: AlwaysStoppedAnimation<double>(o));\n',
+        ),
+        0,
+      );
+    });
+
+    test('const AlwaysStoppedAnimation is silent', () async {
+      expect(
+        await _count(
+          'Object f() => '
+          'FadeTransition(opacity: const AlwaysStoppedAnimation<double>(1));\n',
+        ),
+        0,
+      );
+    });
+
+    test(
+      'kAlwaysCompleteAnimation and kAlwaysDismissedAnimation are silent',
+      () async {
+        expect(
+          await _count(
+            'Object f() => FadeTransition(opacity: kAlwaysCompleteAnimation);\n'
+            'Object g() => FadeTransition(opacity: kAlwaysDismissedAnimation);\n',
+          ),
+          0,
+        );
+      },
+    );
+
+    test('controller-driven transition is still reported', () async {
+      expect(
+        await _count('Object f(Object c) => FadeTransition(opacity: c);\n'),
         1,
       );
     });

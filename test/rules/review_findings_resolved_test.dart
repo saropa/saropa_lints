@@ -402,5 +402,43 @@ class _S extends State<int> with PaletteAnimationMixin<int> {
       // BaseState.onData plus `counter` only.
       expect(lines, hasLength(2));
     });
+
+    // Bug: overrides of State bases from Flutter-team split packages
+    // (`material_ui`: PopupMenuItemState.handleTap) were reported because only
+    // `dart:` / `package:flutter/` counted as SDK. The harness cannot resolve a
+    // foreign-package State chain (no Flutter), so the package-boundary
+    // decision is pinned through the URI helper it is built on.
+    test('packageOfUri separates declaring packages', () {
+      expect(
+        AvoidPublicMembersInStatesRule.packageOfUri(
+          'package:material_ui/src/popup_menu.dart',
+        ),
+        'material_ui',
+      );
+      expect(
+        AvoidPublicMembersInStatesRule.packageOfUri(
+          'package:cupertino_ui/cupertino_ui.dart',
+        ),
+        'cupertino_ui',
+      );
+      // Non-package schemes carry no package identity.
+      expect(
+        AvoidPublicMembersInStatesRule.packageOfUri('file:///a/b.dart'),
+        isNull,
+      );
+      expect(AvoidPublicMembersInStatesRule.packageOfUri('dart:core'), isNull);
+    });
+
+    test('same-package user base override is still reported (guard)', () async {
+      // Local BaseState shares the fixture's package, so the boundary test
+      // must not exempt it: preamble decl plus the override site.
+      final List<int> lines = await run('''
+class Sub2 extends BaseState<int> {
+  @override
+  void onData() {}
+}
+''');
+      expect(lines, hasLength(2));
+    });
   });
 }

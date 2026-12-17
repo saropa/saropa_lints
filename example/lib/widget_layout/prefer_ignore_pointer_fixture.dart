@@ -101,27 +101,31 @@
 // ignore_for_file: equal_keys_in_map, unused_catch_stack
 // ignore_for_file: non_constant_default_value, not_a_type
 // Test fixture for: prefer_ignore_pointer
-// Source: lib\src\rules\widget_layout_rules.dart
+// Source: lib/src/rules/widget/widget_layout_constraints_rules.dart
 
 import 'package:saropa_lints_example/flutter_mocks.dart';
 
-// BAD: Should trigger prefer_ignore_pointer
-// expect_lint: prefer_ignore_pointer
+// BAD: standalone AbsorbPointer, no sibling hit target.
 class _Bad1309 extends StatelessWidget {
   const _Bad1309({super.key});
   @override
   Widget build(BuildContext context) {
-    // NOTE: prefer_ignore_pointer — see rule docs for triggering pattern
-    return Container();
+    // expect_lint: prefer_ignore_pointer
+    return AbsorbPointer(child: Container());
   }
 }
 
-// GOOD: Should NOT trigger prefer_ignore_pointer
+// GOOD: AbsorbPointer stacked above an earlier tappable sibling. It exists
+// to stop taps reaching the hit target below, so IgnorePointer would be wrong.
 class _Good1309 extends StatelessWidget {
   const _Good1309({super.key});
   @override
   Widget build(BuildContext context) {
-    // Compliant version — see rule docs
-    return Container();
+    return Stack(
+      children: [
+        Positioned(child: GestureDetector(onTap: () {}, child: Container())),
+        AbsorbPointer(child: Container()),
+      ],
+    );
   }
 }

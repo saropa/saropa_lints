@@ -2077,7 +2077,8 @@ class PreferScalableTextRule extends SaropaLintRule {
 
   /// Follows [value] back through arithmetic, branches, numeric methods and
   /// `final` locals to a `TextScaler.scale` call. [depth] bounds the walk.
-  /// Parameters and fields are not traced: their origin is out of sight.
+  /// Fields are not traced. Parameters are traced only for private members
+  /// whose every same-file call site passes a scaled value.
   static bool _derivesFromTextScaler(Expression value, int depth) {
     if (depth > 8) return false;
     bool from(Expression e) => _derivesFromTextScaler(e, depth + 1);
@@ -2106,9 +2107,87 @@ class PreferScalableTextRule extends SaropaLintRule {
     }
     if (value is SimpleIdentifier) {
       final Expression? initializer = _finalLocalInitializer(value);
-      return initializer != null && from(initializer);
+      if (initializer != null) return from(initializer);
+      // FP fix: a size scaled by the caller and passed in as a parameter of a
+      // private function is traced to every call site in the same file.
+      return _parameterAlwaysScaled(value, depth);
     }
     return false;
+  }
+
+  /// True when [read] names a parameter of a PRIVATE method or function and
+  /// every call site in the same compilation unit passes a value that derives
+  /// from `TextScaler.scale`. Public members can have callers in other
+  /// libraries that cannot be seen, so they keep reporting. A private member
+  /// that is torn off (referenced other than as a call) or never called is
+  /// also not provable, so it keeps reporting too.
+  static bool _parameterAlwaysScaled(SimpleIdentifier read, int depth) {
+    final Element? element = read.element;
+    if (element is! FormalParameterElement) return false;
+    // Find the member that declares the parameter.
+    AstNode? owner = read.parent;
+    while (owner != null &&
+        owner is! MethodDeclaration &&
+        owner is! FunctionDeclaration) {
+      owner = owner.parent;
+    }
+    final String? name;
+    final FormalParameterList? params;
+    if (owner is MethodDeclaration) {
+      name = owner.name.lexeme;
+      params = owner.parameters;
+    } else if (owner is FunctionDeclaration) {
+      name = owner.name.lexeme;
+      params = owner.functionExpression.parameters;
+    } else {
+      return false;
+    }
+    if (params == null || !name.startsWith('_')) return false;
+
+    // Locate the parameter by name to learn its named/positional slot.
+    int positionalIndex = 0;
+    bool found = false;
+    for (final FormalParameter p in params.parameters) {
+      if (p.name?.lexeme == element.name) {
+        found = true;
+        break;
+      }
+      if (!p.isNamed) positionalIndex++;
+    }
+    if (!found) return false;
+    final String? paramName = element.name;
+    final bool isNamed = element.isNamed;
+
+    // `owner` is nullable (the parent walk above can run off the tree) and
+    // analyzer 14.x rejects `.root` on `AstNode?`. The `params == null` check
+    // above only proves a member was found indirectly, so guard explicitly:
+    // with no owning member the call sites cannot be searched, so the
+    // parameter is not provably scaled.
+    if (owner == null) return false;
+    final AstNode unit = owner.root;
+    final _CallSiteCollector collector = _CallSiteCollector(name);
+    unit.accept(collector);
+    // Tear-offs and never-called members cannot be proven scaled.
+    if (collector.escapes || collector.calls.isEmpty) return false;
+
+    for (final ArgumentList args in collector.calls) {
+      Expression? passed;
+      int index = 0;
+      for (final Argument a in args.arguments) {
+        if (a is NamedArgument) {
+          if (isNamed && a.name.lexeme == paramName) {
+            passed = a.argumentExpression;
+          }
+        } else if (!isNamed && index++ == positionalIndex) {
+          passed = a.argumentExpression;
+        }
+      }
+      // A missing argument means a default value, which is not scaled.
+      if (passed == null || !_derivesFromTextScaler(passed, depth + 1)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// The initializer of the `final`/`const` local that [read] refers to, or
@@ -2120,6 +2199,32 @@ class PreferScalableTextRule extends SaropaLintRule {
     final _FinalLocalFinder finder = _FinalLocalFinder(element);
     body?.accept(finder);
     return finder.initializer;
+  }
+}
+
+/// Collects the argument lists of every call to a function named [name] and
+/// notes whether the name is referenced any other way (a tear-off).
+class _CallSiteCollector extends RecursiveAstVisitor<void> {
+  _CallSiteCollector(this.name);
+
+  final String name;
+  final List<ArgumentList> calls = <ArgumentList>[];
+  bool escapes = false;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name == name) calls.add(node.argumentList);
+    // Visit the target and arguments but not the method name itself, which
+    // would otherwise count as a non-call reference.
+    node.target?.accept(this);
+    node.argumentList.accept(this);
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    // Reached only for references outside a MethodInvocation name slot; the
+    // declaration's own name token is not a SimpleIdentifier node.
+    if (node.name == name) escapes = true;
   }
 }
 
@@ -3830,7 +3935,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v17.15.1 | Rule version: v4
+/// Since: v2.0.0 | Updated: v17.15.2 | Rule version: v5
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3872,7 +3977,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_motion_without_reduce',
-    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v4}',
+    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v5}',
     correctionMessage:
         'Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.',
     severity: DiagnosticSeverity.INFO,
@@ -3916,7 +4021,22 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
           // Checked on the AST so `const Duration.zero` / parenthesized forms
           // are tolerated, not just the exact source text `Duration.zero`.
           if (_isDurationZero(arg.argumentExpression)) return;
+          // FP fix: `duration: isReduced ? Duration.zero : Duration(...)`
+          // where `isReduced` is a local read from
+          // `MediaQuery.disableAnimationsOf(context)`. The duration source
+          // never names the preference, so the pattern check above missed it.
+          // A ternary with a zero branch is a deliberate "no motion" switch;
+          // accept it when the enclosing declaration reads the preference.
+          if (_isZeroGatedByPreference(node, arg.argumentExpression)) return;
         }
+      }
+
+      // FP fix: a transition driven by a constant animation
+      // (`AlwaysStoppedAnimation`, `kAlwaysCompleteAnimation`,
+      // `kAlwaysDismissedAnimation`) paints a fixed frame; nothing moves, so
+      // there is no motion for Reduce Motion to cut.
+      if (typeName.endsWith('Transition') && _hasConstantAnimation(node)) {
+        return;
       }
 
       // FP fix: `if (reduceMotion) return child;` before the widget (or the
@@ -3945,6 +4065,74 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
       reporter.atNode(node.constructorName, code);
     });
+  }
+
+  /// Named arguments that carry the driving animation of a `*Transition`.
+  static const Set<String> _drivingArguments = <String>{
+    'opacity',
+    'position',
+    'scale',
+    'turns',
+    'sizeFactor',
+  };
+
+  /// Identifiers of Flutter's constant animations.
+  static const Set<String> _constantAnimationNames = <String>{
+    'kAlwaysCompleteAnimation',
+    'kAlwaysDismissedAnimation',
+  };
+
+  /// True when the transition's driving argument is a constant animation that
+  /// can never move: `AlwaysStoppedAnimation(...)` (with or without `const`)
+  /// or `kAlwaysCompleteAnimation` / `kAlwaysDismissedAnimation`.
+  static bool _hasConstantAnimation(InstanceCreationExpression node) {
+    for (final Argument arg in node.argumentList.arguments) {
+      if (arg is! NamedArgument ||
+          !_drivingArguments.contains(arg.name.lexeme)) {
+        continue;
+      }
+      Expression value = arg.argumentExpression;
+      while (value is ParenthesizedExpression) {
+        value = value.expression;
+      }
+      if (value is InstanceCreationExpression) {
+        return value.constructorName.type.name.lexeme ==
+            'AlwaysStoppedAnimation';
+      }
+      final String? name = switch (value) {
+        SimpleIdentifier() => value.name,
+        PrefixedIdentifier() => value.identifier.name,
+        _ => null,
+      };
+      return name != null && _constantAnimationNames.contains(name);
+    }
+    return false;
+  }
+
+  /// True when [duration] is a ternary with a `Duration.zero` branch and the
+  /// declaration enclosing [node] reads the reduced-motion preference, so the
+  /// zero branch is the reduced-motion path even through a local flag.
+  static bool _isZeroGatedByPreference(
+    InstanceCreationExpression node,
+    Expression duration,
+  ) {
+    Expression current = duration;
+    while (current is ParenthesizedExpression) {
+      current = current.expression;
+    }
+    if (current is! ConditionalExpression) return false;
+    if (!_isDurationZero(current.thenExpression) &&
+        !_isDurationZero(current.elseExpression)) {
+      return false;
+    }
+    final AstNode? declaration = node.thisOrAncestorMatching(
+      (AstNode ancestor) => ancestor.parent is CompilationUnit,
+    );
+    if (declaration == null) return false;
+    final _ReducedMotionIdentifierFinder finder =
+        _ReducedMotionIdentifierFinder();
+    declaration.accept(finder);
+    return finder.found;
   }
 
   /// True when an earlier `if` in an enclosing block returns (or throws)

@@ -5605,10 +5605,35 @@ class AvoidPublicMembersInStatesRule extends SaropaLintRule {
         if (uri.startsWith('dart:') || uri.startsWith('package:flutter/')) {
           return false;
         }
+        // FALSE-POSITIVE FIX: Flutter-team packages split out of
+        // `package:flutter/` (`material_ui`, `cupertino_ui`) and any
+        // third-party State base class declare members the author cannot
+        // rename (e.g. `PopupMenuItemState.handleTap`). The prefix test above
+        // missed them, so they were treated as app-defined bases. A declarer
+        // in a DIFFERENT package than the analyzed class is a contract the
+        // author does not control; only same-package declarers stay flagged.
+        final String? ownerPackage = packageOfUri(uri);
+        final String? classPackage = packageOfUri(
+          enclosing.library.uri.toString(),
+        );
+        if (ownerPackage != null && ownerPackage != classPackage) {
+          return false;
+        }
         userClassDeclares = true;
       }
     }
     return userClassDeclares;
+  }
+
+  /// Package name of a `package:name/...` URI, or null for any other scheme
+  /// (`file:`, `dart:`) so callers treat those as having no package identity.
+  @visibleForTesting
+  static String? packageOfUri(String uri) {
+    const String prefix = 'package:';
+    if (!uri.startsWith(prefix)) return null;
+    final int slash = uri.indexOf('/', prefix.length);
+    if (slash < 0) return null;
+    return uri.substring(prefix.length, slash);
   }
 
   /// Looks up the member matching [element]'s kind and [name] on [type].

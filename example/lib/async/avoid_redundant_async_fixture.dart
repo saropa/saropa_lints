@@ -126,3 +126,25 @@ void _good90() async {
     return await someAsyncOp();
   }
 }
+
+// GOOD: `await for` requires async; removing it is a compile error.
+Future<List<int>> _goodAwaitFor(Stream<List<int>> stream) async {
+  final List<int> all = <int>[];
+  await for (final List<int> batch in stream) {
+    all.addAll(batch);
+  }
+  return all;
+}
+
+// GOOD: `await for` inside a collection literal (ForElement).
+Future<List<int>> _goodAwaitForElement(Stream<int> stream) async {
+  return <int>[
+    await for (final int v in stream) v,
+  ];
+}
+
+// BAD: no await construct at all; still fires.
+// expect_lint: avoid_redundant_async
+Future<int> _badNoAwait() async {
+  return 1;
+}

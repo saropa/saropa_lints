@@ -339,3 +339,10 @@ class _BadUserMixinExtraState extends State<MyWidget>
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
+
+// GOOD (not reproducible here: needs a State base from another package): an
+// `@override` of a member declared by a State subclass from a different
+// package, e.g. `_S extends PopupMenuItemState<void, W>` from
+// `package:material_ui/material_ui.dart` overriding `handleTap()`, must NOT
+// be reported. The rule exempts any declarer outside the analyzed class's own
+// package; same-package bases (_TotalBaseState above) remain BAD.

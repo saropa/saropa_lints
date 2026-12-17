@@ -66,9 +66,9 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.15.2] — Unreleased
+## [17.15.2]
 
-Maintenance only; nothing changes for users.
+An opt-in setting lets scans skip linked git worktrees, and three rules (`move_variable_closer_to_its_usage`, `avoid_redundant_async` and `prefer_ignore_pointer`) no longer report correct code. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-2)
 
 ### Added
 
@@ -77,6 +77,10 @@ Maintenance only; nothing changes for users.
 ### Fixed
 
 - `move_variable_closer_to_its_usage` no longer reports a local that snapshots a mutable field or getter by bare name (`final limit = _limit;`) before awaits, matching the existing protection for `this._limit`; local-to-local copies are still reported.
+
+- `avoid_redundant_async` no longer reports an async function whose only async construct is `await for` (statement or collection element); removing `async` there is a compile error.
+
+- `prefer_ignore_pointer` no longer reports an `AbsorbPointer` stacked above an earlier `Stack` sibling that handles taps; absorbing is the purpose there, since `IgnorePointer` would let the tap reach the sibling.
 
 ### Internal
 

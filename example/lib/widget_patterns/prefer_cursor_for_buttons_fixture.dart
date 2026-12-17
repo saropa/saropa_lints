@@ -127,6 +127,15 @@ void _good1417() {
   );
 }
 
+// GOOD (FP regression): an ancestor FocusableActionDetector sets the click
+// cursor over its whole subtree.
+void _goodAncestorCursor() {
+  FocusableActionDetector(
+    mouseCursor: SystemMouseCursors.click,
+    child: GestureDetector(onTap: () => doSomething(), child: Text('x')),
+  );
+}
+
 // GOOD (FP regression): an empty onTap only absorbs taps; nothing to click.
 void _goodTapAbsorber() {
   GestureDetector(onTap: () {}, child: MyWidget());

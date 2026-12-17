@@ -601,7 +601,7 @@ class AvoidPassingAsyncWhenSyncExpectedRule extends SaropaLintRule {
 
 /// Warns when async is used but no await is present in the function body.
 ///
-/// Since: v0.1.4 | Updated: v4.13.0 | Rule version: v7
+/// Since: v0.1.4 | Updated: v17.15.2 | Rule version: v8
 ///
 /// Alias: unnecessary_async, async_without_await, remove_async, require_await_in_async
 ///
@@ -648,7 +648,7 @@ class AvoidRedundantAsyncRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_redundant_async',
-    '[avoid_redundant_async] Declaring a function async without using await adds unnecessary Future wrapping and microtask scheduling overhead. This can make code harder to read, debug, and maintain, and may introduce subtle timing bugs. {v7}',
+    '[avoid_redundant_async] Declaring a function async without using await adds unnecessary Future wrapping and microtask scheduling overhead. This can make code harder to read, debug, and maintain, and may introduce subtle timing bugs. {v8}',
     correctionMessage:
         'Remove the async keyword if not needed, or add await if asynchronous behavior is required. Keep code clean and efficient.',
     severity: DiagnosticSeverity.INFO,
@@ -686,7 +686,7 @@ class AvoidRedundantAsyncRule extends SaropaLintRule {
   bool _containsAwait(AstNode node) {
     bool found = false;
     node.visitChildren(
-      _AwaitFinder((AwaitExpression _) {
+      _AwaitFinder((AwaitExpression? _) {
         found = true;
       }),
     );
@@ -697,12 +697,33 @@ class AvoidRedundantAsyncRule extends SaropaLintRule {
 class _AwaitFinder extends RecursiveAstVisitor<void> {
   _AwaitFinder(this.onFound);
 
-  final void Function(AwaitExpression) onFound;
+  // Nullable: `await for` loops have no AwaitExpression node to pass.
+  final void Function(AwaitExpression?) onFound;
 
   @override
   void visitAwaitExpression(AwaitExpression node) {
     onFound(node);
     super.visitAwaitExpression(node);
+  }
+
+  // Bug fix: `await for` is a ForStatement (not an AwaitExpression) with an
+  // awaitKeyword. It is only legal inside an async body, so removing `async`
+  // would be a compile error; it must count as an await construct.
+  @override
+  void visitForStatement(ForStatement node) {
+    if (node.awaitKeyword != null) {
+      onFound(null);
+    }
+    super.visitForStatement(node);
+  }
+
+  // Same as above for `await for` inside a collection literal (ForElement).
+  @override
+  void visitForElement(ForElement node) {
+    if (node.awaitKeyword != null) {
+      onFound(null);
+    }
+    super.visitForElement(node);
   }
 }
 

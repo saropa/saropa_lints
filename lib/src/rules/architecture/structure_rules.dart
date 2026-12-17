@@ -722,8 +722,42 @@ void _checkFileLength({
 ///
 /// Walks all non-comment tokens in [unit] and records which lines they
 /// occupy.  Lines that contain only comments or are blank are excluded.
-int _countCodeLines(CompilationUnit unit) {
-  return _countCodeLinesInTokenRange(unit.lineInfo, unit.beginToken);
+int _countCodeLines(CompilationUnit unit) =>
+    countCodeLinesExcludingEnumConstants(unit);
+
+/// Counts code lines in [unit], excluding lines occupied by enum constant
+/// declarations (public only so the unit test can call it directly).
+///
+/// BUG FIX (avoid_very_long_length_files false positive): Dart requires every
+/// enum value to live inside the single enum declaration, so a file whose
+/// enum constants alone exceed the limit cannot be split by any refactor
+/// (part files, extensions and helpers cannot host the values). Counting
+/// those lines made the rule unfixable except via an ignore. Only the span
+/// from the first to the last constant of each enum is subtracted; the enum
+/// header, members and everything else still count, so ordinary long files
+/// are still reported.
+int countCodeLinesExcludingEnumConstants(CompilationUnit unit) {
+  final LineInfo lineInfo = unit.lineInfo;
+  final Set<int> codeLines = _codeLinesInTokenRange(lineInfo, unit.beginToken);
+
+  for (final CompilationUnitMember member in unit.declarations) {
+    if (member is! EnumDeclaration) continue;
+    // analyzer 14.x removed EnumDeclaration.constants; the constants now live
+    // on the enum's body node (EnumBody.constants), so read them from there.
+    final NodeList<EnumConstantDeclaration> constants = member.body.constants;
+    if (constants.isEmpty) continue;
+    // Constants form one contiguous token run, so first.beginToken to
+    // last.endToken covers every constant line (including their arguments).
+    codeLines.removeAll(
+      _codeLinesInTokenRange(
+        lineInfo,
+        constants.first.beginToken,
+        endToken: constants.last.endToken,
+      ),
+    );
+  }
+
+  return codeLines.length;
 }
 
 /// Counts lines containing at least one code token in a token range.
@@ -732,6 +766,14 @@ int _countCodeLines(CompilationUnit unit) {
 /// which lines contain non-comment tokens. Comment-only and blank lines are
 /// excluded.
 int _countCodeLinesInTokenRange(
+  LineInfo lineInfo,
+  Token beginToken, {
+  Token? endToken,
+}) => _codeLinesInTokenRange(lineInfo, beginToken, endToken: endToken).length;
+
+/// Returns the set of line numbers holding at least one non-comment token in
+/// the range; split from the counter so callers can subtract line sets.
+Set<int> _codeLinesInTokenRange(
   LineInfo lineInfo,
   Token beginToken, {
   Token? endToken,
@@ -755,7 +797,7 @@ int _countCodeLinesInTokenRange(
     token = token.next;
   }
 
-  return codeLines.length;
+  return codeLines;
 }
 
 /// Returns true when every top-level class in [unit] is an `abstract final`

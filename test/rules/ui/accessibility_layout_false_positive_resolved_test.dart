@@ -322,6 +322,33 @@ void main() {
     test('dividing by a scaled size is reported', () async {
       expect(await run('final px = s.scale(14);', 'raw / px'), 1);
     });
+
+    // Parameter tracing: the size is scaled by the caller of a private helper.
+    Future<int> helper(String callers, {String vis = '_'}) => _count(
+      PreferScalableTextRule(),
+      'Object ${vis}build(double size) => Text(\'a\', '
+      'style: TextStyle(fontSize: size), textScaler: TextScaler.noScaling);\n'
+      'Object f(TextScaler s, double raw) {\n  $callers\n}',
+    );
+
+    test('private helper whose only caller scales is silent', () async {
+      expect(await helper('return _build(s.scale(14));'), 0);
+    });
+
+    test('private helper with one unscaled caller is reported', () async {
+      expect(await helper('_build(s.scale(14));\n  return _build(raw);'), 1);
+    });
+
+    test('public helper keeps reporting', () async {
+      expect(await helper('return build(s.scale(14));', vis: ''), 1);
+    });
+
+    test('torn-off private helper keeps reporting', () async {
+      expect(
+        await helper('final g = _build;\n  return _build(s.scale(14));'),
+        1,
+      );
+    });
   });
 
   group('require_ios_accessibility_large_text - painter opt-out', () {

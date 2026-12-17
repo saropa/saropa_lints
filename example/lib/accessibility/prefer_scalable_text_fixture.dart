@@ -151,6 +151,19 @@ class TextScaler {
   double scale(double size) => size;
 }
 
+// GOOD (FP regression): private helper; its only caller passes a scaled size.
+Text _buildScaled(double fontSize) =>
+    Text('a', style: TextStyle(fontSize: fontSize), textScaler: TextScaler.noScaling);
+
+Text _callerScaled(TextScaler scaler) => _buildScaled(scaler.scale(14));
+
+// BAD: private helper with an unscaled caller still triggers.
+// expect_lint: prefer_scalable_text
+Text _buildMixed(double fontSize) =>
+    Text('a', style: TextStyle(fontSize: fontSize), textScaler: TextScaler.noScaling);
+
+Text _callerMixed() => _buildMixed(14);
+
 // GOOD (FP regression): the size already includes the user text scale, so
 // scaling is pinned to avoid applying it twice.
 void _goodPreScaled(TextScaler scaler) {
