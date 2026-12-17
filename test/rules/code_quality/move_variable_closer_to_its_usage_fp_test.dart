@@ -145,4 +145,78 @@ Future<void> f() async {
       },
     );
   });
+
+  // Bare (implicit `this`) field/getter snapshot before awaits: the
+  // state-snapshot guard previously only recognized qualified reads.
+  // See: bugs/move_variable_closer_to_its_usage_false_positive_bare_field_snapshot_before_await.md
+  group('move_variable_closer_to_its_usage bare field snapshot', () {
+    test('NO lint: bare mutable field snapshot before awaits', () async {
+      const String code = '''
+class Fetcher {
+  int _limit = 4;
+  int _sink = 0;
+  Future<int> _load() async => 1;
+  Future<int> run() async {
+    final int limit = _limit;
+    _sink++;
+    final int a = await _load();
+    _sink++;
+    final int b = await _load();
+    return a + b + limit;
+  }
+}
+''';
+      final codes = await reportedRuleCodes(
+        MoveVariableCloserToUsageRule(),
+        code,
+      );
+      expect(codes, isNot(contains(_rule)));
+    });
+
+    test('NO lint: bare getter snapshot before awaits', () async {
+      const String code = '''
+class Fetcher {
+  int _raw = 4;
+  int get _limit => _raw;
+  int _sink = 0;
+  Future<int> _load() async => 1;
+  Future<int> run() async {
+    final int limit = _limit;
+    _sink++;
+    final int a = await _load();
+    _sink++;
+    final int b = await _load();
+    return a + b + limit;
+  }
+}
+''';
+      final codes = await reportedRuleCodes(
+        MoveVariableCloserToUsageRule(),
+        code,
+      );
+      expect(codes, isNot(contains(_rule)));
+    });
+
+    test('LINT: local-to-local copy is not mutable state', () async {
+      const String code = '''
+class Fetcher {
+  int _sink = 0;
+  Future<int> _load() async => 1;
+  Future<int> run(int start) async {
+    final int a = start;
+    _sink++;
+    final int x = await _load();
+    _sink++;
+    final int y = await _load();
+    return x + y + a;
+  }
+}
+''';
+      final codes = await reportedRuleCodes(
+        MoveVariableCloserToUsageRule(),
+        code,
+      );
+      expect(codes, contains(_rule));
+    });
+  });
 }

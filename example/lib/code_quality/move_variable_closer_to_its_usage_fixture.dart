@@ -346,3 +346,31 @@ class _GoodReadBeforeSetState {
     if (hadFocus) node.requestFocus();
   }
 }
+
+class _GoodBareFieldSnapshot {
+  int _limit = 4;
+  int get _limitView => _limit;
+  int _sink = 0;
+  Future<int> _load() async => 1;
+
+  // GOOD: a bare mutable-field read is a state snapshot; awaits below can
+  // change the field, so the read must stay ahead of them.
+  Future<int> field() async {
+    final int limit = _limit;
+    _sink++;
+    final int a = await _load();
+    _sink++;
+    final int b = await _load();
+    return a + b + limit;
+  }
+
+  // GOOD: same for a bare getter.
+  Future<int> getter() async {
+    final int limit = _limitView;
+    _sink++;
+    final int a = await _load();
+    _sink++;
+    final int b = await _load();
+    return a + b + limit;
+  }
+}

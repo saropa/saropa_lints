@@ -2962,6 +2962,37 @@ class _StateReadFinder extends RecursiveAstVisitor<void> {
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
     found = true;
   }
+
+  /// A bare identifier (implicit `this` / static / top-level) that reads a
+  /// mutable field or getter is a state read just like `this.field`.
+  ///
+  /// Bug fixed: `final int limit = _limit;` before awaits was reported
+  /// because only the qualified forms above set [found], so the
+  /// "state snapshot" guard never fired for a bare field. `this._limit`
+  /// (a [PropertyAccess]) was already protected; the bare form was not.
+  /// Locals and parameters are deliberately NOT state reads, so a
+  /// local-to-local copy (`final b = a;`) is still reported.
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    // Declaration names and pure write targets (`x = ...`) are not reads.
+    if (node.inDeclarationContext() || !node.inGetterContext()) return;
+    final Element? element = node.element;
+    if (element is GetterElement) {
+      final PropertyInducingElement variable = element.variable;
+      // An explicitly declared getter computes its value, so it can change. A field's implicit getter is only mutable
+      // when the field is neither final nor const; immutable fields cannot
+      // change across an await.
+      if (element.isOriginDeclaration ||
+          !(variable.isFinal || variable.isConst)) {
+        found = true;
+      }
+    } else if (element is FieldElement) {
+      // Defensive: some resolution paths yield the field itself.
+      if (!(element.isFinal || element.isConst)) found = true;
+    } else if (element is TopLevelVariableElement) {
+      if (!(element.isFinal || element.isConst)) found = true;
+    }
+  }
 }
 
 class _FirstUsageVisitor extends RecursiveAstVisitor<void> {

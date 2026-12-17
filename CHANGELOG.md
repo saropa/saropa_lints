@@ -70,6 +70,10 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 Maintenance only; nothing changes for users.
 
+### Fixed
+
+- `move_variable_closer_to_its_usage` no longer reports a local that snapshots a mutable field or getter by bare name (`final limit = _limit;`) before awaits, matching the existing protection for `this._limit`; local-to-local copies are still reported.
+
 ### Internal
 
 - The VS Code extension code is linted with type-aware Oxlint through `npm run lint`; the type check that script used to run is now `npm run lint:types`.
