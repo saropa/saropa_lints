@@ -21,24 +21,23 @@ void main() {
 
     dart('lib/a.dart');
     dart('.claude/worktrees/wt1/lib/b.dart');
-    File(p.join(root.path, '.claude/worktrees/wt1/.git')).writeAsStringSync(
-      'gitdir: /repo/.git/worktrees/wt1\n',
-    );
+    File(
+      p.join(root.path, '.claude/worktrees/wt1/.git'),
+    ).writeAsStringSync('gitdir: /repo/.git/worktrees/wt1\n');
     dart('vendor/sub/lib/c.dart');
-    File(p.join(root.path, 'vendor/sub/.git')).writeAsStringSync(
-      'gitdir: ../../.git/modules/sub\n',
-    );
+    File(
+      p.join(root.path, 'vendor/sub/.git'),
+    ).writeAsStringSync('gitdir: ../../.git/modules/sub\n');
     dart('clone/lib/d.dart');
     Directory(p.join(root.path, 'clone/.git')).createSync(recursive: true);
   });
 
   tearDown(() => root.deleteSync(recursive: true));
 
-  List<String> names(bool exclude) =>
-      ScanRunner.discoverDartFiles(root.path, excludeWorktrees: exclude)
-          .map(p.basename)
-          .toList()
-        ..sort();
+  List<String> names(bool exclude) => ScanRunner.discoverDartFiles(
+    root.path,
+    excludeWorktrees: exclude,
+  ).map(p.basename).toList()..sort();
 
   test('worktree is detected by a .git file pointing at /worktrees/', () {
     expect(
@@ -59,16 +58,18 @@ void main() {
   });
 
   test('yaml key enables it without the flag', () {
-    File(p.join(root.path, 'analysis_options_custom.yaml'))
-        .writeAsStringSync('exclude_worktrees: true # skip copies\n');
+    File(
+      p.join(root.path, 'analysis_options_custom.yaml'),
+    ).writeAsStringSync('exclude_worktrees: true # skip copies\n');
     expect(loadExcludeWorktrees(root.path), isTrue);
     expect(names(false), ['a.dart', 'c.dart', 'd.dart']);
   });
 
   test('yaml key false or absent leaves it off', () {
     expect(loadExcludeWorktrees(root.path), isFalse);
-    File(p.join(root.path, 'analysis_options_custom.yaml'))
-        .writeAsStringSync('exclude_worktrees: false\n');
+    File(
+      p.join(root.path, 'analysis_options_custom.yaml'),
+    ).writeAsStringSync('exclude_worktrees: false\n');
     expect(loadExcludeWorktrees(root.path), isFalse);
   });
 }
