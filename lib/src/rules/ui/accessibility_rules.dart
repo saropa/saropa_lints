@@ -16,6 +16,7 @@ import 'package:analyzer/dart/element/type.dart';
 import '../../early_exit_guard_utils.dart';
 import '../../element_identifier_utils.dart';
 import '../../flutter_widget_utils.dart';
+import '../../same_unit_declaration_utils.dart';
 import '../../saropa_lint_rule.dart';
 import '../../widget_ancestor_utils.dart';
 import '../../fixes/accessibility/increase_animation_duration_fix.dart';
@@ -3935,7 +3936,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v17.15.2 | Rule version: v5
+/// Since: v2.0.0 | Updated: v17.15.3 | Rule version: v6
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3977,7 +3978,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_motion_without_reduce',
-    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v5}',
+    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v6}',
     correctionMessage:
         'Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.',
     severity: DiagnosticSeverity.INFO,
@@ -4013,21 +4014,28 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       // `isMotionReduced`, `reducedMotion`, `reduceMotion`) instead.
       for (final Argument arg in node.argumentList.arguments) {
         if (arg is NamedArgument && arg.name.lexeme == 'duration') {
-          final String durationSource = arg.argumentExpression.toSource();
-          if (reducedMotionPreferencePattern.hasMatch(durationSource)) {
+          final Expression written = arg.argumentExpression;
+          // FP fix: `final d = off ? Duration.zero : ...; duration: d` was
+          // reported because only the identifier `d` was examined. The checks
+          // below also run on the local's initializer.
+          final Expression value = _fixedLocalValue(written) ?? written;
+          // The written name still counts: a local called `reducedMotionFade`
+          // was accepted before the initializer was followed.
+          if (reducedMotionPreferencePattern.hasMatch(written.toSource()) ||
+              reducedMotionPreferencePattern.hasMatch(value.toSource())) {
             return; // Good - respects preference
           }
           // An explicit zero duration is already "no motion"; nothing to gate.
           // Checked on the AST so `const Duration.zero` / parenthesized forms
           // are tolerated, not just the exact source text `Duration.zero`.
-          if (_isDurationZero(arg.argumentExpression)) return;
+          if (_isDurationZero(value)) return;
           // FP fix: `duration: isReduced ? Duration.zero : Duration(...)`
           // where `isReduced` is a local read from
           // `MediaQuery.disableAnimationsOf(context)`. The duration source
           // never names the preference, so the pattern check above missed it.
           // A ternary with a zero branch is a deliberate "no motion" switch;
           // accept it when the enclosing declaration reads the preference.
-          if (_isZeroGatedByPreference(node, arg.argumentExpression)) return;
+          if (_isZeroGatedByPreference(node, value)) return;
         }
       }
 
@@ -4107,6 +4115,21 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       return name != null && _constantAnimationNames.contains(name);
     }
     return false;
+  }
+
+  /// The initializer of the `final` or `const` local that [expression] names,
+  /// or null when it names anything else.
+  ///
+  /// Reassignable locals are excluded because a later assignment can replace
+  /// the gated value. Fields and top-level variables are out of scope.
+  static Expression? _fixedLocalValue(Expression expression) {
+    final Expression read = expression.unParenthesized;
+    if (read is! SimpleIdentifier) return null;
+    final Element? element = read.element;
+    if (element is! LocalVariableElement) return null;
+    if (!element.isFinal && !element.isConst) return null;
+    // Null for a `late final` assigned later, so it stays reported.
+    return sameUnitVariable(read, element)?.initializer;
   }
 
   /// True when [duration] is a ternary with a `Duration.zero` branch and the

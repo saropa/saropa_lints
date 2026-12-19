@@ -234,6 +234,22 @@ Widget _badIterableReduce(List<bool> bits, Duration d, Widget child) {
   return AnimatedContainer(duration: d);
 }
 
+// GOOD (FP regression): the gated ternary is held in a `final` local.
+Widget _goodLocalDuration(Widget child) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  final Duration fade = isReduced
+      ? Duration.zero
+      : Duration(milliseconds: 300);
+  return AnimatedContainer(duration: fade);
+}
+
+// BAD: a `final` local holding an ungated duration.
+Widget _badLocalDuration(Widget child) {
+  final Duration fade = Duration(milliseconds: 300);
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedContainer(duration: fade);
+}
+
 // GOOD (FP regression): zero duration chosen through a local flag read from
 // the preference.
 Widget _goodLocalFlagZero(Widget child) {

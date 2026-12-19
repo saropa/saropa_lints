@@ -66,6 +66,16 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
+## [17.15.3] — Unreleased
+
+One accessibility rule no longer reports correct code. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-3)
+
+### Fixed
+
+- `avoid_motion_without_reduce` no longer reports a `duration:` held in a `final` or `const` local whose value already respects reduced motion or is zero.
+
+---
+
 ## [17.15.2]
 
 An opt-in setting lets scans skip linked git worktrees, and three rules (`move_variable_closer_to_its_usage`, `avoid_redundant_async` and `prefer_ignore_pointer`) no longer report correct code. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-2)

@@ -148,6 +148,42 @@ Object f(Object context) {
     );
   });
 
+  group('avoid_motion_without_reduce - duration held in a local', () {
+    /// Count for a widget animating with a local [declaration] named `fade`.
+    Future<int> countLocal(String declaration) => _count('''
+Object f(Object context, bool flag) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  $declaration
+  return AnimatedSwitcher(duration: fade);
+}
+''');
+
+    const String gated =
+        'isReduced ? Duration.zero : const Duration(milliseconds: 300)';
+
+    test('final local with a gated zero ternary is silent', () async {
+      expect(await countLocal('final Duration fade = $gated;'), 0);
+    });
+
+    test('const zero local is silent', () async {
+      expect(await countLocal('const Duration fade = Duration.zero;'), 0);
+    });
+
+    test('final local with a constant duration is reported', () async {
+      expect(
+        await countLocal(
+          'final Duration fade = const Duration(milliseconds: 300);',
+        ),
+        1,
+      );
+    });
+
+    // A later assignment could drop the zero branch.
+    test('reassignable local is reported', () async {
+      expect(await countLocal('Duration fade = $gated;'), 1);
+    });
+  });
+
   group('avoid_motion_without_reduce - constant animation', () {
     test('AlwaysStoppedAnimation is silent', () async {
       expect(
