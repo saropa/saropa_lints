@@ -1,6 +1,6 @@
 # avoid_motion_without_reduce: false positive on a gated local duration variable
 
-Status: Investigating (fix written, tests not yet run)
+Status: Closed
 
 ## Defect
 
