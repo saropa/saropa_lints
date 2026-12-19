@@ -40,4 +40,4 @@ When the `duration:` argument is a reference to a local variable, apply the same
 
 ## Fix
 
-The rule follows a `duration:` identifier to the initializer of a `final` or `const` local and applies the name, zero and gated-zero-ternary checks to it (rule v6). Fields, top-level variables, reassignable locals and unassigned `late final` locals are not followed. Tests, not yet run: `test/rules/ui/avoid_motion_without_reduce_resolved_test.dart` and the rule fixture.
+The rule follows a `duration:` identifier to the initializer of a `final` or `const` local and applies the name, zero and gated-zero-ternary checks to it (rule v6). A chain of such locals is followed to its end, with the same restrictions at every step and a visited set against cycles. Fields, top-level variables, reassignable locals and unassigned `late final` locals are not followed. Tests, not yet run: `test/rules/ui/avoid_motion_without_reduce_resolved_test.dart` and the rule fixture.

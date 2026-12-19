@@ -72,7 +72,7 @@ One accessibility rule no longer reports correct code. [log](https://saropa.com/
 
 ### Fixed
 
-- `avoid_motion_without_reduce` no longer reports a `duration:` held in a `final` or `const` local whose value already respects reduced motion or is zero.
+- `avoid_motion_without_reduce` no longer reports a `duration:` held in a `final` or `const` local, directly or through a chain of such locals, whose value already respects reduced motion or is zero.
 
 ---
 

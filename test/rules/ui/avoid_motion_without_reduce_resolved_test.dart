@@ -182,6 +182,44 @@ Object f(Object context, bool flag) {
     test('reassignable local is reported', () async {
       expect(await countLocal('Duration fade = $gated;'), 1);
     });
+
+    test('chain of final locals ending in a gated ternary is silent', () async {
+      expect(
+        await countLocal(
+          'final Duration a = $gated; final Duration b = a; '
+          'final Duration fade = b;',
+        ),
+        0,
+      );
+    });
+
+    test('chain ending in a constant duration is reported', () async {
+      expect(
+        await countLocal(
+          'final Duration a = const Duration(milliseconds: 300); '
+          'final Duration fade = a;',
+        ),
+        1,
+      );
+    });
+
+    // The restriction on reassignable locals applies to every step.
+    test('chain through a reassignable local is reported', () async {
+      expect(
+        await countLocal('Duration a = $gated; final Duration fade = a;'),
+        1,
+      );
+    });
+
+    // Invalid code, but analyzed while being typed: the walk must terminate.
+    test('cyclic chain terminates and is reported', () async {
+      expect(
+        await countLocal(
+          'final Duration a = fade; final Duration fade = a;',
+        ),
+        1,
+      );
+    });
   });
 
   group('avoid_motion_without_reduce - constant animation', () {

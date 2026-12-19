@@ -4014,15 +4014,21 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
       // `isMotionReduced`, `reducedMotion`, `reduceMotion`) instead.
       for (final Argument arg in node.argumentList.arguments) {
         if (arg is NamedArgument && arg.name.lexeme == 'duration') {
-          final Expression written = arg.argumentExpression;
           // FP fix: `final d = off ? Duration.zero : ...; duration: d` was
           // reported because only the identifier `d` was examined. The checks
-          // below also run on the local's initializer.
-          final Expression value = _fixedLocalValue(written) ?? written;
-          // The written name still counts: a local called `reducedMotionFade`
-          // was accepted before the initializer was followed.
-          if (reducedMotionPreferencePattern.hasMatch(written.toSource()) ||
-              reducedMotionPreferencePattern.hasMatch(value.toSource())) {
+          // below also run on the local's initializer, through any chain of
+          // aliases (`final b = a; duration: b`).
+          final List<Expression> chain = _fixedLocalChain(
+            arg.argumentExpression,
+          );
+          final Expression value = chain.last;
+          // Every name along the chain counts: a local called
+          // `reducedMotionFade` is accepted when used directly, so aliasing it
+          // must not change the result.
+          if (chain.any(
+            (Expression step) =>
+                reducedMotionPreferencePattern.hasMatch(step.toSource()),
+          )) {
             return; // Good - respects preference
           }
           // An explicit zero duration is already "no motion"; nothing to gate.
@@ -4117,17 +4123,38 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
     return false;
   }
 
+  /// [expression] followed by each initializer reached through `final` or
+  /// `const` locals, so the last entry is the value to judge.
+  ///
+  /// The visited set stops a self-referencing chain (`final a = b; final b =
+  /// a;` does not compile, but is still analyzed while being typed).
+  static List<Expression> _fixedLocalChain(Expression expression) {
+    final List<Expression> chain = <Expression>[expression];
+    final Set<Element> visited = <Element>{};
+    Expression? next = _fixedLocalValue(expression, visited);
+    while (next != null) {
+      chain.add(next);
+      next = _fixedLocalValue(next, visited);
+    }
+    return chain;
+  }
+
   /// The initializer of the `final` or `const` local that [expression] names,
-  /// or null when it names anything else.
+  /// or null when it names anything else or a local already in [visited].
   ///
   /// Reassignable locals are excluded because a later assignment can replace
   /// the gated value. Fields and top-level variables are out of scope.
-  static Expression? _fixedLocalValue(Expression expression) {
+  static Expression? _fixedLocalValue(
+    Expression expression,
+    Set<Element> visited,
+  ) {
     final Expression read = expression.unParenthesized;
     if (read is! SimpleIdentifier) return null;
     final Element? element = read.element;
     if (element is! LocalVariableElement) return null;
     if (!element.isFinal && !element.isConst) return null;
+    // `add` returns false on a repeat, which is the cycle.
+    if (!visited.add(element)) return null;
     // Null for a `late final` assigned later, so it stays reported.
     return sameUnitVariable(read, element)?.initializer;
   }
