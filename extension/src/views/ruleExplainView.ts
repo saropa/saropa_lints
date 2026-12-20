@@ -164,7 +164,6 @@ export function buildRuleExplainHtml(input: RuleExplainInput): string {
 }
 
 function buildHtml(input: RuleExplainInput): string {
-  const rule = escapeHtml(input.ruleName);
   const message = input.message ? escapeHtml(stripRulePrefix(input.message, input.ruleName)) : '';
   const correction = input.correction ? escapeHtml(input.correction) : '';
   const severity = input.severity ? escapeHtml(input.severity) : '';
@@ -179,18 +178,18 @@ function buildHtml(input: RuleExplainInput): string {
   // every block in the rule explain panel is a sibling sub-section of the hero.
   const relatedHtml = relatedRules.length
     ? `<section class="block"><h4>Related rules</h4><p>${relatedRules
-        .map((r) => `<a href="#" class="related-rule" data-section="related" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
-        .join(', ')}</p></section>`
+      .map((r) => `<a href="#" class="related-rule" data-section="related" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
+      .join(', ')}</p></section>`
     : '';
   const sameTagHtml = sameTagRules.length
     ? `<section class="block"><h4>Same-tag discovery</h4><p>${sameTagRules
-        .map((r) => `<a href="#" class="related-rule" data-section="sameTag" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
-        .join(', ')}</p></section>`
+      .map((r) => `<a href="#" class="related-rule" data-section="sameTag" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
+      .join(', ')}</p></section>`
     : '';
   const supersedesHtml = supersedesRules.length
     ? `<section class="block"><h4>Migration</h4><p>This rule supersedes ${supersedesRules
-        .map((r) => `<a href="#" class="related-rule" data-section="supersedes" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
-        .join(', ')}.</p></section>`
+      .map((r) => `<a href="#" class="related-rule" data-section="supersedes" data-rule="${escapeHtml(r)}"><code>${escapeHtml(r)}</code></a>`)
+      .join(', ')}.</p></section>`
     : '';
 
   // §7.2 — label/value pairs inside a detail card render as a definition list,
@@ -205,8 +204,8 @@ function buildHtml(input: RuleExplainInput): string {
   }
   const owaspHtml = owaspEntries.length
     ? `<section class="block"><h4>OWASP</h4><dl class="owasp-dl">${owaspEntries
-        .map((e) => `<dt>${escapeHtml(e.label)}</dt><dd>${escapeHtml(e.value)}</dd>`)
-        .join('')}</dl></section>`
+      .map((e) => `<dt>${escapeHtml(e.label)}</dt><dd>${escapeHtml(e.value)}</dd>`)
+      .join('')}</dl></section>`
     : '';
 
   // Minimal fallback for a rule that has never fired in this workspace: violations.json has
@@ -225,11 +224,11 @@ function buildHtml(input: RuleExplainInput): string {
     // (migration packs dominate the overlap — see packsForRule doc comment).
     const packsLine = packs.length
       ? escapeHtml(packs.length <= 3
-          ? l10n('ruleExplain.noData.packsLine', { packs: packs.join(', ') })
-          : l10n('ruleExplain.noData.packsOverflow', {
-              packs: packs.slice(0, 3).join(', '),
-              count: String(packs.length - 3),
-            }))
+        ? l10n('ruleExplain.noData.packsLine', { packs: packs.join(', ') })
+        : l10n('ruleExplain.noData.packsOverflow', {
+          packs: packs.slice(0, 3).join(', '),
+          count: String(packs.length - 3),
+        }))
       : '';
     // A disabled rule can't fire — telling the user to "run analysis" would be misleading.
     const isDisabled = input.disabled ?? isRuleDisabled(input.ruleName);
@@ -301,9 +300,9 @@ function buildHtml(input: RuleExplainInput): string {
   </main>
 
   ${buildKeyboardShortcutsOverlay([
-    { key: '?', label: 'Show this shortcut overlay' },
-    { key: 'Esc', label: 'Close the keyboard-shortcut overlay' },
-  ])}
+      { key: '?', label: 'Show this shortcut overlay' },
+      { key: 'Esc', label: 'Close the keyboard-shortcut overlay' },
+    ])}
   <script nonce="${cspNonce}">
     (function() {
       const vscode = acquireVsCodeApi();

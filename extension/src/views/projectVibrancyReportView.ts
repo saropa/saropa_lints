@@ -408,16 +408,6 @@ function resolveReportFileUri(root: string, filePathFromReport: string): vscode.
   return vscode.Uri.file(nodePath.resolve(root, normalizedRelative));
 }
 
-/**
- * Map a 0–100 average score to an HSL hue along red → amber → green per UX_UI_GUIDELINES §2.3.
- * Same ramp the Lints Config gauge uses, so the two gauges read consistently — green when the
- * score is healthy, red when it isn't.
- */
-function hslForScore(score: number): string {
-  const clamped = Math.max(0, Math.min(100, score));
-  const hue = Math.round((clamped / 100) * 130);
-  return `hsl(${hue}, 70%, 50%)`;
-}
 
 function formatRelativeFreshness(iso: string | undefined): string {
   if (!iso) return l10n('codeHealth.script.neverRun');
@@ -511,12 +501,12 @@ ${buildToolbar()}
 ${buildTable(rows, nonce)}
 </main>
 ${buildKeyboardShortcutsOverlay([
-  { key: '/', label: l10n('codeHealth.shortcuts.focusFilter') },
-  { key: 'Esc', label: l10n('codeHealth.shortcuts.clearFilter') },
-  { key: 'Enter', label: l10n('codeHealth.shortcuts.activateKpi') },
-  { key: 'Space', label: l10n('codeHealth.shortcuts.activateKpiSpace') },
-  { key: '?', label: l10n('codeHealth.shortcuts.showOverlay') },
-])}`;
+    { key: '/', label: l10n('codeHealth.shortcuts.focusFilter') },
+    { key: 'Esc', label: l10n('codeHealth.shortcuts.clearFilter') },
+    { key: 'Enter', label: l10n('codeHealth.shortcuts.activateKpi') },
+    { key: 'Space', label: l10n('codeHealth.shortcuts.activateKpiSpace') },
+    { key: '?', label: l10n('codeHealth.shortcuts.showOverlay') },
+  ])}`;
 }
 
 /**

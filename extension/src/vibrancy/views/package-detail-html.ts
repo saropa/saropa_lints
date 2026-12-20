@@ -14,8 +14,7 @@ import { isLockBehind } from '../services/changelog-service';
 import { ReviewSummary } from '../services/review-state';
 import { categoryLabel, categoryToGrade, scoreToGrade } from '../scoring/status-classifier';
 import { formatSizeMB } from '../scoring/bloat-calculator';
-import { classifyLicense, licenseEmoji } from '../scoring/license-classifier';
-import { worstSeverity, severityEmoji, severityLabel } from '../scoring/vuln-classifier';
+import { severityEmoji } from '../scoring/vuln-classifier';
 import { formatRelativeTime } from '../scoring/time-formatter';
 import { describeUnverified, isUpgradeSuppressed, formatBreakers, describeBlastSummary } from '../scoring/blast-radius-attacher';
 import { formatPrereleaseTag } from '../scoring/prerelease-classifier';
@@ -815,8 +814,8 @@ function buildVersionGapSection(
                 <td data-sort-title="${escapeHtml(item.title)}">
                     ${escapeHtml(truncate(item.title, 80))}
                     ${item.labels.length > 0
-                        ? `<br><small>${item.labels.map(l => escapeHtml(l)).join(', ')}</small>`
-                        : ''}
+                ? `<br><small>${item.labels.map(l => escapeHtml(l)).join(', ')}</small>`
+                : ''}
                 </td>
                 <td data-sort-author="${escapeHtml(item.author)}">${escapeHtml(item.author)}</td>
                 <td>

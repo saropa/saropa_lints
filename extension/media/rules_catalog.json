@@ -10653,7 +10653,7 @@
         "description": "Code smell default target: zero false positives."
       },
       "correction": "Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.",
-      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v5}",
+      "problemMessage": "[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled \"Reduce Motion\" in their accessibility settings. Respect this preference for non-essential animations. {v7}",
       "impact": "warning",
       "owasp": {
         "mobile": [],

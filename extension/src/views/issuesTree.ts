@@ -19,8 +19,6 @@ import {
   hasLiveViolations as hasViolations,
 } from '../liveViolationsData';
 import { SecurityHotspotReviewStateService } from '../securityHotspotReviewState';
-import { computeHealthScore, estimateScoreWithoutViolation } from '../healthScore';
-import { logReport, logSection, flushReport } from '../reportWriter';
 import {
   loadSuppressions,
   saveSuppressions,
@@ -38,7 +36,6 @@ import {
 import { normalizeOwaspId } from './securityPostureTree';
 import { getProjectRoot } from '../projectRoot';
 import { readDisabledRules } from '../configWriter';
-import { l10n } from '../i18n/runtime';
 import { packsForRule, tierForRule } from './ruleGroupingMeta';
 import { VIOLATIONS_GROUP_BY_MODES, type GroupByMode } from './issuesTreeGrouping';
 import { getEnabledSeverityStrings, affectsSeveritySettings } from '../config/severityConfig';
@@ -49,11 +46,7 @@ import {
   IssueTreeNode,
   GroupItem,
   SeverityItem,
-  FolderItem,
   FileItem,
-  ViolationItem,
-  OverflowItem,
-  PlaceholderItem,
 } from './issuesTreeTypes';
 export type { IssueTreeNode } from './issuesTreeTypes';
 import { buildIssueTreeItem } from './issuesTreeItemBuilder';

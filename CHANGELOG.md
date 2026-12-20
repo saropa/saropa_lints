@@ -66,7 +66,7 @@ Learn more at https://saropa.com, or mailto://dev.tools@saropa.com
 
 ---
 
-## [17.15.3] — Unreleased
+## [17.15.3]
 
 One accessibility rule no longer reports correct code. [log](https://saropa.com/developers/saropa-lints/changelog/17.x/#v17-15-3)
 

@@ -251,15 +251,6 @@ function getSnapshot(workspaceState: vscode.Memento): SidebarDataSnapshot {
     return _cachedSnapshot;
 }
 
-/**
- * Legacy accessor for callers that only need the filtered violations data.
- * Delegates to getSnapshot so the computation is shared.
- */
-function loadFilteredViolations(
-    workspaceState: vscode.Memento,
-): { data: ViolationsData; root: string } | null {
-    return getSnapshot(workspaceState).filtered;
-}
 
 function rebuildSummary(
     original: ViolationsData,

@@ -69,9 +69,6 @@ export function buildRelatedRuleTelemetryHtml(snapshot: TelemetryStore): string 
 /** Full HTML document with CSP allowing inline script for webview message bridge. */
 function buildHtml(snapshot: TelemetryStore): string {
   const nonce = createWebviewCspNonce();
-  const lastEventAt = snapshot.lastEventAt
-    ? escapeHtml(snapshot.lastEventAt)
-    : 'Never';
   const lastProps = snapshot.lastProperties
     ? escapeHtml(JSON.stringify(snapshot.lastProperties, null, 2))
     : '{}';
@@ -221,9 +218,9 @@ function buildHtml(snapshot: TelemetryStore): string {
   </section>
   </main>
   ${buildKeyboardShortcutsOverlay([
-    { key: '?', label: 'Show this shortcut overlay' },
-    { key: 'Esc', label: 'Close the keyboard-shortcut overlay' },
-  ])}
+        { key: '?', label: 'Show this shortcut overlay' },
+        { key: 'Esc', label: 'Close the keyboard-shortcut overlay' },
+      ])}
   <script nonce="${nonce}">
     (function () {
       const vscode = acquireVsCodeApi();
