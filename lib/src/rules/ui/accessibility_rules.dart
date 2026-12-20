@@ -3936,7 +3936,7 @@ class PreferAdequateSpacingRule extends SaropaLintRule {
 
 /// Warns when animation plays without respecting user's reduce motion preference.
 ///
-/// Since: v2.0.0 | Updated: v17.15.3 | Rule version: v6
+/// Since: v2.0.0 | Updated: v17.15.3 | Rule version: v7
 ///
 /// Users with vestibular disorders may have enabled "Reduce Motion" in their
 /// accessibility settings. Respect this preference for non-essential animations.
@@ -3978,7 +3978,7 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
 
   static const LintCode _code = LintCode(
     'avoid_motion_without_reduce',
-    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v6}',
+    '[avoid_motion_without_reduce] Animation should respect disableAnimations preference. Users with vestibular disorders may have enabled "Reduce Motion" in their accessibility settings. Respect this preference for non-essential animations. {v7}',
     correctionMessage:
         'Check MediaQuery.disableAnimations and reduce/skip animation if true. Test with VoiceOver (iOS) and TalkBack (Android) to verify the change improves accessibility.',
     severity: DiagnosticSeverity.INFO,
@@ -4022,26 +4022,25 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
             arg.argumentExpression,
           );
           final Expression value = chain.last;
-          // Every name along the chain counts: a local called
-          // `reducedMotionFade` is accepted when used directly, so aliasing it
-          // must not change the result.
-          if (chain.any(
-            (Expression step) =>
-                reducedMotionPreferencePattern.hasMatch(step.toSource()),
-          )) {
+          // A ternary with a zero branch is judged by which branch is zero.
+          // This runs before the name checks, which accept any mention of the
+          // preference and so passed `reduceMotion ? long : Duration.zero`.
+          final bool? isGated = _zeroTernaryVerdict(value);
+          if (isGated == true) return;
+          // Not a zero ternary: fall back to the name of the value. Every name
+          // along the chain counts: a local called `reducedMotionFade` is
+          // accepted when used directly, so aliasing it must not change that.
+          if (isGated == null &&
+              chain.any(
+                (Expression step) =>
+                    reducedMotionPreferencePattern.hasMatch(step.toSource()),
+              )) {
             return; // Good - respects preference
           }
           // An explicit zero duration is already "no motion"; nothing to gate.
           // Checked on the AST so `const Duration.zero` / parenthesized forms
           // are tolerated, not just the exact source text `Duration.zero`.
           if (_isDurationZero(value)) return;
-          // FP fix: `duration: isReduced ? Duration.zero : Duration(...)`
-          // where `isReduced` is a local read from
-          // `MediaQuery.disableAnimationsOf(context)`. The duration source
-          // never names the preference, so the pattern check above missed it.
-          // A ternary with a zero branch is a deliberate "no motion" switch;
-          // accept it when the enclosing declaration reads the preference.
-          if (_isZeroGatedByPreference(node, value)) return;
         }
       }
 
@@ -4105,10 +4104,11 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
           !_drivingArguments.contains(arg.name.lexeme)) {
         continue;
       }
-      Expression value = arg.argumentExpression;
-      while (value is ParenthesizedExpression) {
-        value = value.expression;
-      }
+      // Follow `final still = AlwaysStoppedAnimation(x);` to the constant.
+      final Expression value = _fixedLocalChain(
+        arg.argumentExpression,
+      ).last.unParenthesized;
+      // A constructed animation is constant only for this one class.
       if (value is InstanceCreationExpression) {
         return value.constructorName.type.name.lexeme ==
             'AlwaysStoppedAnimation';
@@ -4159,30 +4159,25 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
     return sameUnitVariable(read, element)?.initializer;
   }
 
-  /// True when [duration] is a ternary with a `Duration.zero` branch and the
-  /// declaration enclosing [node] reads the reduced-motion preference, so the
-  /// zero branch is the reduced-motion path even through a local flag.
-  static bool _isZeroGatedByPreference(
-    InstanceCreationExpression node,
-    Expression duration,
-  ) {
-    Expression current = duration;
-    while (current is ParenthesizedExpression) {
-      current = current.expression;
-    }
-    if (current is! ConditionalExpression) return false;
-    if (!_isDurationZero(current.thenExpression) &&
-        !_isDurationZero(current.elseExpression)) {
-      return false;
-    }
-    final AstNode? declaration = node.thisOrAncestorMatching(
-      (AstNode ancestor) => ancestor.parent is CompilationUnit,
+  /// Whether the zero branch of a ternary [duration] is the one taken when
+  /// motion is reduced. Null when [duration] is not a ternary with a zero
+  /// branch, so the caller's other checks apply.
+  static bool? _zeroTernaryVerdict(Expression duration) {
+    final Expression value = duration.unParenthesized;
+    if (value is! ConditionalExpression) return null;
+    // A branch may name the zero through a `const none = Duration.zero`.
+    final bool zeroThen = _isDurationZero(
+      _fixedLocalChain(value.thenExpression).last,
     );
-    if (declaration == null) return false;
-    final _ReducedMotionIdentifierFinder finder =
-        _ReducedMotionIdentifierFinder();
-    declaration.accept(finder);
-    return finder.found;
+    final bool zeroElse = _isDurationZero(
+      _fixedLocalChain(value.elseExpression).last,
+    );
+    if (!zeroThen && !zeroElse) return null;
+    // Zero on both sides never animates, whatever the condition says.
+    if (zeroThen && zeroElse) return true;
+    final bool? whenReduced = _ReducedMotionPolarity().of(value.condition);
+    // Unknown condition: nothing proves the zero branch is the reduced one.
+    return whenReduced != null && whenReduced == zeroThen;
   }
 
   /// True when an earlier `if` in an enclosing block returns (or throws)
@@ -4297,6 +4292,166 @@ class AvoidMotionWithoutReduceRule extends SaropaLintRule {
           current.constructorName.name?.name == 'zero';
     }
     return false;
+  }
+}
+
+/// Works out what a condition evaluates to while reduced motion is on: `true`,
+/// `false`, or null when that cannot be told from the code.
+///
+/// Use one instance per condition: it remembers the variables already
+/// followed so that self-referencing definitions terminate.
+class _ReducedMotionPolarity {
+  /// Variables and getters already followed.
+  final Set<String> _followed = <String>{};
+
+  /// The value of [condition] under reduced motion.
+  bool? of(Expression condition) {
+    final Expression read = condition.unParenthesized;
+    if (read is PrefixExpression) {
+      // `!x` flips; no other prefix operator yields a usable bool.
+      return read.operator.type == TokenType.BANG
+          ? _negate(of(read.operand))
+          : null;
+    }
+    // `flag!` has the value of `flag`.
+    if (read is PostfixExpression) return of(read.operand);
+    if (read is BinaryExpression) return _ofBinary(read);
+    return _ofRead(read);
+  }
+
+  /// Combines the two sides of [node] according to its operator.
+  bool? _ofBinary(BinaryExpression node) {
+    final TokenType operator = node.operator.type;
+    final Expression right = node.rightOperand.unParenthesized;
+    final bool? left = of(node.leftOperand);
+    // `maybeOf(context)?.disableAnimations ?? false`.
+    if (operator == TokenType.QUESTION_QUESTION) return left;
+    // `flag == false` and `flag != true` are negations.
+    if (operator == TokenType.EQ_EQ || operator == TokenType.BANG_EQ) {
+      if (right is! BooleanLiteral) return null;
+      final bool same = right.value == (operator == TokenType.EQ_EQ);
+      return same ? left : _negate(left);
+    }
+    // One true side settles `||`; one false side settles `&&`. Otherwise both
+    // sides must agree, so `reduced && other` stays unknown.
+    if (operator != TokenType.BAR_BAR &&
+        operator != TokenType.AMPERSAND_AMPERSAND) {
+      return null;
+    }
+    final bool settles = operator == TokenType.BAR_BAR;
+    final bool? other = of(right);
+    if (left == settles || other == settles) return settles;
+    return left == !settles && other == !settles ? !settles : null;
+  }
+
+  /// A variable, property or call: true when its name is the preference,
+  /// otherwise whatever its definition says.
+  bool? _ofRead(Expression read) {
+    final String? name = switch (read) {
+      SimpleIdentifier() => read.name,
+      PrefixedIdentifier() => read.identifier.name,
+      PropertyAccess() => read.propertyName.name,
+      MethodInvocation() => read.methodName.name,
+      _ => null,
+    };
+    if (name == null) return null;
+    if (reducedMotionPreferencePattern.hasMatch(name)) return true;
+    // `ref.watch(reducedMotionProvider)`: the argument names the preference.
+    if (read is MethodInvocation) {
+      // Only an unqualified call can be a helper declared alongside.
+      return _ofArguments(read) ??
+          (read.target == null ? _ofDefinition(read, name) : null);
+    }
+    // A bool named just `reduce` is the flag, as in the early-exit check.
+    if (name == 'reduce' && (read.staticType?.isDartCoreBool ?? false)) {
+      return true;
+    }
+    // `reducedMotion.value` on a notifier reads the notifier's preference.
+    if (name == 'value' && read is PrefixedIdentifier) return of(read.prefix);
+    return _ofDefinition(read, name);
+  }
+
+  /// The first argument of [call] with a known value, if any.
+  bool? _ofArguments(MethodInvocation call) {
+    for (final Argument argument in call.argumentList.arguments) {
+      final bool? result = of(argument.argumentExpression);
+      if (result != null) return result;
+    }
+    return null;
+  }
+
+  /// Follows [name] to what defines it inside the enclosing top-level
+  /// declaration: a local or field initializer, an assignment, or the return
+  /// value of a getter or method.
+  bool? _ofDefinition(Expression read, String name) {
+    // A repeat means the definitions refer to each other.
+    if (!_followed.add(name)) return null;
+    final AstNode? declaration = read.thisOrAncestorMatching(
+      (AstNode ancestor) => ancestor.parent is CompilationUnit,
+    );
+    if (declaration == null) return null;
+    final _DefinitionCollector collector = _DefinitionCollector(name);
+    declaration.accept(collector);
+    // Definitions that say nothing (`bool off = false;`) are ignored, but two
+    // that contradict each other leave the value unknown.
+    final Set<bool> known = collector.values.map(of).nonNulls.toSet();
+    return known.length == 1 ? known.single : null;
+  }
+
+  /// Logical not, keeping unknown as unknown.
+  static bool? _negate(bool? value) => value == null ? null : !value;
+}
+
+/// Gathers every expression that gives [name] its value.
+class _DefinitionCollector extends RecursiveAstVisitor<void> {
+  _DefinitionCollector(this.name);
+
+  /// The variable or getter being looked up.
+  final String name;
+
+  /// Initializers, assigned values and returned values found for [name].
+  final List<Expression> values = <Expression>[];
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final Expression? initializer = node.initializer;
+    // Declarations without an initializer are covered by their assignments.
+    if (node.name.lexeme == name && initializer != null) {
+      values.add(initializer);
+    }
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    final Expression target = node.leftHandSide;
+    final String? assigned = switch (target) {
+      SimpleIdentifier() => target.name,
+      PropertyAccess() => target.propertyName.name,
+      _ => null,
+    };
+    // Compound assignments (`||=`, `??=`) do not give the whole value.
+    if (assigned == name && node.operator.type == TokenType.EQ) {
+      values.add(node.rightHandSide);
+    }
+    super.visitAssignmentExpression(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    final FunctionBody body = node.body;
+    // A setter returns nothing; other members count when their name matches.
+    if (!node.isSetter && node.name.lexeme == name) {
+      // Only `=> x` and `{ return x; }`: longer bodies have no single value.
+      final Expression? returned = switch (body) {
+        ExpressionFunctionBody() => body.expression,
+        BlockFunctionBody(block: Block(statements: [ReturnStatement r])) =>
+          r.expression,
+        _ => null,
+      };
+      if (returned != null) values.add(returned);
+    }
+    super.visitMethodDeclaration(node);
   }
 }
 

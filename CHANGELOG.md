@@ -72,7 +72,8 @@ One accessibility rule no longer reports correct code. [log](https://saropa.com/
 
 ### Fixed
 
-- `avoid_motion_without_reduce` no longer reports a `duration:` held in a `final` or `const` local, directly or through a chain of such locals, whose value already respects reduced motion or is zero.
+- `avoid_motion_without_reduce` no longer reports a `duration:` held in a `final` or `const` local, directly or through a chain of such locals, whose value already respects reduced motion or is zero, or a transition driven by a constant animation held in such a local.
+- `avoid_motion_without_reduce` (v7) now reports a ternary `duration:` whose `Duration.zero` branch is not the reduced-motion one, such as `reduceMotion ? long : Duration.zero` or a zero picked by an unrelated flag.
 
 ---
 

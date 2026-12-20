@@ -1,6 +1,6 @@
 # BUG: `avoid_motion_without_reduce` — fires on a transition driven by a constant `AlwaysStoppedAnimation`
 
-**Status: Open**
+**Status: Fixed**
 
 Created: 2026-12-07
 
@@ -74,3 +74,7 @@ For `*Transition` widgets, read the driving named argument (`opacity`, `position
 
 - saropa_lints: native analyzer plugin, rule version v4 (Updated v17.15.1)
 - Downstream: Flutter app, Windows 11, VS Code Problems panel
+
+## Finish note (2026-12-19)
+
+Valid report; the direct forms were fixed in v17.15.2 and are covered by tests and fixture cases. Follow-up: a constant animation held in a `final` or `const` local is now accepted too.

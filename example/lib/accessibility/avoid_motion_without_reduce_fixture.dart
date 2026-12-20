@@ -269,6 +269,36 @@ Widget _badZeroTernaryNoPreference(bool flag, Widget child) {
   );
 }
 
+// BAD: the zero branch is taken when motion is ALLOWED, so the animation plays
+// exactly when the user asked it not to.
+Widget _badInvertedZeroTernary(Widget child) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedSwitcher(
+    duration: isReduced ? const Duration(milliseconds: 1400) : Duration.zero,
+    child: child,
+  );
+}
+
+// BAD: the preference is read, but an unrelated flag picks the zero branch.
+Widget _badUnrelatedZeroFlag(bool flag, Widget child) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  // expect_lint: avoid_motion_without_reduce
+  return AnimatedSwitcher(
+    duration: flag ? Duration.zero : const Duration(milliseconds: 1400),
+    child: child,
+  );
+}
+
+// GOOD: negated condition with the zero on the reduced-motion side.
+Widget _goodNegatedZeroTernary(Widget child) {
+  final bool animate = !MediaQuery.disableAnimationsOf(context);
+  return AnimatedSwitcher(
+    duration: animate ? const Duration(milliseconds: 1400) : Duration.zero,
+    child: child,
+  );
+}
+
 // GOOD (FP regression): constant animations never move.
 Widget _goodStoppedAnimation(double opacity, Widget child) =>
     FadeTransition(opacity: AlwaysStoppedAnimation<double>(opacity), child: child);

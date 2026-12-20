@@ -214,15 +214,160 @@ Object f(Object context, bool flag) {
     // Invalid code, but analyzed while being typed: the walk must terminate.
     test('cyclic chain terminates and is reported', () async {
       expect(
-        await countLocal(
-          'final Duration a = fade; final Duration fade = a;',
-        ),
+        await countLocal('final Duration a = fade; final Duration fade = a;'),
         1,
       );
     });
   });
 
+  group('avoid_motion_without_reduce - zero branch polarity', () {
+    /// Count for a widget whose `duration:` is [duration], in a function that
+    /// reads the preference into `isReduced`.
+    Future<int> countDuration(String duration, {String locals = ''}) =>
+        _count('''
+Object f(Object context, bool flag) {
+  final bool isReduced = MediaQuery.disableAnimationsOf(context);
+  $locals
+  return AnimatedSwitcher(duration: $duration);
+}
+''');
+
+    const String full = 'const Duration(milliseconds: 300)';
+
+    // Zero sits on the reduced-motion path: silent.
+    const Map<String, String> gated = <String, String>{
+      'plain flag': 'isReduced ? Duration.zero : $full',
+      'negated flag': '!isReduced ? $full : Duration.zero',
+      'or with another test': 'isReduced || flag ? Duration.zero : $full',
+      'and of negations': '!isReduced && flag ? $full : Duration.zero',
+      'compared to false': 'isReduced == false ? $full : Duration.zero',
+      'direct read':
+          'MediaQuery.disableAnimationsOf(context) ? Duration.zero : $full',
+    };
+
+    // Motion still plays for a user who asked for none: reported.
+    const Map<String, String> ungated = <String, String>{
+      'inverted flag': 'isReduced ? $full : Duration.zero',
+      'negated flag': '!isReduced ? Duration.zero : $full',
+      'unrelated flag': 'flag ? Duration.zero : $full',
+      'and with another test': 'isReduced && flag ? Duration.zero : $full',
+      'inverted direct read':
+          'MediaQuery.disableAnimationsOf(context) ? $full : Duration.zero',
+    };
+
+    gated.forEach((String name, String duration) {
+      test('$name is silent', () async {
+        expect(await countDuration(duration), 0);
+      });
+    });
+
+    ungated.forEach((String name, String duration) {
+      test('$name is reported', () async {
+        expect(await countDuration(duration), 1);
+      });
+    });
+
+    test('negated local chain is silent', () async {
+      expect(
+        await countDuration(
+          'animate ? $full : Duration.zero',
+          locals: 'final bool animate = !isReduced;',
+        ),
+        0,
+      );
+    });
+
+    test('negated local chain with inverted branches is reported', () async {
+      expect(
+        await countDuration(
+          'animate ? Duration.zero : $full',
+          locals: 'final bool animate = !isReduced;',
+        ),
+        1,
+      );
+    });
+
+    test('zero held in a const local is silent', () async {
+      expect(
+        await countDuration(
+          'isReduced ? none : $full',
+          locals: 'const Duration none = Duration.zero;',
+        ),
+        0,
+      );
+    });
+
+    test('field assigned from the preference is silent', () async {
+      expect(
+        await _count('''
+class A {
+  bool _off = false;
+  void read(Object context) {
+    _off = MediaQuery.disableAnimationsOf(context);
+  }
+  Object build() => AnimatedSwitcher(duration: _off ? Duration.zero : $full);
+}
+'''),
+        0,
+      );
+    });
+
+    test('helper method returning the preference is silent', () async {
+      expect(
+        await _count('''
+class A {
+  bool _off(Object context) {
+    return MediaQuery.disableAnimationsOf(context);
+  }
+
+  Object build(Object context) =>
+      AnimatedSwitcher(duration: _off(context) ? Duration.zero : $full);
+}
+'''),
+        0,
+      );
+    });
+
+    test('self-referencing definitions terminate and are reported', () async {
+      expect(
+        await _count('''
+class A {
+  bool get a => b;
+  bool get b => a;
+  Object build() => AnimatedSwitcher(duration: a ? Duration.zero : $full);
+}
+'''),
+        1,
+      );
+    });
+
+    test('getter returning the preference is silent', () async {
+      expect(
+        await _count('''
+class A {
+  Object context = Object();
+  bool get _off => MediaQuery.disableAnimationsOf(context);
+  Object build() => AnimatedSwitcher(duration: _off ? Duration.zero : $full);
+}
+'''),
+        0,
+      );
+    });
+  });
+
   group('avoid_motion_without_reduce - constant animation', () {
+    test('constant animation held in a final local is silent', () async {
+      expect(
+        await _count(
+          'Object f() {\n'
+          '  final Object still = const AlwaysStoppedAnimation<double>(1);\n'
+          '  return FadeTransition(opacity: still);\n'
+          '}\n',
+        ),
+        0,
+      );
+    });
+
     test('AlwaysStoppedAnimation is silent', () async {
       expect(
         await _count(

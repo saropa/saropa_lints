@@ -518,6 +518,26 @@ abstract class Animation<T> implements Listenable {
   T get value;
 }
 
+/// Constant animation, so fixtures resolve `AlwaysStoppedAnimation(x)` as a
+/// constructor call the way real Flutter does.
+class AlwaysStoppedAnimation<T> implements Animation<T> {
+  const AlwaysStoppedAnimation(this.value);
+  @override
+  final T value;
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+}
+
+/// Flutter's completed constant animation.
+const Animation<double> kAlwaysCompleteAnimation =
+    AlwaysStoppedAnimation<double>(1);
+
+/// Flutter's dismissed constant animation.
+const Animation<double> kAlwaysDismissedAnimation =
+    AlwaysStoppedAnimation<double>(0);
+
 class CurvedAnimation implements Animation<double> {
   CurvedAnimation({required Animation<double> parent, required this.curve});
   final dynamic curve;
